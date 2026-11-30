@@ -108,7 +108,8 @@ out.mkdir(exist_ok=True)
 # same first-party feedback assets; never rely on a later deployment step.
 (out/'assets').mkdir(exist_ok=True)
 for name in ('feedback.css','feedback.js','bughunt.html'):
-    shutil.copy2(Path('assets')/name,out/('bughunt.html' if name=='bughunt.html' else 'assets/'+name))
+    shutil.copy2(Path(__file__).resolve().parents[1]/'assets'/name,
+                 out/('bughunt.html' if name=='bughunt.html' else 'assets/'+name))
 (out/'index.html').write_text(s,encoding='utf-8')
 (out/'.nojekyll').write_text('',encoding='utf-8')
 print('TransferLab build:',len(p),'players and',len(d['leagueCatalog']),'leagues')
