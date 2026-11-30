@@ -1305,13 +1305,22 @@ def embed(html):
     html=patch(html,"  function renderProfile(){",controls+profile_meta+"  function renderProfile(){")
     html=patch(html,
       "$('valueMain').textContent=model.index.proxy?(ru?'Нет данных':'No data'):euroM(model.estimate);",
-      "$('valueMain').textContent=model.index.proxy?(p.marketValueArchiveEUR!=null?euroM(p.marketValueArchiveEUR/1000000):(ru?'Нет данных':'No data')):euroM(model.estimate);")
+      "$('valueMain').textContent=model.index.proxy||!Number.isFinite(model.estimate)||model.estimate<=0?(ru?'Нет данных':'No data'):(model.index.exact?'':'≈ ')+euroM(model.estimate);")
     html=patch(html,"renderChart(p,s);renderStrengths(s,p);renderAdvanced(s);",
                """renderChart(p,s);renderStrengths(s,p);renderAdvanced(s);renderTournamentSelector(p);renderVerifiedProfileMeta(p);
     const valuationCaption=$('valueCaption');
-    if(valuationCaption)valuationCaption.textContent=state.language==='ru'?
-      'Оценка TransferLab β · экспериментальный прогноз, не фактическая цена сделки':
-      'TransferLab β estimate · experimental, not an actual transfer fee';
+    if(valuationCaption){
+      const ru=state.language==='ru';
+      const model=pricedPlayer(p);
+      const archived=Number(p.marketValueArchiveEUR);
+      const archiveDate=String(p.teamArchiveAsOf||p.archive_as_of||'').slice(0,10);
+      const archiveNote=Number.isFinite(archived)&&archived>0?
+        (ru?' · Рыночная оценка (архив':' · Market valuation (archive')+
+        (archiveDate?', '+archiveDate:'')+'): '+euroM(archived/1000000):'';
+      valuationCaption.textContent=(model.index.proxy?
+        (ru?'TransferLab β: недостаточно подтверждённых данных':'TransferLab β: insufficient verified data'):
+        (ru?'Оценка TransferLab β · экспериментальный прогноз':'TransferLab β estimate · experimental forecast'))+archiveNote;
+    }
     if(s?.matchesExact===false&&s?.matches!=null){
       const note=$('competitionStatus');
       if(note)note.textContent+=' · '+(state.language==='ru'?

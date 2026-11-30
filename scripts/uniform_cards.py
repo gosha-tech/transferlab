@@ -112,6 +112,14 @@ def inject_uniform_cards(html):
     const stats=cardStatEvidence(p);
     const c=cardContractEvidence(p);
     const idx=projectedIndex(p);
+    const model=pricedPlayer(p);
+    const validPrice=!idx.proxy&&model&&Number.isFinite(model.estimate)&&model.estimate>0;
+    const modelPrice=(ru?'Оценка TL: ':'TL valuation: ')+
+      (validPrice?(idx.exact?'':'≈ ')+euroM(model.estimate):
+       (ru?'нет данных':'insufficient evidence'));
+    const archived=Number(p.marketValueArchiveEUR);
+    const archivedPrice=Number.isFinite(archived)&&archived>0?
+      (ru?' · Рынок (архив): ':' · Market (archive): ')+euroM(archived/1000000):'';
     const goal=stats?.stats?.goals==null?'—':nf(stats.stats.goals);
     const assist=stats?.stats?.assists==null?'—':nf(stats.stats.assists);
     const seasonLabel=stats?.archived
@@ -148,6 +156,7 @@ def inject_uniform_cards(html):
             (isArchiveClub?' · '+(ru?'не подтверждён сейчас':'current club unverified'):'')+
             '<br>'+esc(role)+'</span>'+
           '<span class="card-fixed-stats" title="'+esc(label)+'">'+esc(gs)+'</span>'+
+          '<span class="card-fixed-stats" title="'+esc(ru?'Экспериментальная оценка модели; архив отдельно':'Experimental model estimate; archive shown separately')+'">'+esc(modelPrice+archivedPrice)+'</span>'+
           '<span class="card-fixed-contract '+c.status+'" title="'+esc(c.hint)+'">'+
             esc(c.text)+' <small>'+esc(c.hint)+'</small></span>'+
           '<span class="card-fixed-bottom">'+

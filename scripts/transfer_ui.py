@@ -75,21 +75,34 @@ def inject_transfer_ui(html):
   }
   // Dated model observations: used by scheduled GitHub Actions to record
   // genuine future pre-transfer forecasts. Fees are NEVER model inputs.
-  window.transferLabForecastExport=function(){
-    const forecasts={};let errors=0;
+  window.transferLabForecastExport=function(includeCoverage=false){
+    const forecasts={}, census=[];let errors=0;
     for(const player of players){
+      const id=String(player.id);
+      const row={id,name:player.name,club:player.team,league:player.league,
+        index:null,eur_m:null,coverage:null,weighted_minutes:null,
+        status:'insufficient_evidence'};
       try{
-        const model=pricedPlayer(player);
-        if(!model||model.index?.proxy||!Number.isFinite(Number(model.estimate)))continue;
-        forecasts[String(player.id)]={
-          eur_m:Math.round(Number(model.estimate)*100)/100,
-          index:model.index.score,club:player.team,
-          coverage:Number(model.index.coverage||0)};
-      }catch(err){errors++;}
+        const model=pricedPlayer(player), idx=model?.index;
+        if(idx){
+          row.coverage=Number(idx.coverage||0);
+          row.weighted_minutes=Number(idx.rolling?.weightedMinutes||0);
+          if(!idx.proxy&&Number.isFinite(idx.score)&&idx.score>=0&&idx.score<=100){
+            row.index=idx.score;
+            row.status=idx.exact?'model':'provisional';
+          }
+        }
+        if(row.index!==null&&Number.isFinite(model.estimate)&&model.estimate>0){
+          row.eur_m=Math.round(model.estimate*100)/100;
+          forecasts[id]={eur_m:row.eur_m,index:row.index,club:player.team,
+            coverage:row.coverage};
+        }else if(row.index!==null){row.status='index_only';}
+      }catch(err){errors++;row.status='calculation_error';}
+      if(includeCoverage)census.push(row);
     }
     return {as_of:String(ROOT.siteBuiltAtUTC||'').slice(0,10),
       model_version:String(MONETARY_MODEL.version||'beta'),
-      forecasts,errors};
+      forecasts,errors,...(includeCoverage?{census}:{})};
   };
 """
     html=html.replace(marker,ui+marker,1)
@@ -102,7 +115,7 @@ def inject_transfer_ui(html):
 def selftest():
     html='<div class="verified-profile-meta" id="verifiedProfileMeta" aria-live="polite"></div>\n'         '  function renderProfile(){\nrenderTournamentSelector(p);renderVerifiedProfileMeta(p);'
     page=inject_transfer_ui(html)
-    for phrase in ('window.transferLabForecastExport=function()',
+    for phrase in ('window.transferLabForecastExport=function(includeCoverage=false)',
        'historical.as_of<move.date','No forecast was archived before this deal',
        'renderTransferComparison(p,pricedPlayer(p))', 'transferComparison'):
         assert phrase in page,phrase

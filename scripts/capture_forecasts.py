@@ -6,6 +6,8 @@ contains the UTC day, model version, revision and observed player club; values
 are generated from the same pricedPlayer() function visitors see.
 """
 import datetime as dt
+import csv
+from collections import Counter, defaultdict
 import functools
 import http.server
 import json
@@ -70,12 +72,13 @@ def capture():
             and '127.0.0.1' not in route.request.url else route.continue_())
         page.goto('http://127.0.0.1:'+str(server.server_port),wait_until='domcontentloaded',timeout=30000)
         page.wait_for_function('typeof window.transferLabForecastExport==="function"',timeout=15000)
-        result=page.evaluate('window.transferLabForecastExport()')
+        result=page.evaluate('window.transferLabForecastExport(true)')
         browser.close()
     server.shutdown()
     try:old=json.loads(OUTPUT.read_text(encoding='utf-8'))
     except (OSError,ValueError):old={}
     saved=record(result,old)
+    publish_coverage(result)
     OUTPUT.parent.mkdir(parents=True,exist_ok=True)
     tmp=OUTPUT.with_suffix('.tmp')
     tmp.write_text(json.dumps(saved,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
@@ -83,6 +86,40 @@ def capture():
     print('Archived live model forecasts:',len(saved['snapshots']),
           'days,',len(saved['snapshots'][-1]['forecasts']),'player quotes; version',
           saved['snapshots'][-1]['model_version'])
+
+def publish_coverage(result, destination=SITE/'data'):
+    """Publish a full census, including profiles without defensible estimates."""
+    rows=result.get('census') or []
+    if not rows or len({str(r['id']) for r in rows})!=len(rows):
+        raise RuntimeError('Model census missing or contains duplicate player IDs')
+    counts=Counter(r['status'] for r in rows)
+    leagues=defaultdict(lambda: {'players':0,'with_index':0,'with_valuation':0})
+    for r in rows:
+        group=leagues[r.get('league') or 'Unknown']
+        group['players']+=1
+        group['with_index']+=int(r.get('index') is not None)
+        group['with_valuation']+=int(r.get('eur_m') is not None)
+    summary={'as_of':result.get('as_of'),'model_version':result.get('model_version'),
+        'players':len(rows),'with_index':sum(r.get('index') is not None for r in rows),
+        'with_valuation':sum(r.get('eur_m') is not None for r in rows),
+        'statuses':dict(counts),'leagues':dict(sorted(leagues.items()))}
+    destination.mkdir(parents=True,exist_ok=True)
+    (destination/'model_coverage.json').write_text(
+        json.dumps(summary,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    with (destination/'player_model_coverage.csv').open('w',encoding='utf-8',newline='') as f:
+        fields=['id','name','club','league','index','eur_m','coverage','weighted_minutes','status']
+        writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore')
+        writer.writeheader()
+        for row in rows:
+            # Spreadsheet-safe text fields from external provider records.
+            safe=dict(row)
+            for k in ('id','name','club','league'):
+                v=str(safe.get(k) or '')
+                safe[k]="'"+v if v.startswith(('=','+','-','@','\t','\r','\n')) else v
+            writer.writerow(safe)
+    print('Model coverage:',summary['with_index'],'indices,',summary['with_valuation'],
+          'valuations /',summary['players'],'profiles')
+    return summary
 
 def selftest():
     today=dt.datetime.now(dt.timezone.utc).date().isoformat()
@@ -94,6 +131,15 @@ def selftest():
     twice=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'beta'},
                  one)
     assert len(twice['snapshots'])==1
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as folder:
+        report=publish_coverage({'as_of':today,'census':[
+            {'id':'1','name':'A','league':'L','index':75,'eur_m':12,'status':'model'},
+            {'id':'2','name':'B','league':'L','index':None,'eur_m':None,
+             'status':'insufficient_evidence'}]},pathlib.Path(folder))
+        assert report['players']==2 and report['with_index']==1
+        assert report['with_valuation']==1
+        assert report['leagues']['L']['players']==2
     print('Dated model forecast capture: no invented historical values PASS')
 
 if __name__=='__main__':

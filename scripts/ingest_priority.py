@@ -29,9 +29,10 @@ def load_queue(path=QUEUE):
         leagues=set(gaps)|set(all_gaps)
         def count(x):
             return max(0,min(int(x),10000)) if isinstance(x,(int,float)) and not isinstance(x,bool) else 0
-        # Five times priority for the most active 1000 profiles, while
-        # retaining nonzero queue weight for unsupported leagues (e.g. RPL).
-        return {str(k):5*count(gaps.get(k))+count(all_gaps.get(k))//20
+        # Every profile lacking verified data contributes to the queue.
+        # The active cohort retains additional weight, but must not starve
+        # larger uncovered leagues outside the top 1000 profiles.
+        return {str(k):5*count(gaps.get(k))+count(all_gaps.get(k))
                 for k in leagues}
     except (ValueError,OSError,TypeError):return {}
 
@@ -101,7 +102,7 @@ def selftest():
             'all_missing_by_league':{'Russian Premier League':652}}))
         weights=load_queue(q)
         assert weights['Premier League']==200
-        assert weights['Russian Premier League']==32
+        assert weights['Russian Premier League']==652
     now=datetime(2026,11,22,tzinfo=timezone.utc)
     sample={'players':[{'player_id':'p'}],'roster_profiles':3000,
             'checked_at':'2026-11-15T00:00:00+00:00'}
