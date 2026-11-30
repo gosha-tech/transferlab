@@ -112,7 +112,8 @@ def inject_uniform_cards(html):
     const stats=cardStatEvidence(p);
     const c=cardContractEvidence(p);
     const idx=projectedIndex(p);
-    const model=pricedPlayer(p);
+    let model=null;
+    try{model=pricedPlayer(p);}catch(err){console.warn('Player valuation unavailable',p.id,err);}
     const validPrice=!idx.proxy&&model&&Number.isFinite(model.estimate)&&model.estimate>0;
     const modelPrice=(ru?'Оценка TL: ':'TL valuation: ')+
       (validPrice?(idx.exact?'':'≈ ')+euroM(model.estimate):

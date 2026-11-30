@@ -222,7 +222,9 @@ def main():
         assert 'opponentStrengthByPlayer' in d
         assert 'opponentDelta' in result
         assert 'transferComparison' in result
-        assert 'window.transferLabForecastExport=function()' in result
+        assert 'window.transferLabForecastExport=function(includeCoverage=false)' in result
+        assert "status:'insufficient_evidence'" in result
+        assert 'TL valuation: ' in result
         print('TRANSFER_DIAGNOSTIC',
               [(p.get('id'),p.get('name'),p.get('team'),p.get('league'))
                for p in d['players'] if 'summerv' in p.get('name','').lower()],
