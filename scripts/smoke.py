@@ -543,19 +543,26 @@ def main():
         # appearances count as a match, not only a starting XI.
         assert picker.locator('option[value="uefa-super-cup"]').count()==1
         assert picker.locator('option[value="fr-super-cup"]').count()==1
-        for comp,expected in [('all','15'),('61','9'),('2','4'),
-                              ('uefa-super-cup','1'),('fr-super-cup','1')]:
+        def shown_count(selector):
+            shown=page.locator(selector).inner_text().strip()
+            assert re.fullmatch(r'≥?\s*\d[\d\s]*',shown),('Non-numeric observed count',selector,shown)
+            return int(''.join(c for c in shown if c.isdigit()))
+        # The dated independently verified snapshot is a LOWER bound for
+        # season-to-date competitions. Daily verified matches can raise it.
+        # Completed one-match super cups remain exact.
+        for comp,minimum in [('all',15),('61',9),('2',4),
+                             ('uefa-super-cup',1),('fr-super-cup',1)]:
             picker.select_option(comp)
-            shown=page.locator('#statStarts').inner_text().strip()
-            assert shown in (expected,'≥'+expected),(
-                'Hakimi verified appearance count or minimum incorrect',comp,shown,expected)
+            shown=shown_count('#statStarts')
+            assert (shown==minimum if comp in ('uefa-super-cup','fr-super-cup')
+                    else shown>=minimum),(
+                'Hakimi verified appearance count below dated evidence',comp,shown,minimum)
         picker.select_option('all')
-        total_mins=''.join(c for c in page.locator('#statMinutes').inner_text() if c.isdigit())
-        assert total_mins=='1157',('Hakimi total verified minutes',total_mins)
-        assert page.locator('#statGoals').inner_text().strip()=='3'
-        assert page.locator('#statAssists').inner_text().strip()=='4'
+        for selector,minimum in [('#statMinutes',1157),('#statGoals',3),('#statAssists',4)]:
+            shown=shown_count(selector)
+            assert shown>=minimum,('Hakimi observed total below dated evidence',selector,shown,minimum)
         assert 'Матчи' in page.locator('#viewProfile').inner_text(), 'Starts heading must be Match appearances'
-        print('HAKIMI MATCHES VERIFIED: 9 Ligue 1 + 4 UCL + 1 UEFA Super Cup + 1 France Super Cup = 15')
+        print('HAKIMI MATCHES VERIFIED: dated minimum 15; displayed',shown_count('#statStarts'))
 
         # Regressive role-only price underestimate (28m before the dated
         # market-prior calibration) is no longer acceptable for this
