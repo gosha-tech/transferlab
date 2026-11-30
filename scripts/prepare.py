@@ -2,7 +2,7 @@
 """Build TransferLab from the user's uploaded ZIP; preserve sourced football data."""
 from pathlib import Path
 from zipfile import ZipFile
-import re,json
+import re,json,shutil
 archive=Path('TransferLab_RESTORED_2026-11-16.zip')
 out=Path('_site')
 def change(s,old,new):
@@ -104,6 +104,11 @@ s=change(s,"    setTimeout(()=>updateLive(),1200);","    // Live statistics requ
 s=change(s,"    setTimeout(()=>['2025/26','2024/25','2023/24'].forEach(season=>loadOldSeason(season)),2000);","    // Show only bundled season stats on launch.")
 s=change(s,"const defs={\n      'Premier League':{flag:'🏴',label:'Premier League'},","const defs={\n      'Primeira Liga':{flag:'🇵🇹',label:'Португалия'},'Belgian Pro League':{flag:'🇧🇪',label:'Бельгия'},'Süper Lig':{flag:'🇹🇷',label:'Турция'},\n      'Premier League':{flag:'🏴',label:'Premier League'},")
 out.mkdir(exist_ok=True)
+# All build paths (including verify and emergency cache builds) need the
+# same first-party feedback assets; never rely on a later deployment step.
+(out/'assets').mkdir(exist_ok=True)
+for name in ('feedback.css','feedback.js','bughunt.html'):
+    shutil.copy2(Path('assets')/name,out/('bughunt.html' if name=='bughunt.html' else 'assets/'+name))
 (out/'index.html').write_text(s,encoding='utf-8')
 (out/'.nojekyll').write_text('',encoding='utf-8')
 print('TransferLab build:',len(p),'players and',len(d['leagueCatalog']),'leagues')

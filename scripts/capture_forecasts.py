@@ -102,6 +102,8 @@ def publish_coverage(result, destination=SITE/'data'):
     summary={'as_of':result.get('as_of'),'model_version':result.get('model_version'),
         'players':len(rows),'with_index':sum(r.get('index') is not None for r in rows),
         'with_valuation':sum(r.get('eur_m') is not None for r in rows),
+        'missing_index':sum(r.get('index') is None for r in rows),
+        'missing_valuation':sum(r.get('eur_m') is None for r in rows),
         'statuses':dict(counts),'leagues':dict(sorted(leagues.items()))}
     destination.mkdir(parents=True,exist_ok=True)
     (destination/'model_coverage.json').write_text(

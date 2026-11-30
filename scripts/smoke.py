@@ -48,6 +48,15 @@ def main():
         page.route('**/*',lambda route: route.abort() if route.request.url.startswith(('https://','http://')) and '127.0.0.1' not in route.request.url else route.continue_())
         page.goto(url,wait_until='domcontentloaded',timeout=25000)
         page.locator('#pName').wait_for(timeout=15000)
+        # Measure the entire model, not just the rendered first page of cards.
+        # Do this before UI checks so a later UI regression cannot hide gaps.
+        from capture_forecasts import publish_coverage
+        census=page.evaluate('window.transferLabForecastExport(true)')
+        coverage=publish_coverage(census)
+        registered=page.evaluate("JSON.parse(document.querySelector('#embeddedData').textContent).players.length")
+        assert coverage['players']==registered,('Model census incomplete',coverage['players'],registered)
+        assert coverage['with_valuation']<=coverage['with_index']<=registered
+        assert census['errors']==0,('Unexpected player model exceptions',census['errors'])
         page.locator('#navCatalog').click()
         page.locator('.player-card').first.wait_for(timeout=15000)
         # Registration is opt-in; anonymous visitors must still be able to
@@ -456,12 +465,15 @@ def main():
         for el in page.locator('#catalogGrid .player-card').all():
             assert el.locator('.card-body-uniform').count()==1
             assert el.locator('.card-fixed-stats').count()==1
+            assert el.locator('.card-fixed-valuation').count()==1
+            assert el.locator('.card-fixed-valuation').inner_text().startswith(('Оценка TL:', 'TL valuation:'))
             assert el.locator('.card-fixed-contract').count()==1
             assert el.locator('.card-fixed-bottom .league-tag').count()==1
             assert el.locator('.card-fixed-bottom .player-index').count()==1
             assert el.locator('.card-fixed-stats').inner_text().startswith(('Матчи:', 'Matches:'))
             assert el.locator('.card-fixed-contract').inner_text().startswith(('Контракт', 'Contract', 'Архив: договор', 'Archived contract'))
-            assert el.locator('.card-fixed-stats').bounding_box()['y'] < el.locator('.card-fixed-contract').bounding_box()['y']
+            assert el.locator('.card-fixed-stats').bounding_box()['y'] < el.locator('.card-fixed-valuation').bounding_box()['y']
+            assert el.locator('.card-fixed-valuation').bounding_box()['y'] < el.locator('.card-fixed-contract').bounding_box()['y']
             assert el.locator('.card-fixed-contract').bounding_box()['y'] < el.locator('.card-fixed-bottom').bounding_box()['y']
         # An absent statistic is not a zero, and contract never replaces G/A.
         unknown=page.locator('#catalogGrid .card-fixed-stats')

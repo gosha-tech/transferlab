@@ -157,7 +157,7 @@ def inject_uniform_cards(html):
             (isArchiveClub?' · '+(ru?'не подтверждён сейчас':'current club unverified'):'')+
             '<br>'+esc(role)+'</span>'+
           '<span class="card-fixed-stats" title="'+esc(label)+'">'+esc(gs)+'</span>'+
-          '<span class="card-fixed-stats" title="'+esc(ru?'Экспериментальная оценка модели; архив отдельно':'Experimental model estimate; archive shown separately')+'">'+esc(modelPrice+archivedPrice)+'</span>'+
+          '<span class="card-fixed-valuation" title="'+esc(ru?'Экспериментальная оценка модели; архив отдельно':'Experimental model estimate; archive shown separately')+'">'+esc(modelPrice+archivedPrice)+'</span>'+
           '<span class="card-fixed-contract '+c.status+'" title="'+esc(c.hint)+'">'+
             esc(c.text)+' <small>'+esc(c.hint)+'</small></span>'+
           '<span class="card-fixed-bottom">'+
