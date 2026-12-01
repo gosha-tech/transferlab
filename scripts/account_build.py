@@ -101,8 +101,13 @@ def validate_publishable_key(key: str) -> str:
 
 def public_config():
     url = os.getenv("TRANSFERLAB_SUPABASE_URL", "").strip()
+    if not url and not os.getenv("TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY", "").strip():
+        url = "https://pronirizsmfgryexzyqz.supabase.co"
+        default_key = "sb_publishable_Mbh-ZpXaItT8Sb6QeD55Cg_jYoqhVyG"
+    else:
+        default_key = ""
     key = validate_publishable_key(
-        os.getenv("TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY", ""))
+        os.getenv("TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY", "").strip() or default_key)
     if bool(url) != bool(key):
         raise RuntimeError("Set both the Supabase URL and publishable key")
     if url:
