@@ -65,7 +65,21 @@ BRIDGE = r"""  // A lightweight event bridge into the existing player navigation
   window.TransferLabAccountBridge={
     getPlayer(id){return players.find(p=>String(p.id)===String(id))||null;},
     openPlayer(id){choosePlayer(id);},
-    showCatalog(){showView('catalog');}
+    showCatalog(){showView('catalog');},
+    getFavorites(){return state.favorites.map(String);},
+    setFavorites(ids){
+      const wanted=new Set(ids.map(String));
+      const previous=state.favorites.map(String);
+      for(const id of previous)if(!wanted.has(id))transferLabOriginalToggleFavorite(id);
+      const current=new Set(state.favorites.map(String));
+      for(const id of wanted)if(!current.has(id)&&players.some(p=>String(p.id)===id))transferLabOriginalToggleFavorite(id);
+    }
+  };
+  const transferLabOriginalToggleFavorite=toggleFavorite;
+  toggleFavorite=function(id){
+    const result=transferLabOriginalToggleFavorite(id);
+    document.dispatchEvent(new CustomEvent('transferlab:favorites-changed',{detail:{playerId:String(id),selected:state.favorites.some(v=>String(v)===String(id))}}));
+    return result;
   };
   const transferLabHistoryShowView=showView;
   showView=function(view){
