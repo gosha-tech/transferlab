@@ -90,7 +90,7 @@ jobs:
       - name: Find licensed Wikimedia Commons portraits by verified player identity
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-photos]')
         env:
-          WIKIMEDIA_BATCH: '80'
+          WIKIMEDIA_BATCH: '240'
         run: python scripts/commons_photos.py
       # Import all supported leagues, persist snapshots before HTML tests and
       # continue incomplete seasons during the next scheduled daily run.
