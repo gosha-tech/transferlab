@@ -47,11 +47,12 @@ class AccountBuildTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             validate_publishable_key('sb_secret_abc123')
 
-    def test_unconfigured_by_default(self):
+    def test_production_configured_by_default(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             cfg,token=public_config()
         self.assertFalse(cfg['analyticsEnabled'])
-        self.assertEqual(cfg['supabaseUrl'],'')
+        self.assertEqual(cfg['supabaseUrl'],'https://pronirizsmfgryexzyqz.supabase.co')
+        self.assertTrue(cfg['supabasePublishableKey'].startswith('sb_publishable_'))
         self.assertEqual(token,'')
 
     def test_rejects_half_configuration(self):
