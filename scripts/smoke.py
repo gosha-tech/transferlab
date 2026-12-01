@@ -72,24 +72,28 @@ def main():
         assert page.locator('#tlBugDialog').is_visible()
         assert page.locator('#tlBugPlayer').input_value()==selected_player, (
             'Report must include the player currently open',selected_player)
-        assert page.locator('#tlBugOpen').get_attribute('aria-disabled')=='true'
-        # The browser correctly disables this link; fire a synthetic click to
-        # verify our validation message without launching an external page.
-        page.locator('#tlBugOpen').evaluate('(a)=>a.click()')
-        assert 'Опишите проблему' in page.locator('#tlBugStatus').inner_text()
+        assert page.locator('#tlBugOpen').is_enabled()
+        assert page.locator('#tlBugOpen').get_attribute('type')=='submit'
+        page.locator('#tlBugOpen').click()
+        assert 'Заполните поле' in page.locator('#tlBugStatus').inner_text()
         page.locator('#tlBugType').select_option('statistics')
         page.locator('#tlBugObserved').fill('Матчей указано 4, но должно быть 12')
         page.locator('#tlBugExpected').fill('12 матчей с учётом кубка')
         page.locator('#tlBugEvidence').fill('https://example.org/matches')
-        link=page.evaluate("""() => {
-          const url=new URL(document.getElementById('tlBugOpen').href);
-          return {host:url.host,path:url.pathname,title:url.searchParams.get('title'),
-            body:url.searchParams.get('body')};
-        }""")
-        assert link['host']=='github.com' and link['path'].endswith('/issues/new'),link
-        assert selected_player in link['title'] and selected_player in link['body'],link
-        assert 'https://example.org/matches' in link['body']
-        assert '12 матчей' in link['body']
+        # Verify submission without writing test reports to production.
+        requests=[]
+        page.route('**/rest/v1/rpc/submit_bug_report', lambda route: (
+            requests.append(route.request.post_data_json),
+            route.fulfill(status=200,content_type='application/json',
+                headers={'access-control-allow-origin':'*'},
+                body='"2e8d2db8-1f2e-412d-ac78-0277c50ae56e"')))
+        page.locator('#tlBugOpen').click()
+        page.wait_for_function("document.getElementById('tlBugStatus').textContent.includes('Отчёт получен')")
+        assert len(requests)==1 and requests[0]['p_player']==selected_player,requests
+        assert requests[0]['p_category']=='statistics'
+        assert requests[0]['p_source']=='https://example.org/matches'
+        assert '12 матчей' in requests[0]['p_expected']
+        assert page.locator('#tlBugOpen').is_disabled()
         page.locator('#tlBugCopy').click()
         page.wait_for_function("""() => {
           const v=document.getElementById('tlBugStatus').textContent;
