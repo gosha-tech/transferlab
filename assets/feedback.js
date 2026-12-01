@@ -1,35 +1,32 @@
-/* TransferLab Bug Hunt — static, privacy-preserving issue composer.
- * No external telemetry or automatic submission; visitors explicitly open GitHub
- * or copy the report to share without a GitHub account.
- */
+/* TransferLab private feedback inbox; explicit visitor submission. */
 (() => {
   'use strict';
-  const ROOT='https://github.com/gosha-tech/transferlab/issues/new';
-  const TEMPLATE='bug_report.md';
   const ui={
     ru:{
-      trigger:'Нашли ошибку?',title:'Сообщить об ошибке',subtitle:'Помогите проверить TransferLab. Сообщение не отправляется автоматически.',
-      type:'Тип проблемы',player:'Игрок (если ошибка в профиле)',observed:'Что неправильно?',expected:'Как должно быть?',source:'Источник корректных данных (ссылка)',url:'Страница',notes:'Не прикладывайте личные данные. Сообщения GitHub Issues публичны.',
-      copy:'Скопировать отчёт',open:'Открыть отчёт в GitHub',close:'Закрыть',
+      trigger:'Нашли ошибку?',title:'Сообщить об ошибке',subtitle:'Помогите проверить TransferLab. Отчёт отправляется напрямую команде.',
+      type:'Тип проблемы',player:'Игрок (если ошибка в профиле)',observed:'Что неправильно?',expected:'Как должно быть?',source:'Источник корректных данных (ссылка)',url:'Страница',notes:'Не прикладывайте личные данные. Отчёт доступен команде TransferLab.',
+      copy:'Скопировать отчёт',open:'Сообщить об ошибке',close:'Закрыть',
       copied:'Отчёт скопирован. Передайте его организатору тестирования.',
       selected:'Не удалось скопировать автоматически — выделен текст отчёта, нажмите Ctrl+C / ⌘C.',
       invalid:'Заполните поле «Что неправильно?» (минимум 5 символов).',
       required:'Обязательно',longReport:'Отчёт слишком длинный для ссылки. Скопируйте полный текст ниже и вставьте его в открывшуюся форму GitHub.',
       ready:'Форма GitHub откроется в новой вкладке. После входа проверьте отчёт и нажмите Submit new issue.',
-      needsLogin:'GitHub потребует вход. Без GitHub можно скопировать отчёт и отправить организатору.',
+      needsLogin:'Регистрация не нужна. Отчёт не публикуется.',
+      sending:'Отправляем…',sent:'Спасибо! Отчёт получен командой TransferLab.',offline:'Сервис отправки пока не подключён. Скопируйте отчёт, чтобы не потерять его.',failed:'Отправить не удалось. Попробуйте ещё раз или скопируйте отчёт.',badSource:'Укажите ссылку http:// или https:// либо оставьте поле пустым.',
       guide:'Как участвовать в Bug Hunt',choose:'Выберите',
       types:['Неверная статистика','Неверный клуб или позиция','Индекс или рыночная стоимость','Hidden Gems','Фотография','Интерфейс или скорость','Другое']
     },
     en:{
-      trigger:'Report a bug',title:'Report an issue',subtitle:'Help verify TransferLab. Nothing is submitted automatically.',
-      type:'Issue type',player:'Player (if applicable)',observed:'What is wrong?',expected:'What should be correct?',source:'Evidence / source URL',url:'Page',notes:'Do not share private information. GitHub Issues are public.',
-      copy:'Copy report',open:'Open report on GitHub',close:'Close',
+      trigger:'Report a bug',title:'Report an issue',subtitle:'Help verify TransferLab. Reports are sent directly to the team.',
+      type:'Issue type',player:'Player (if applicable)',observed:'What is wrong?',expected:'What should be correct?',source:'Evidence / source URL',url:'Page',notes:'Do not include private information. The report is visible to the TransferLab team.',
+      copy:'Copy report',open:'Report bug',close:'Close',
       copied:'Report copied. Share it with the beta-test organizer.',
       selected:'Automatic copy failed — report text selected. Press Ctrl+C / ⌘C.',
       invalid:'Fill in “What is wrong?” (at least 5 characters).',
       required:'Required',longReport:'This report is too long for a link. Copy the full text below and paste it into the GitHub form that opens.',
       ready:'GitHub opens in a new tab. Sign in if needed, review the report, and submit the issue.',
-      needsLogin:'GitHub requires sign-in. Without GitHub, copy the report and share it with the organizer.',
+      needsLogin:'No account needed. Your report is not published.',
+      sending:'Sending…',sent:'Thanks! The TransferLab team received your report.',offline:'The report service is not connected yet. Copy your report so you do not lose it.',failed:'Could not send. Try again or copy your report.',badSource:'Enter an http:// or https:// URL, or leave it blank.',
       guide:'How to join the Bug Hunt',choose:'Choose',
       types:['Incorrect statistics','Wrong club or position','Index or market valuation','Hidden Gems','Player portrait','UI or performance','Other']
     }
@@ -58,7 +55,7 @@
        '<p class="tl-bug-status" id="tlBugStatus" role="status" aria-live="polite"></p>'+
        '<div class="tl-bug-actions">'+
        '<button id="tlBugCopy" type="button" class="tl-bug-copy"></button>'+
-       '<a id="tlBugOpen" class="tl-bug-open" href="'+ROOT+'" target="_blank" rel="noopener noreferrer"></a>'+
+       '<button id="tlBugOpen" type="submit" class="tl-bug-open"></button>'+
        '</div>'+
        '<p class="tl-bug-login" id="tlBugLogin"></p>'+
        '<a id="tlBugGuide" class="tl-bug-guide" href="bughunt.html"></a>'+
@@ -121,21 +118,22 @@
     const title='[Beta] '+type+(player?' — '+player:'');
     return {title,body,observed};
   }
+  let sending=false, delivered=false;
+  function endpoint(){
+    const cfg=window.TransferLabAccountConfig||{};
+    const base=String(cfg.supabaseUrl||'');
+    const key=String(cfg.supabasePublishableKey||'');
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(base)||!key)return null;
+    return {url:base.replace(/\/$/,'')+'/rest/v1/rpc/submit_bug_report',key};
+  }
   function update(){
-    const value=report();
-    const url=new URL(ROOT);
-    url.searchParams.set('template',TEMPLATE);
-    url.searchParams.set('title',value.title);
-    url.searchParams.set('body',value.body);
-    // Keep a usable first-party form even when the encoded report is too long.
-    const tooLong=url.toString().length>6200;
-    if(tooLong)url.searchParams.delete('body');
-    $('tlBugOpen').href=url.toString();
-    $('tlBugOpen').dataset.tooLong=String(tooLong);
-    $('tlBugOpen').removeAttribute('aria-disabled');
+    $('tlBugOpen').disabled=sending||delivered;
+    $('tlBugOpen').textContent=sending?labels().sending:labels().open;
   }
   function open(){
     language();
+    if(sending){dialog.showModal();return;}
+    delivered=false;
     $('tlBugPlayer').value=playerName();
     $('tlBugObserved').value='';
     $('tlBugExpected').value='';
@@ -151,9 +149,10 @@
   trigger.addEventListener('click',open);
   $('tlBugClose').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
-  $('tlBugForm').addEventListener('submit',e=>e.preventDefault());
+  $('tlBugForm').addEventListener('submit',sendReport);
   $('tlBugForm').addEventListener('input',e=>{
     if(e.target.classList.contains('tl-bug-fallback'))return;
+    delivered=false;
     status.textContent='';
     $('tlBugObserved').removeAttribute('aria-invalid');
     $('tlBugForm').querySelector('.tl-bug-fallback')?.remove();
@@ -181,16 +180,36 @@
     textarea.focus();
     textarea.select();
   }
-  $('tlBugOpen').addEventListener('click',e=>{
-    if(!valid()){e.preventDefault();return}
-    update();
-    if($('tlBugOpen').dataset.tooLong==='true'){
-      const value=report();
-      manualCopy(value.title+'\n\n'+value.body);
-      status.textContent=labels().longReport;
-      // Let the native link open the GitHub form; the full text stays here.
-    }else status.textContent=labels().ready;
-  });
+  async function sendReport(e){
+    e.preventDefault();
+    if(sending||delivered||!valid())return;
+    const ep=endpoint();
+    if(!ep){status.textContent=labels().offline;return;}
+    const source=$('tlBugEvidence').value.trim();
+    if(source&&!/^https?:\/\//i.test(source)){
+      status.textContent=labels().badSource;$('tlBugEvidence').focus();return;
+    }
+    const payload={
+      p_category:$('tlBugType').value,p_player:$('tlBugPlayer').value.trim(),
+      p_observed:$('tlBugObserved').value.trim(),p_expected:$('tlBugExpected').value.trim(),
+      p_source:source,p_page:location.origin+location.pathname
+    };
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    sending=true;update();status.textContent=labels().sending;
+    const fields=[...$('tlBugForm').querySelectorAll('input,textarea,select')];
+    fields.forEach(field=>field.disabled=true);
+    try{
+      const headers={'Content-Type':'application/json',apikey:ep.key};
+      if(ep.key.startsWith('eyJ'))headers.Authorization='Bearer '+ep.key;
+      const response=await fetch(ep.url,{method:'POST',headers,body:JSON.stringify(payload),signal:controller.signal});
+      if(!response.ok)throw Error('Report request failed');
+      const id=await response.json();
+      if(typeof id!=='string'||!/^[0-9a-f-]{36}$/i.test(id))throw Error('Invalid confirmation');
+      delivered=true;status.textContent=labels().sent+' #'+id.slice(0,8);
+    }catch(_){status.textContent=labels().failed;}
+    finally{clearTimeout(timeout);sending=false;fields.forEach(field=>field.disabled=false);update();}
+  }
   $('tlBugCopy').addEventListener('click',async()=>{
     if(!valid())return;
     const value=report().title+'\n\n'+report().body;
