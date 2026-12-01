@@ -5,6 +5,7 @@
 (() => {
   'use strict';
   const ROOT='https://github.com/gosha-tech/transferlab/issues/new';
+  const TEMPLATE='bug_report.md';
   const ui={
     ru:{
       trigger:'Нашли ошибку?',title:'Сообщить об ошибке',subtitle:'Помогите проверить TransferLab. Сообщение не отправляется автоматически.',
@@ -12,7 +13,9 @@
       copy:'Скопировать отчёт',open:'Открыть отчёт в GitHub',close:'Закрыть',
       copied:'Отчёт скопирован. Передайте его организатору тестирования.',
       selected:'Не удалось скопировать автоматически — выделен текст отчёта, нажмите Ctrl+C / ⌘C.',
-      invalid:'Опишите проблему, чтобы подготовить отчёт.',
+      invalid:'Заполните поле «Что неправильно?» (минимум 5 символов).',
+      required:'Обязательно',longReport:'Отчёт слишком длинный для ссылки. Скопируйте полный текст ниже и вставьте его в открывшуюся форму GitHub.',
+      ready:'Форма GitHub откроется в новой вкладке. После входа проверьте отчёт и нажмите Submit new issue.',
       needsLogin:'GitHub потребует вход. Без GitHub можно скопировать отчёт и отправить организатору.',
       guide:'Как участвовать в Bug Hunt',choose:'Выберите',
       types:['Неверная статистика','Неверный клуб или позиция','Индекс или рыночная стоимость','Hidden Gems','Фотография','Интерфейс или скорость','Другое']
@@ -23,7 +26,9 @@
       copy:'Copy report',open:'Open report on GitHub',close:'Close',
       copied:'Report copied. Share it with the beta-test organizer.',
       selected:'Automatic copy failed — report text selected. Press Ctrl+C / ⌘C.',
-      invalid:'Describe the problem to prepare a report.',
+      invalid:'Fill in “What is wrong?” (at least 5 characters).',
+      required:'Required',longReport:'This report is too long for a link. Copy the full text below and paste it into the GitHub form that opens.',
+      ready:'GitHub opens in a new tab. Sign in if needed, review the report, and submit the issue.',
       needsLogin:'GitHub requires sign-in. Without GitHub, copy the report and share it with the organizer.',
       guide:'How to join the Bug Hunt',choose:'Choose',
       types:['Incorrect statistics','Wrong club or position','Index or market valuation','Hidden Gems','Player portrait','UI or performance','Other']
@@ -76,6 +81,8 @@
       ['tlBugDisclosure','notes'],['tlBugCopy','copy'],['tlBugOpen','open'],
       ['tlBugLogin','needsLogin'],['tlBugGuide','guide'],['tlBugClose','close']
     ]) $(id).textContent=t[key];
+    $('tlBugObservedLabel').textContent=t.observed+' · '+t.required;
+    $('tlBugObserved').setAttribute('placeholder',t.invalid);
     const previous=$('tlBugType').value;
     $('tlBugType').replaceChildren();
     types.forEach((code,i)=>{
@@ -99,7 +106,7 @@
     const observed=$('tlBugObserved').value.trim();
     const expected=$('tlBugExpected').value.trim();
     const source=$('tlBugEvidence').value.trim();
-    const url=location.href.split('#')[0];
+    const url=location.origin+location.pathname;
     const body=[
       '## '+t.type, type,
       '## '+t.player, player||'—',
@@ -117,15 +124,15 @@
   function update(){
     const value=report();
     const url=new URL(ROOT);
-    // GitHub's issue creation URL is a native first-party form; no hidden server.
+    url.searchParams.set('template',TEMPLATE);
     url.searchParams.set('title',value.title);
     url.searchParams.set('body',value.body);
-    const issueUrl=url.toString();
-    // Do not send oversized reports through a URL: GitHub may return HTTP 414.
-    const tooLong=issueUrl.length>6200;
-    $('tlBugOpen').href=tooLong?ROOT:issueUrl;
+    // Keep a usable first-party form even when the encoded report is too long.
+    const tooLong=url.toString().length>6200;
+    if(tooLong)url.searchParams.delete('body');
+    $('tlBugOpen').href=url.toString();
     $('tlBugOpen').dataset.tooLong=String(tooLong);
-    $('tlBugOpen').setAttribute('aria-disabled',String(value.observed.length<5||tooLong));
+    $('tlBugOpen').removeAttribute('aria-disabled');
   }
   function open(){
     language();
@@ -135,6 +142,8 @@
     $('tlBugEvidence').value='';
     $('tlBugPage').textContent=location.pathname||'/';
     status.textContent='';
+    $('tlBugForm').querySelector('.tl-bug-fallback')?.remove();
+    $('tlBugObserved').removeAttribute('aria-invalid');
     update();
     dialog.showModal();
     $('tlBugType').focus();
@@ -143,20 +152,44 @@
   $('tlBugClose').addEventListener('click',()=>dialog.close());
   dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
   $('tlBugForm').addEventListener('submit',e=>e.preventDefault());
-  $('tlBugForm').addEventListener('input',()=>{status.textContent='';update()});
+  $('tlBugForm').addEventListener('input',e=>{
+    if(e.target.classList.contains('tl-bug-fallback'))return;
+    status.textContent='';
+    $('tlBugObserved').removeAttribute('aria-invalid');
+    $('tlBugForm').querySelector('.tl-bug-fallback')?.remove();
+    update();
+  });
   $('tlBugForm').addEventListener('change',update);
   function valid(){
     if(report().observed.length>=5)return true;
     status.textContent=labels().invalid;
+    $('tlBugObserved').setAttribute('aria-invalid','true');
     $('tlBugObserved').focus();
     return false;
   }
+  function manualCopy(value){
+    const form=$('tlBugForm');
+    let textarea=form.querySelector('.tl-bug-fallback');
+    if(!textarea){
+      textarea=document.createElement('textarea');
+      textarea.className='tl-bug-fallback';
+      textarea.readOnly=true;
+      textarea.setAttribute('aria-label',labels().copy);
+      form.append(textarea);
+    }
+    textarea.value=value;
+    textarea.focus();
+    textarea.select();
+  }
   $('tlBugOpen').addEventListener('click',e=>{
     if(!valid()){e.preventDefault();return}
+    update();
     if($('tlBugOpen').dataset.tooLong==='true'){
-      status.textContent='Слишком длинный отчёт / Report too long: '+labels().copy+'.';
-      e.preventDefault();
-    }
+      const value=report();
+      manualCopy(value.title+'\n\n'+value.body);
+      status.textContent=labels().longReport;
+      // Let the native link open the GitHub form; the full text stays here.
+    }else status.textContent=labels().ready;
   });
   $('tlBugCopy').addEventListener('click',async()=>{
     if(!valid())return;
@@ -166,13 +199,7 @@
       await navigator.clipboard.writeText(value);
       status.textContent=labels().copied;
     } catch (_) {
-      const textarea=document.createElement('textarea');
-      textarea.value=value;
-      textarea.className='tl-bug-fallback';
-      textarea.setAttribute('aria-label','Copy report manually');
-      $('tlBugForm').append(textarea);
-      textarea.focus();
-      textarea.select();
+      manualCopy(value);
       status.textContent=labels().selected;
     }
   });
