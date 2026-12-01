@@ -204,7 +204,7 @@ def selftest():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--self-test',action='store_true')
-    parser.add_argument('--batch',type=int,default=int(os.getenv('WIKIMEDIA_BATCH','75')))
+    parser.add_argument('--batch',type=int,default=int(os.getenv('WIKIMEDIA_BATCH','240')))
     args=parser.parse_args()
     if args.self_test:selftest()
     else:sync(batch=args.batch)
