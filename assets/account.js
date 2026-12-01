@@ -7,7 +7,10 @@
   const key = 'transferlab:recent-players:v1';
   const maxRows = 60;
   let bridge, user = null, client = null, entries = [], pending = false;
-  let memory = [];
+  let memory = [], cloudOwner = null, restoring = null;
+  const ownerKey='transferlab:account-cache-owner:v1';
+  const cachedOwner=()=>{try{return localStorage.getItem(ownerKey)||'';}catch(_){return '';}};
+  const markOwner=id=>{try{if(id)localStorage.setItem(ownerKey,id);else localStorage.removeItem(ownerKey);}catch(_){}};
   const esc = v => String(v ?? '').replace(/[&<>"']/g,
     c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const normId = v => String(v ?? '').trim().slice(0,128);
@@ -92,8 +95,12 @@
   }
   async function restoreCloud(session) {
     if(!client)return;
+    const next=session?.user?.id||null;
+    if(next && (next===cloudOwner || next===restoring))return;
+    restoring=next;
     if(!session?.user){
-      user=null;
+      if(cloudOwner||cachedOwner()) {entries=[];store();bridge.setFavorites?.([]);markOwner(null);}
+      cloudOwner=null;user=null;
       $('tlAccountLogout').hidden=true;
       $('tlAccountForm').hidden=false;
       setStatus('История сохраняется на этом устройстве. Войдите, чтобы сохранить её в аккаунте.');
@@ -105,8 +112,11 @@
     $('tlAccountForm').hidden=true;
     setStatus('Вы вошли: '+(user.email||'аккаунт')+'. Синхронизируем историю…');
     const owner=user.id;
-    // Store any anonymous local activity on first sign-in.
+    const prior=cachedOwner();
+    if(prior && prior!==owner){entries=[];store();bridge.setFavorites?.([]);}
     const local=clean(entries);
+    const localFavorites=prior===owner||!prior?(bridge.getFavorites?.()||[]):[];
+    markOwner(owner);
     if(local.length){
       const {error}=await client.from('player_history').upsert(
         local.map(r=>({...r,user_id:owner})),{onConflict:'user_id,player_id'});
@@ -117,14 +127,24 @@
       .order('viewed_at',{ascending:false}).limit(maxRows);
     if(user?.id!==owner)return;
     if(error){
+      restoring=null;
       setStatus('Аккаунт подключён, но историю не удалось загрузить. Проверьте права базы данных.');
       console.warn('TransferLab history load:',error.message);
       return;
     }
     entries=clean([...(data||[]),...local]);
     store();render();
+    if(!prior && localFavorites.length){
+      const {error:favoriteImportError}=await client.from('player_favorites').upsert(localFavorites.map(player_id=>({user_id:owner,player_id})),{onConflict:'user_id,player_id',ignoreDuplicates:true});
+      if(favoriteImportError)console.warn('TransferLab favorites import:',favoriteImportError.message);
+    }
+    const {data:favorites,error:favoriteError}=await client.from('player_favorites').select('player_id').eq('user_id',owner);
+    if(user?.id!==owner)return;
+    if(!favoriteError){bridge.setFavorites?.((favorites||[]).map(r=>r.player_id));}
+    else console.warn('TransferLab favorites sync:',favoriteError.message);
+    cloudOwner=owner;restoring=null;
     setStatus('Вы вошли: '+(user.email||'аккаунт')+
-      '. История сохраняется в вашем аккаунте.');
+      (favoriteError?'. История синхронизирована, избранное пока недоступно.':'. История и избранное сохраняются в вашем аккаунте.'));
   }
   function loadSdk() {
     return new Promise((resolve,reject)=>{
@@ -195,7 +215,7 @@
     user=null;
     // Don't reveal the previous account's synchronized history to the next
     // visitor using the same device. Start a fresh anonymous history.
-    entries=[];store();render();
+    entries=[];store();bridge.setFavorites?.([]);markOwner(null);cloudOwner=null;restoring=null;render();
     setStatus('Вы вышли. Новые просмотры будут сохраняться только на этом устройстве.');
   }
   async function clearHistory() {
@@ -225,6 +245,12 @@
     $('tlAccountLogout').addEventListener('click',()=>{void signOut();});
     document.addEventListener('transferlab:player-opened',event=>
       recordPlayer(event.detail?.playerId));
+    document.addEventListener('transferlab:favorites-changed',async event=>{
+      const owner=user?.id,id=normId(event.detail?.playerId);
+      if(!client||!owner||!id)return;
+      const result=event.detail.selected?await client.from('player_favorites').upsert({user_id:owner,player_id:id},{onConflict:'user_id,player_id',ignoreDuplicates:true}):await client.from('player_favorites').delete().eq('user_id',owner).eq('player_id',id);
+      if(result.error && user?.id===owner)setStatus('Не удалось синхронизировать избранное. Попробуйте ещё раз.');
+    });
     void setupAuth();
     window.TransferLabAccountDebug=Object.freeze({enabled:!!cfg.supabaseUrl,historyCount:()=>entries.length});
   }
