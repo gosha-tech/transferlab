@@ -91,10 +91,10 @@ s=replace_between(s,'  function setupCards(host){','  function renderCoverage(){
     for(const x of entries){if(!x.isIntersecting)continue;const avatar=x.target;cardObserver.unobserve(avatar);
       const img=avatar.querySelector('[data-photo]'),fb=avatar.querySelector('[data-pfallback]');if(img&&fb)attachPhoto(img,fb,img.dataset.photo);
     }
-  },{rootMargin:'140px'}):null;
+  },{rootMargin:'520px'}):null;
   function setupCards(host){host.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>choosePlayer(el.dataset.open));
     host.querySelectorAll('[data-favorite]').forEach(el=>el.onclick=()=>toggleFavorite(el.dataset.favorite));
-    host.querySelectorAll('[data-photo]').forEach(img=>{const fb=img.closest('.avatar')?.querySelector('[data-pfallback]');if(cardObserver)cardObserver.observe(img.closest('.avatar'));else if(fb)attachPhoto(img,fb,img.dataset.photo)});
+    host.querySelectorAll('[data-photo]').forEach(img=>{const avatar=img.closest('.avatar'),fb=avatar?.querySelector('[data-pfallback]');if(!avatar||!fb)return;const r=avatar.getBoundingClientRect();if(r.width&&r.height&&r.top<window.innerHeight+220&&r.bottom>=-220){img.loading='eager';attachPhoto(img,fb,img.dataset.photo)}else if(cardObserver)cardObserver.observe(avatar);else attachPhoto(img,fb,img.dataset.photo)});
   }
 """)
 s=change(s,"    if(!masterReady)setTimeout(()=>restoreMasterArchive(),650);","    // Archive importer remains manual; never block initial render.")
