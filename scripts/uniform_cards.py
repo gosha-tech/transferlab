@@ -14,7 +14,7 @@ def inject_uniform_cards(html):
       const fb=avatar.querySelector('[data-pfallback]');
       if(img&&fb)attachPhoto(img,fb,img.dataset.photo);
     }
-  },{rootMargin:'140px'}):null;
+  },{rootMargin:'520px'}):null;
   function cardCurrentSeason(p){
     return ['MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1'].includes(p.league)?'2026':'2026/27';
   }
@@ -150,7 +150,7 @@ def inject_uniform_cards(html):
       '<button class="player-card-open" data-open="'+esc(p.id)+'">'+
         '<span class="avatar"><span class="fallback" data-pfallback="'+esc(p.id)+'">'+
           esc(initials(p))+'</span><img data-photo="'+esc(p.id)+
-          '" alt="" loading="lazy" decoding="async" hidden></span>'+
+          '" alt="" decoding="async" hidden></span>'+
         '<span class="card-body-uniform">'+
           '<span class="card-name">'+esc(p.name)+'</span>'+
           '<span class="card-meta">'+esc(clubText)+
