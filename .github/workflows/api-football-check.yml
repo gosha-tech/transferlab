@@ -1,11 +1,9 @@
 name: Check API-Football access
 
 on:
-  push:
-    branches: [codex/data-foundation-22]
-    paths:
-      - .github/workflows/api-football-check.yml
-      - scripts/api_football.py
+  pull_request:
+    branches: [main]
+    types: [synchronize]
 
 permissions:
   contents: read
@@ -16,20 +14,32 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'gosha-tech/transferlab' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[api-football-check]')
+    if: >-
+      github.repository == 'gosha-tech/transferlab' && github.run_attempt == 1 &&
+      github.event.pull_request.number == 13 && github.head_ref == 'codex/data-foundation-22' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - name: Confirm the explicit API check request
+        id: request
+        run: |
+          if git log -1 --format=%s | grep -Fq '[api-football-check]'; then
+            echo 'check=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify subscription, quota and player seasons
+        if: steps.request.outputs.check == 'true'
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: |
           python scripts/api_football.py --self-test
           python scripts/api_football.py --report "$RUNNER_TEMP/transferlab-api-football/check.json"
       - uses: actions/upload-artifact@v4
+        if: steps.request.outputs.check == 'true'
         with:
           name: api-football-access
           path: ${{ runner.temp }}/transferlab-api-football/check.json
