@@ -197,6 +197,8 @@ def export_players(root, forecasts, as_of):
                      'archive_as_of': player.get('teamArchiveAsOf') or player.get('archive_as_of')},
             'position': player.get('pos'), 'role': player.get('scoutRole'),
             'position_as_of': player.get('positionAsOf'),
+            'position_source': player.get('position_source'),
+            'position_verified': player.get('positionVerified') is True,
             'birth_date': player.get('birth'),
             'contract': {'current_until': player.get('contractUntilCurrent')
                          or player.get('contractThroughYear'),
@@ -222,7 +224,7 @@ def census(root, records, as_of):
     statuses = Counter(dict.fromkeys(
         ('current_basics', 'current_partial', 'archival_only', 'no_measured_minutes'), 0))
     profile_fields = Counter(dict.fromkeys(
-        ('position', 'club_with_source', 'current_contract', 'archival_contract',
+        ('position', 'verified_position', 'club_with_source', 'current_contract', 'archival_contract',
          'licensed_photo', 'dated_model_valuation', 'rights_reviewed_independent_market',
          'dated_archival_market',
          'both_valuation_inputs'), 0))
@@ -257,6 +259,7 @@ def census(root, records, as_of):
                                     if key != 'matches' or row['reported_appearance_count_consistent']})
         profile_fields.update(key for key, value in {
             'position': record['position'], 'club_with_source': record['club']['source'],
+            'verified_position': record['position_verified'] and record['position_source'],
             'current_contract': record['contract']['current_until'],
             'archival_contract': record['contract']['archive_until'],
             'licensed_photo': record['photo'], 'dated_model_valuation': record['model_valuation'],

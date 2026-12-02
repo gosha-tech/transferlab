@@ -33,7 +33,8 @@ Commons portrait leaves the current club and game action to visual verification.
 - `_scouting/<dataset_id>/<prefix>.json` maps stable TransferLab player IDs to
   records. `prefix` is the first two characters of the SHA-256 of the UTF-8 ID.
 - A player record contains `player_id`, `name`, `club`, `position`, `role`,
-  `position_as_of`, `birth_date`, `contract`, `current_season`, `coverage_status`,
+  `position_as_of`, `position_source`, `position_verified`, `birth_date`,
+  `contract`, `current_season`, `coverage_status`,
   `seasons`, `model_valuation`, `independent_market_value`,
   `archival_market_observation` and `photo`.
 - A season key uses the provider's European season or calendar year, for example
@@ -94,7 +95,35 @@ birth dates where possible. The importer waits until a supplied retry time
 before making more automated requests. Individually reviewed photos in
 `data/verified_commons_photos.json` carry their own license and attribution.
 
-For the optional API-Football source, save the authorized key in the site
-repository under **Settings → Secrets and variables → Actions → New repository
-secret**, using the name `API_FOOTBALL_KEY`. The next scheduled build can read
-that secret. Plan limits and commercial terms depend on the provider agreement.
+## API-Football historical research
+
+The 2 December 2026 access check confirmed that the active Free subscription has
+100 requests per day. Premier League players were available for 2024/25. The
+provider denied 2025/26 and 2026/27 and advertised seasons starting in 2022–2024.
+The subsequent six-league import confirmed a maximum of three player pages
+per competition. It matched 150 players to existing IDs and recorded 167
+player–competition–club observations. The coverage baseline and supplement are
+reported by season and metric. Current and archival site rows keep their sources.
+
+The same-repository PR workflow uses the existing `API_FOOTBALL_KEY` secret
+for explicit, quota-limited checks or import commits on PR #13. It counts
+attempted calls, stops on provider restrictions and leaves at least 6.5 seconds
+between requests. The public report contains aggregate counts. The matched
+records are transferred to the local worker as an age-encrypted artifact.
+The recipient file is public. The corresponding decryption key is local.
+
+~~~powershell
+python scripts/scouting_export.py --output _scouting --api-research .local-sources/api-football-issue22-2024-25/research.json
+~~~
+
+The optional `api_football_research` field provides season-level club stints
+with distinct competition IDs and provider position labels. Its player IDs,
+names and dates of birth must match the current registry fingerprint. A rate
+uses the same club stint's reported minutes. The supplement stays out of the
+site and its public coverage totals. The Pages workflow reads this API only
+when `API_FOOTBALL_PUBLIC_REFRESH` is enabled for a rights-reviewed
+integration. [API-Football terms](https://www.api-football.com/terms)
+
+Hidden Gems uses dated current-season tournament observations within 45 days
+to qualify a 450-minute sample. It counts a competition once and requires a
+verified current club and a rights-reviewed market value for a price comparison.

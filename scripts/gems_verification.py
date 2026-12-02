@@ -15,8 +15,11 @@ from pathlib import Path
 
 CALENDAR={'MLS','Brasileirão','Argentine Primera División','Eliteserien',
           'Allsvenskan','J1 League','K League 1'}
-OLD_SOURCES={'transfermarkt_historical','historical_appearances',
-             'pl_catalogue','thesportsdb_sample'}
+CURRENT_STATS_SOURCES = {
+    'api_football_authenticated', 'externally_verified_competition_total',
+    'pitchapi_partial', 'pl_catalogue', 'pl_catalogue_plus_pitch',
+}
+CURRENT_STATS_MAX_AGE_DAYS = 45
 
 def valid_date(s):
     try:
@@ -33,6 +36,43 @@ def numeric(value):
     try:return max(0,float(value or 0))
     except (TypeError,ValueError):return 0
 
+def current_club_date(player, as_of):
+    day = valid_date(player.get('clubSourceAsOf') or player.get('clubVerifiedAsOf'))
+    source = player.get('clubSource') or player.get('clubSourceUrl')
+    return day if day and source and 0 <= (as_of-day).days <= 180 else None
+
+
+def current_stat_evidence(root, as_of):
+    """Count dated minutes in distinct competitions from the current season."""
+    result = {}
+    for player in root.get('players') or ():
+        pid = str(player['id'])
+        season = '2026' if player.get('league') in CALENDAR else '2026/27'
+        rows = (root.get('liveTournamentStats', {}).get(season) or {}).get(pid) or ()
+        measured = {}
+        last_day = None
+        for row in rows:
+            day = valid_date(row.get('last_match_date') or row.get('as_of'))
+            if (row.get('source') not in CURRENT_STATS_SOURCES or not day
+                    or not 0 <= (as_of-day).days <= CURRENT_STATS_MAX_AGE_DAYS):
+                continue
+            stats = row.get('stats') or {}
+            minutes = numeric(stats.get('minutes'))
+            matches = numeric(stats.get('matches'))
+            competition = row.get('id')
+            if not competition or not minutes or not matches or minutes > 130*matches:
+                continue
+            key = str(competition)
+            measured[key] = max(minutes, measured.get(key, 0))
+            last_day = max(day, last_day) if last_day else day
+        if measured:
+            club_day = current_club_date(player, as_of)
+            result[pid] = {'minutes': round(sum(measured.values()), 3),
+                           'as_of': last_day.isoformat(),
+                           'club_as_of': club_day.isoformat() if club_day else None}
+    return result
+
+
 def evidence(players,root,as_of,age_max=23,price_limit=15_000_000,min_minutes=450):
     """Audit all default-budget candidates, not just those with a score.
 
@@ -41,6 +81,9 @@ def evidence(players,root,as_of,age_max=23,price_limit=15_000_000,min_minutes=45
     """
     by_season=root.get('liveIndexStats') or {}
     market=root.get('hiddenGemsMarket') or {}
+    current=root.get('gemsCurrentStatEvidence')
+    if current is None:
+        current=current_stat_evidence({**root, 'players':players},as_of)
     rows=[]
     counts=Counter()
     for p in players:
@@ -52,12 +95,11 @@ def evidence(players,root,as_of,age_max=23,price_limit=15_000_000,min_minutes=45
         current_season='2026' if calendar else '2026/27'
         previous_season='2025' if calendar else '2025/26'
         pid=str(p.get('id'))
-        live=(by_season.get(current_season) or {}).get(pid) or {}
+        live=current.get(pid) or {}
         old=(by_season.get(previous_season) or {}).get(pid) or {}
         live_minutes=numeric(live.get('minutes'))
         archive_minutes=numeric(old.get('minutes'))
-        source=str(live.get('source') or '').lower()
-        current_verified=live_minutes>=min_minutes and bool(source) and source not in OLD_SOURCES
+        current_verified=live_minutes>=min_minutes
         season_minutes=live_minutes if current_verified else archive_minutes
         if season_minutes<min_minutes:continue
         raw_market=market.get(pid) or {}
@@ -66,9 +108,8 @@ def evidence(players,root,as_of,age_max=23,price_limit=15_000_000,min_minutes=45
         if has_current_price and current_price>price_limit:continue
         archived_value=p.get('marketValueArchiveEUR')
         if not has_current_price and archived_value is not None and numeric(archived_value)>price_limit:continue
-        club_as_of=valid_date(p.get('clubSourceAsOf') or p.get('clubVerifiedAsOf'))
-        club_source=p.get('clubSource') or p.get('clubSourceUrl')
-        club_verified=bool(club_as_of and club_source and 0<=(as_of-club_as_of).days<=180)
+        club_as_of=current_club_date(p,as_of)
+        club_verified=club_as_of is not None
         # Older archive matches already have historical provenance, not a new
         # independent recheck or proof that the player is active now.
         archive_verified=archive_minutes>=min_minutes and bool(old.get('source'))
@@ -110,7 +151,7 @@ def evidence(players,root,as_of,age_max=23,price_limit=15_000_000,min_minutes=45
         -row['minutes'],row['name'] or ''))
     return {'schema_version':1,'as_of':as_of.isoformat(),
        'criteria':{'max_age':age_max,'max_market_eur':price_limit,
-                   'min_season_minutes':min_minutes},
+                   'min_season_minutes':min_minutes,'max_current_stats_age_days':CURRENT_STATS_MAX_AGE_DAYS},
        'coverage':dict(counts),'players':rows}
 
 def selftest():
@@ -120,13 +161,20 @@ def selftest():
           'team':'Example FC','clubSource':'https://example.com/club',
           'clubSourceAsOf':'2026-11-01'}
     root={'liveIndexStats':{
-      '2025/26':{'p1':{'minutes':1200,'source':'transfermarkt_historical'}},
-      '2026/27':{'p1':{'minutes':550,'source':'verified_multi_source_partial'}}},
+      '2025/26':{'p1':{'minutes':1200,'source':'transfermarkt_historical'}}},
+      'liveTournamentStats':{'2026/27':{'p1':[
+         {'id':'39','source':'pl_catalogue','as_of':'2026-11-19','stats':{'matches':7,'minutes':550}},
+         {'id':'39','source':'pitchapi_partial','as_of':'2026-11-20','stats':{'matches':4,'minutes':350}},
+         {'id':'2','source':'pitchapi_partial','last_match_date':'2026-08-01','as_of':'2026-11-20',
+          'stats':{'matches':8,'minutes':700}},
+         {'id':'3','source':'pitchapi_partial','as_of':'2026-11-29','stats':{'matches':8,'minutes':700}},
+      ]}},
       'hiddenGemsMarket':{}}
     report=evidence([base],root,today)
     assert report['coverage']['review_candidates']==1
     row=report['players'][0]
     assert row['current_stats_verified'] and row['current_club_verified']
+    assert row['minutes']==550 and row['evidence_as_of']['matches']=='2026-11-20'
     assert not row['data_ready_for_market_comparison']
     assert row['missing']==['licensed_fresh_market_value']
     root['hiddenGemsMarket']={'p1':{'value_eur':12000000,'as_of':'2026-11-20'}}

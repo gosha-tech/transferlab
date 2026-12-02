@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from api_football import ApiError, ApiFootball, integer
+from api_football import FREE_PLAYER_PAGE_CAP, ApiError, ApiFootball, integer
 from audit_coverage import load_site
 from research_11footy import match_people
 from scouting_export import BASIC, FIELDS, encode, observed_row, registry_fingerprint
@@ -18,7 +18,7 @@ from sync_api import COMPETITIONS, extract_record, season_key
 from tournaments_build import archive_competition_id
 
 LEAGUES = {cid: english for cid, _, english in COMPETITIONS if cid in (39, 140, 78, 135, 61, 94)}
-IMPORT_CAP = 36
+IMPORT_CAP = len(LEAGUES) * FREE_PLAYER_PAGE_CAP
 SOURCE = {
     'name': 'API-Football',
     'endpoint': 'https://v3.football.api-sports.io/players',
@@ -35,7 +35,7 @@ def fetch(client, year):
     conflicting = set()
     page = 1
     stopped = None
-    while pending and client.remaining and client.attempts < client.budget:
+    while pending and page <= FREE_PLAYER_PAGE_CAP and client.remaining and client.attempts < client.budget:
         subsequent = []
         for cid in pending:
             entry = paging[cid]
@@ -137,7 +137,8 @@ def coverage(root, observations, season):
         'players_with_api_observations': len(observations),
         'players_with_a_previously_missing_season_metric': enriched,
         'season_fields_before': dict(before), 'season_fields_added': dict(added),
-        'season_fields_with_supplement': dict(before+added), 'measured_api_fields': dict(compared),
+        'season_fields_with_supplement': {key: before[key]+added[key] for key in FIELDS},
+        'measured_api_fields': dict(compared),
         'new_player_competitions': len(new_competitions),
         'observed_player_competition_club_rows': sum(map(len, observations.values())),
         'rows_with_all_basic_fields': sum(all(k in row['values'] for k in BASIC)

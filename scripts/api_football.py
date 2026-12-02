@@ -16,6 +16,7 @@ import urllib.request
 API = 'https://v3.football.api-sports.io'
 DAY_CAP = 100
 MIN_CALL_INTERVAL = 6.5
+FREE_PLAYER_PAGE_CAP = 3
 
 
 class ApiError(Exception):

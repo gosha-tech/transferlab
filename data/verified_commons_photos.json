@@ -98,6 +98,54 @@
       "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "taken_on": "2026-07-02",
       "context": "Croatia – Portugal"
+    },
+    {
+      "player_id": "tm-player-1075147",
+      "name": "Lennart Karl",
+      "birth": "2008-02-22",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/ba/FC_RB_Salzburg_gegen_FC_Bayern_M%C3%BCnchen_%282026-01-06_Testspiel%29_37.jpg/330px-FC_RB_Salzburg_gegen_FC_Bayern_M%C3%BCnchen_%282026-01-06_Testspiel%29_37.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:FC_RB_Salzburg_gegen_FC_Bayern_M%C3%BCnchen_(2026-01-06_Testspiel)_37.jpg",
+      "artist": "Werner100359",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-01-06",
+      "context": "RB Salzburg – Bayern Munich, friendly"
+    },
+    {
+      "player_id": "seed-0153",
+      "name": "Michael Olise",
+      "birth": "2001-12-12",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/71/Michael_Olise_France_v_Norway_26_June_26-087.jpg/330px-Michael_Olise_France_v_Norway_26_June_26-087.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Michael_Olise_France_v_Norway_26_June_26-087.jpg",
+      "artist": "Bryan Berlin",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-06-26",
+      "context": "France – Norway, FIFA World Cup"
+    },
+    {
+      "player_id": "seed-0018",
+      "name": "Jude Bellingham",
+      "birth": "2003-06-29",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/da/Jude_Bellingham_England_v_Panama_27_June_26-117.jpg/330px-Jude_Bellingham_England_v_Panama_27_June_26-117.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Jude_Bellingham_England_v_Panama_27_June_26-117.jpg",
+      "artist": "Bryan Berlin",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-06-27",
+      "context": "England – Panama, FIFA World Cup"
+    },
+    {
+      "player_id": "tm-player-859035",
+      "name": "Kees Smit",
+      "birth": "2006-01-20",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e9/Kees_Smit.jpg/330px-Kees_Smit.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Kees_Smit.jpg",
+      "artist": "Biso",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2025-08-21",
+      "context": "AZ Alkmaar editorial photograph"
     }
   ]
 }
