@@ -9,6 +9,7 @@ Progressively inspect a subset of profiles each daily run; never pretend that
 an unlicensed or unidentified picture is the player.
 """
 import argparse,datetime as dt,html as entities,json,os,pathlib,re,time,unicodedata,urllib.parse,urllib.error,urllib.request
+from email.utils import parsedate_to_datetime
 from zipfile import ZipFile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -16,11 +17,22 @@ OUT=ROOT/'data'/'commons_photos.json'
 PROFILE_CACHE=ROOT/'data'/'profile_enrichment.json'
 API_WD='https://www.wikidata.org/w/api.php'
 API_COMMONS='https://commons.wikimedia.org/w/api.php'
+API_WDQS='https://query.wikidata.org/sparql'
 UA='TransferLab/6.1 (noncommercial football portraits; github.com/gosha-tech/transferlab)'
 BIRTH_FIELD='P569'
 IMAGE_FIELD='P18'
 LAST_REQUEST=0.0
-class Quota(Exception):pass
+class Quota(Exception):
+    def __init__(self,status,retry_after=''):
+        super().__init__('Wikimedia HTTP '+str(status))
+        self.retry_at=None
+        try:
+            if re.fullmatch(r'\d+',retry_after):
+                self.retry_at=dt.datetime.now(dt.timezone.utc)+dt.timedelta(seconds=int(retry_after))
+            elif retry_after:
+                self.retry_at=parsedate_to_datetime(retry_after).astimezone(dt.timezone.utc)
+        except (ValueError,TypeError,OverflowError):
+            pass
 def norm(v):
     t=unicodedata.normalize('NFKD',str(v or '').lower())
     return re.sub(r'[^a-z0-9а-я]','', ''.join(c for c in t if not unicodedata.combining(c)))
@@ -35,12 +47,13 @@ def get(url,params):
         try:
             with urllib.request.urlopen(req,timeout=22) as resp:return json.load(resp)
         except urllib.error.HTTPError as e:
-            if e.code not in (429,503):raise
-            if attempt==2:raise Quota('Wikimedia rate limit or service unavailability') from e
-            # Respect Retry-After when provided; avoid hammering the API.
+            if e.code not in (403,429,503):raise
+            # Never cut a provider-specified wait short or fall through to
+            # individual queries after a batch has been throttled.
             header=e.headers.get('Retry-After') or ''
-            seconds=float(header) if re.fullmatch(r'\d{1,2}',header) else 6.0*(attempt+1)
-            time.sleep(min(20,max(3,seconds)))
+            if e.code in (403,429) or header or attempt==2:
+                raise Quota(e.code,header) from e
+            time.sleep(6.0*(attempt+1))
 def claim_value(item,prop):
     for snak in item.get('claims',{}).get(prop,[]) or []:
         try:
@@ -76,29 +89,144 @@ def licence_ok(meta):
     if not licence:return None
     allowed=licence.startswith(('cc by ','cc by-sa ','cc0','public domain')) or licence=='pd'
     if not allowed:return None
+    if license_url:
+        parsed=urllib.parse.urlsplit(license_url)
+        if (parsed.scheme not in ('http','https') or
+                parsed.netloc not in ('creativecommons.org','commons.wikimedia.org')):
+            return None
+        license_url=parsed._replace(scheme='https').geturl()
     if licence.startswith('cc by ') or licence.startswith('cc by-sa '):
-        if 'creativecommons.org/licenses/' not in license_url:return None
+        if not license_url.startswith('https://creativecommons.org/licenses/'):return None
     artist=plain(value('Artist') or value('Credit') or '')
     if (licence.startswith('cc by ') or licence.startswith('cc by-sa ')) and not artist:return None
     if not license_url and licence not in ('pd','public domain'):return None
     return {'licence':value('LicenseShortName'),'licence_url':license_url or 'https://commons.wikimedia.org/wiki/Commons:Licensing',
             'artist':artist or 'Public-domain contributor'}
-def verify_commons(filename,qid):
-    if not filename or len(filename)>180: return None
+
+
+def is_media_url(url):
+    if not isinstance(url,str):
+        return False
+    parsed=urllib.parse.urlsplit(url)
+    return parsed.scheme=='https' and parsed.netloc in ('thumb.wikimedia.org','upload.wikimedia.org')
+
+
+def reviewed_photos(players,manifest,as_of=None):
+    """Apply individually reviewed Commons files to verified profile IDs."""
+    today=as_of or dt.date.today()
+    by_id={str(p['id']):p for p in players}
+    result={}
+    for entry in manifest.get('photos') or []:
+        pid=str(entry.get('player_id') or '')
+        person=by_id.get(pid)
+        birth=entry.get('birth')
+        if (not person or not birth or str(person.get('birth') or '')[:10]!=birth
+            or norm(person.get('name'))!=norm(entry.get('name'))):
+            continue
+        url=entry.get('url')
+        file_page=str(entry.get('file_page') or '')
+        if not is_media_url(url) or not file_page.startswith('https://commons.wikimedia.org/wiki/File:'):
+            continue
+        try:
+            captured=dt.date.fromisoformat(str(entry.get('taken_on') or ''))
+        except ValueError:
+            continue
+        if captured>today:
+            continue
+        rights=licence_ok({key:{'value':entry.get(field)} for key,field in
+                           [('Artist','artist'),('LicenseShortName','licence'),('LicenseUrl','licence_url')]})
+        if rights:
+            result[pid]={'url':url,'file_page':file_page,**rights,'taken_on':captured.isoformat(),
+                         'context':entry.get('context'),'identity_proof':'Reviewed Commons file and exact profile ID'}
+    return result
+def commons_assets(filenames):
+    valid={name.replace('_',' ').casefold() for name in filenames
+           if name and len(name)<=180 and '|' not in name}
+    if not valid:
+        return {}
     data=get(API_COMMONS,{
-      'action':'query','titles':'File:'+filename,'format':'json',
-      'prop':'imageinfo','iiprop':'url|extmetadata|mime','iiurlwidth':'240'
+      'action':'query','titles':'|'.join('File:'+name for name in sorted(set(filenames))
+                                      if name.replace('_',' ').casefold() in valid),
+      'format':'json','prop':'imageinfo','iiprop':'url|extmetadata|mime','iiurlwidth':'250',
+      'iiextmetadatafilter':'Artist|Credit|LicenseShortName|LicenseUrl'
     })
     pages=(data.get('query') or {}).get('pages') or {}
+    result={}
     for p in pages.values():
+        filename=str(p.get('title') or '').removeprefix('File:')
+        key=filename.replace('_',' ').casefold()
+        if key not in valid:
+            continue
         for info in p.get('imageinfo',[]) or []:
             rights=licence_ok(info.get('extmetadata') or {})
-            url=info.get('thumburl') or info.get('url')
-            if rights and isinstance(url,str) and url.startswith('https://upload.wikimedia.org/'):
-                return {'wikidata_id':qid,'url':url,
-                        'file_page':info.get('descriptionurl') or ('https://commons.wikimedia.org/wiki/File:'+urllib.parse.quote(filename.replace(' ','_'))),
-                        'file':filename,**rights,'identity_proof':'Wikidata DOB+name+P18'}
+            if not rights:
+                continue
+            for url in (info.get('thumburl'),info.get('url')):
+                if is_media_url(url):
+                    result[key]={'url':url,'file':filename,**rights,
+                        'file_page':'https://commons.wikimedia.org/wiki/File:'+urllib.parse.quote(filename.replace(' ','_'))}
+                    break
+    return result
+
+
+def verify_commons(filename,qid):
+    photo=commons_assets([filename]).get(filename.replace('_',' ').casefold())
+    if photo:
+        return dict(photo,wikidata_id=qid,identity_proof='Wikidata DOB+name+P18')
     return None
+
+
+def transfermarkt_id(player):
+    value=str(player.get('tm_player_id') or '')
+    return value if re.fullmatch(r'[1-9]\d{0,9}',value) else None
+
+
+def external_photo_bindings(players,bindings):
+    by_tm={}
+    for row in bindings:
+        tm=row.get('tm',{}).get('value')
+        if tm not in players:
+            continue
+        p=players[tm]
+        birth=str(row.get('dob',{}).get('value') or '')[:10]
+        item=re.fullmatch(r'https?://www\.wikidata\.org/entity/(Q\d+)',row.get('person',{}).get('value',''))
+        image=re.fullmatch(r'https?://commons\.wikimedia\.org/wiki/Special:FilePath/(.+)',
+                           row.get('photo',{}).get('value',''))
+        if (item and image and birth==str(p.get('birth') or '')[:10]
+            and re.fullmatch(r'\d{4}-\d\d-\d\d',birth)):
+            by_tm.setdefault(tm,set()).add((item[1],urllib.parse.unquote(image[1])))
+    return {tm:next(iter(items)) for tm,items in by_tm.items() if len(items)==1}
+
+
+def lookup_external_batch(players):
+    by_tm={}
+    ambiguous=set()
+    for p in players:
+        tm=transfermarkt_id(p)
+        if tm in by_tm:
+            ambiguous.add(tm)
+        if tm:
+            by_tm[tm]=p
+    for tm in ambiguous:
+        del by_tm[tm]
+    if not by_tm:
+        return {}
+    values=' '.join(json.dumps(tm) for tm in by_tm)
+    query='SELECT ?person ?tm ?dob ?photo WHERE { VALUES ?tm { '+values+' } '\
+          '?person wdt:P2446 ?tm; wdt:P569 ?dob; wdt:P18 ?photo. }'
+    response=get(API_WDQS,{'format':'json','query':query})
+    bindings=(response.get('results') or {}).get('bindings')
+    if not isinstance(bindings,list):
+        raise RuntimeError('Unexpected Wikidata query result')
+    matches=external_photo_bindings(by_tm,bindings)
+    assets=commons_assets([name for _,name in matches.values()])
+    result={}
+    for tm,(qid,name) in matches.items():
+        photo=assets.get(name.replace('_',' ').casefold())
+        if photo:
+            pid=str(by_tm[tm]['id'])
+            result[pid]=dict(photo,wikidata_id=qid,identity_proof='Wikidata Transfermarkt ID+DOB+P18')
+    return result
 def read_players():
     with ZipFile(ROOT/'TransferLab_RESTORED_2026-11-16.zip') as z:
         raw=z.read('index.html').decode('utf-8')
@@ -134,7 +262,7 @@ def lookup(p):
     possible=wikidata_match(name,birth,search,response.get('entities') or {})
     if not possible:return None
     return verify_commons(possible[1],possible[0])
-def sync(batch=75):
+def sync(batch=75,player_ids=()):
     players=read_players()
     try:cache=json.loads(OUT.read_text(encoding='utf-8'))
     except (OSError,ValueError):cache={}
@@ -143,9 +271,25 @@ def sync(batch=75):
     # Never run exhaustive sweeps after a rate limit. Increment cursor only on actual checks.
     start=int(cache.get('cursor') or 0)%len(players)
     today=dt.datetime.now(dt.timezone.utc).date()
-    successes=0;checked=0;rate_limited=None
-    for i in range(min(max(0,batch),len(players))):
-        p=players[(start+i)%len(players)]
+    try:
+        retry_at=dt.datetime.fromisoformat(str(cache.get('retry_at') or ''))
+        if retry_at.tzinfo and retry_at>dt.datetime.now(dt.timezone.utc):
+            print('Wikimedia refresh deferred until',retry_at.isoformat())
+            return
+    except ValueError:
+        pass
+    successes=0;checked=0;rate_limited=None;retry_at=None
+    if player_ids:
+        requested=set(player_ids)
+        window=[p for p in players if str(p['id']) in requested]
+        unknown=requested-{str(p['id']) for p in window}
+        if unknown:
+            raise RuntimeError('Unknown TransferLab player IDs: '+', '.join(sorted(unknown)))
+    else:
+        window=[players[(start+i)%len(players)] for i in range(min(max(0,batch),len(players)))]
+    pending=[]
+    errors=0
+    for p in window:
         pid=str(p['id'])
         if pid in previous:
             checked+=1
@@ -155,38 +299,64 @@ def sync(batch=75):
         if pid in missed:
             try:
                 last_checked=dt.date.fromisoformat(str(missed[pid])[:10])
-                if 0 <= (today-last_checked).days < 14:
+                if not player_ids and 0 <= (today-last_checked).days < 14:
                     checked+=1
                     continue
             except ValueError:
                 pass
+        pending.append(p)
+        checked+=1
+    # The archive already has a trustworthy external player ID. A small
+    # batch resolves it once in Wikidata and verifies file rights in Commons.
+    linked=[p for p in pending if transfermarkt_id(p)]
+    for i in range(0,len(linked),20):
+        try:
+            recent=lookup_external_batch(linked[i:i+20])
+        except Quota as exc:
+            rate_limited=str(exc)
+            retry_at=exc.retry_at
+            break
+        except (OSError,ValueError,RuntimeError):
+            errors+=1
+            break
+        for p in linked[i:i+20]:
+            pid=str(p['id'])
+            if pid in recent:
+                previous[pid]=recent[pid]
+                successes+=1
+            else:
+                missed[pid]=today.isoformat()
+    for p in pending:
+        if rate_limited:
+            break
+        if transfermarkt_id(p):
+            continue
+        pid=str(p['id'])
         try:
             photo=lookup(p)
         except Quota as exc:
             rate_limited=str(exc)
-            # Do not retry the same first rate-limited player forever. Move the
-            # cursor to a different player for the next scheduled run.
-            checked+=1
+            retry_at=exc.retry_at
             break
         except (OSError,ValueError,RuntimeError):
-            checked+=1
-            missed[pid]=dt.datetime.now(dt.timezone.utc).date().isoformat()
+            errors+=1
             continue
         if photo:
             previous[pid]=photo;successes+=1
         else:missed[pid]=dt.datetime.now(dt.timezone.utc).date().isoformat()
-        checked+=1
     output={'source':'Wikidata + Wikimedia Commons image metadata',
             'checked_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-            'photos':previous,'checked':missed,'cursor':(start+checked)%len(players),
+            'photos':previous,'checked':missed,
+            'cursor':start if player_ids or rate_limited else (start+checked)%len(players),
             'matched':len(previous),'rate_limited':rate_limited,
-            'roster_total':len(players),'new_this_run':successes}
+            'roster_total':len(players),'new_this_run':successes,'request_errors':errors,
+            'retry_at':retry_at.isoformat() if retry_at else None}
     OUT.parent.mkdir(exist_ok=True,parents=True)
     temp=OUT.with_suffix('.tmp')
     temp.write_text(json.dumps(output,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     temp.replace(OUT)
     print('Wikimedia verified photos:',len(previous),'new:',successes,
-          'checked_this_run:',checked,'rate_limited:',bool(rate_limited))
+          'checked_this_run:',checked,'rate_limited:',bool(rate_limited),'request_errors:',errors)
 def selftest():
     item={'claims':{'P569':[{'mainsnak':{'datavalue':{'value':{'time':'+2000-05-28T00:00:00Z'}}}}],
                     'P18':[{'mainsnak':{'datavalue':{'value':'Foden photo.jpg'}}}]},
@@ -200,12 +370,27 @@ def selftest():
     assert licence_ok(rights)['artist']=='A Photographer'
     assert licence_ok({'LicenseShortName':{'value':'All rights reserved'}}) is None
     assert licence_ok({'LicenseShortName':{'value':'CC BY 4.0'}}) is None
+    sample={'player_id':'example','name':'Example Player','birth':'2000-05-28',
+            'file_page':'https://commons.wikimedia.org/wiki/File:Example.jpg',
+            'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/250px-Example.jpg',
+            'artist':'A Photographer','licence':'CC BY-SA 4.0',
+            'licence_url':'https://creativecommons.org/licenses/by-sa/4.0/','taken_on':'2026-10-01'}
+    profile={'id':'example','name':'Example Player','birth':'2000-05-28'}
+    assert reviewed_photos([profile],{'photos':[sample]},dt.date(2026,12,2))['example']['url']==sample['url']
+    assert not reviewed_photos([dict(profile,birth='2000-05-29')],{'photos':[sample]})
+    assert not is_media_url('https://thumb.wikimedia.org.evil.example/a.jpg')
+    binding={'tm':{'value':'123'},'person':{'value':'http://www.wikidata.org/entity/Q123'},
+             'dob':{'value':'2000-05-28T00:00:00Z'},
+             'photo':{'value':'http://commons.wikimedia.org/wiki/Special:FilePath/A%20photo.jpg'}}
+    assert external_photo_bindings({'123':{'birth':'2000-05-28'}},[binding])=={'123':('Q123','A photo.jpg')}
+    assert not external_photo_bindings({'123':{'birth':'2000-05-29'}},[binding])
     print('Wikidata player identity / Commons license parsing PASS')
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--self-test',action='store_true')
     parser.add_argument('--batch',type=int,default=int(os.getenv('WIKIMEDIA_BATCH','240')))
+    parser.add_argument('--player-id',action='append',default=[])
     args=parser.parse_args()
     if args.self_test:selftest()
-    else:sync(batch=args.batch)
+    else:sync(batch=args.batch,player_ids=args.player_id)
 if __name__=='__main__':main()

@@ -12,7 +12,7 @@ import json,os,pathlib,re,time,unicodedata,urllib.error,urllib.parse,urllib.requ
 from collections import defaultdict
 from zipfile import ZipFile
 from roster_freshness import apply_verified,normalize
-from sync_pitchapi import team_norm
+from sync_pitchapi import read_cache, team_norm
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data/contract_enrichment.json'
@@ -35,7 +35,7 @@ def input_roster():
     extra=ROOT/'data/verified_roster.json'
     cfg=json.loads(extra.read_text()) if extra.exists() else {}
     try:
-        pitch=json.loads((ROOT/'data/pitchapi.json').read_text())
+        pitch=read_cache()
         matches=pitch.get('matches') or {}
     except (OSError,ValueError):matches={}
     apply_verified(players,matches,cfg)

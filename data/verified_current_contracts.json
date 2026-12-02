@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-11-22",
+  "as_of": "2026-12-02",
   "description": "Independently confirmed contracts at current clubs. Do not extrapolate or replace with an archive as if it were current. Add players when contract expiry and club are verified.",
   "players": [
     {
@@ -15,6 +15,681 @@
       "expires_on": "2029-06-30",
       "verified_as_of": "2026-11-22",
       "source_url": "https://www.transfermarkt.co.uk/achraf-hakimi/profil/spieler/398073"
+    },
+    {
+      "player_id": "seed-0001",
+      "name": "Lamine Yamal",
+      "birth": "2007-07-13",
+      "club": "Barcelona",
+      "expires_on": "2031-06-30",
+      "announced_on": "2025-05-27",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4274403/"
+    },
+    {
+      "player_id": "seed-0002",
+      "name": "Raphinha",
+      "birth": "1996-12-14",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2026-11-05",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4604888/raphinha-staying-at-fc-barcelona-until-2030"
+    },
+    {
+      "player_id": "seed-0003",
+      "name": "Pedri",
+      "birth": "2002-11-25",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-01-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4207990/pedri-signs-to-stay-with-bara-until-2030"
+    },
+    {
+      "player_id": "seed-0009",
+      "name": "Jules Koundé",
+      "birth": "1998-11-12",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-08-15",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4341835/-fc2030/featured"
+    },
+    {
+      "player_id": "seed-0010",
+      "name": "Pau Cubarsí",
+      "birth": "2007-01-22",
+      "club": "Barcelona",
+      "expires_on": "2029-06-30",
+      "announced_on": "2025-02-13",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/card/4215349/agreement-to-extend-pau-cubarsi-contract-to-2029"
+    },
+    {
+      "player_id": "tm-player-426849",
+      "name": "Jari De Busser",
+      "birth": "1999-10-21",
+      "club": "AZ Alkmaar",
+      "expires_year": 2031,
+      "announced_on": "2026-06-19",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://az.nl/inside-AZ/nieuws/2026/juni/de-busser-langdurig-verbonden-aan-AZ"
+    },
+    {
+      "player_id": "tm-player-646707",
+      "name": "Wouter Goes",
+      "birth": "2004-06-10",
+      "club": "AZ Alkmaar",
+      "expires_year": 2030,
+      "announced_on": "2026-08-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://az.nl/inside-az/nieuws/2026/juli?p=1"
+    },
+    {
+      "player_id": "tm-player-800995",
+      "name": "Ro-Zangelo Daal",
+      "birth": "2004-02-10",
+      "club": "AZ Alkmaar",
+      "expires_year": 2031,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.az.nl/inside-az/nieuws/2026/november/az-en-daal-langer-samen-door"
+    },
+    {
+      "player_id": "seed-0215",
+      "name": "João Neves",
+      "birth": "2004-09-27",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "fbref2526-lucas-beraldo",
+      "name": "Lucas Beraldo",
+      "birth": "2003-11-24",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-903693",
+      "name": "Senny Mayulu",
+      "birth": "2006-05-17",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-661171",
+      "name": "Willian Pacho",
+      "birth": "2001-10-16",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-350219",
+      "name": "Fabián Ruiz",
+      "birth": "1996-04-03",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2028,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "seed-0151",
+      "name": "Harry Kane",
+      "birth": "1993-07-28",
+      "club": "Bayern Munich",
+      "expires_on": "2027-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/harry-kane"
+    },
+    {
+      "player_id": "seed-0152",
+      "name": "Jamal Musiala",
+      "birth": "2003-02-26",
+      "club": "Bayern Munich",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-02-14",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://app.fcbayern.com/en/news/2025/02/jamal-musiala-signs-contract-extension-with-fc-bayern-to-2030"
+    },
+    {
+      "player_id": "seed-0153",
+      "name": "Michael Olise",
+      "birth": "2001-12-12",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/michael-olise"
+    },
+    {
+      "player_id": "seed-0154",
+      "name": "Joshua Kimmich",
+      "birth": "1995-02-08",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/joshua-kimmich"
+    },
+    {
+      "player_id": "seed-0155",
+      "name": "Alphonso Davies",
+      "birth": "2000-11-02",
+      "club": "Bayern Munich",
+      "expires_on": "2030-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/alphonso-davies"
+    },
+    {
+      "player_id": "seed-0156",
+      "name": "Manuel Neuer",
+      "birth": "1986-03-27",
+      "club": "Bayern Munich",
+      "expires_on": "2027-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/manuel-neuer"
+    },
+    {
+      "player_id": "seed-0157",
+      "name": "Dayot Upamecano",
+      "birth": "1998-10-27",
+      "club": "Bayern Munich",
+      "expires_on": "2030-06-30",
+      "announced_on": "2026-02-13",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/news/2026/02/dayot-upamecano-extends-with-bayern-to-2030"
+    },
+    {
+      "player_id": "seed-0158",
+      "name": "Aleksandar Pavlović",
+      "birth": "2004-05-03",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/aleksandar-pavlovic"
+    },
+    {
+      "player_id": "seed-0159",
+      "name": "Serge Gnabry",
+      "birth": "1995-07-14",
+      "club": "Bayern Munich",
+      "expires_on": "2028-06-30",
+      "announced_on": "2026-02-05",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/news/2026/02/serge-gnabry-extends-with-bayern-to-2028"
+    },
+    {
+      "player_id": "seed-0160",
+      "name": "Luis Díaz",
+      "birth": "1997-01-13",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/luis-diaz"
+    },
+    {
+      "player_id": "seed-0161",
+      "name": "Jonathan Tah",
+      "birth": "1996-02-11",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/jonathan-tah"
+    },
+    {
+      "player_id": "seed-0162",
+      "name": "Konrad Laimer",
+      "birth": "1997-05-27",
+      "club": "Bayern Munich",
+      "expires_on": "2027-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/konrad-laimer"
+    },
+    {
+      "player_id": "fbref2526-tom-bischof",
+      "name": "Tom Bischof",
+      "birth": "2005-06-28",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/tom-bischof"
+    },
+    {
+      "player_id": "fbref2526-sacha-boey",
+      "name": "Sacha Boey",
+      "birth": "2000-09-13",
+      "club": "Bayern Munich",
+      "expires_on": "2028-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/sacha-boey"
+    },
+    {
+      "player_id": "tm-player-1075147",
+      "name": "Lennart Karl",
+      "birth": "2008-02-22",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/lennart-karl"
+    },
+    {
+      "player_id": "tm-player-607720",
+      "name": "Jonas Urbig",
+      "birth": "2003-08-08",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/jonas-urbig"
+    },
+    {
+      "player_id": "tm-player-483046",
+      "name": "Josip Stanisic",
+      "birth": "2000-04-02",
+      "club": "Bayern Munich",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/josip-stani%C5%A1i%C4%87"
+    },
+    {
+      "player_id": "seed-0192",
+      "name": "Nathaniel Brown",
+      "birth": "2003-06-16",
+      "club": "Bayern München",
+      "expires_on": "2031-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://fcbayern.com/en/teams/first-team/nathaniel-brown"
+    },
+    {
+      "player_id": "seed-0017",
+      "name": "Vinícius Júnior",
+      "birth": "2000-07-12",
+      "club": "Real Madrid",
+      "expires_on": "2032-06-30",
+      "announced_on": "2026-08-06",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/en-US/news/club/announcements/comunicado-oficial-vini-jr-renovado-hasta-2032-06-08-2026"
+    },
+    {
+      "player_id": "seed-0019",
+      "name": "Federico Valverde",
+      "birth": "1998-07-22",
+      "club": "Real Madrid",
+      "expires_on": "2029-06-30",
+      "announced_on": "2023-11-09",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/ar-AE/news/club/announcements/official-announcement-valverde-renews-contract-until-2029-09-11-2023"
+    },
+    {
+      "player_id": "seed-0021",
+      "name": "Eduardo Camavinga",
+      "birth": "2002-11-10",
+      "club": "Real Madrid",
+      "expires_on": "2029-06-30",
+      "announced_on": "2023-11-07",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/pt-PT/noticias/club/conferencias-de-imprensa/official-announcement-camavinga-extends-contract-until-2029-07-11-2023"
+    },
+    {
+      "player_id": "seed-0022",
+      "name": "Aurélien Tchouaméni",
+      "birth": "2000-01-27",
+      "club": "Real Madrid",
+      "expires_on": "2032-06-30",
+      "announced_on": "2026-11-19",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/en-US/news/club/announcements/comunicado-oficial-renovacion-de-tchouameni-19-11-2026"
+    },
+    {
+      "player_id": "seed-0025",
+      "name": "Trent Alexander-Arnold",
+      "birth": "1998-10-07",
+      "club": "Real Madrid",
+      "expires_on": "2031-06-30",
+      "announced_on": "2025-05-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/en-US/news/football/first-team/latest-news/comunicado-oficial-30-05-2025"
+    },
+    {
+      "player_id": "seed-0026",
+      "name": "Dean Huijsen",
+      "birth": "2005-04-14",
+      "club": "Real Madrid",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-05-17",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/en-US/news/football/first-team/latest-news/comunicado-oficial-huijsen-17-05-2025"
+    },
+    {
+      "player_id": "seed-0028",
+      "name": "Arda Güler",
+      "birth": "2005-02-25",
+      "club": "Real Madrid",
+      "expires_on": "2032-06-30",
+      "announced_on": "2026-11-18",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.realmadrid.com/en-US/news/club/announcements/comunicado-oficial-renovacion-arda-guler-18-11-2026"
+    },
+    {
+      "player_id": "seed-0166",
+      "name": "Nico Schlotterbeck",
+      "birth": "1999-12-01",
+      "club": "Borussia Dortmund",
+      "expires_on": "2031-06-30",
+      "announced_on": "2026-04-10",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://report.bvb.de/annual-report/2025-2026/group-management-report/business-trend/market-and-competitive-environment.html"
+    },
+    {
+      "player_id": "seed-0169",
+      "name": "Felix Nmecha",
+      "birth": "2000-10-10",
+      "club": "Borussia Dortmund",
+      "expires_on": "2030-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://report.bvb.de/annual-report/2025-2026/group-management-report/business-trend/market-and-competitive-environment.html"
+    },
+    {
+      "player_id": "seed-0171",
+      "name": "Jobe Bellingham",
+      "birth": "2005-09-23",
+      "club": "Borussia Dortmund",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-06-10",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.bvb.de/de/en/teams/football/player/jobe-bellingham.html"
+    },
+    {
+      "player_id": "tm-player-659459",
+      "name": "Carney Chukwuemeka",
+      "birth": "2003-10-20",
+      "club": "Borussia Dortmund",
+      "expires_on": "2030-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://report.bvb.de/annual-report/2025-2026/group-management-report/business-trend/market-and-competitive-environment.html"
+    },
+    {
+      "player_id": "tm-player-579287",
+      "name": "Daniel Svensson",
+      "birth": "2002-02-12",
+      "club": "Borussia Dortmund",
+      "expires_on": "2029-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://report.bvb.de/annual-report/2025-2026/group-management-report/business-trend/market-and-competitive-environment.html"
+    },
+    {
+      "player_id": "tm-player-505653",
+      "name": "Fábio Silva",
+      "birth": "2002-07-19",
+      "club": "Borussia Dortmund",
+      "expires_on": "2030-06-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://report.bvb.de/annual-report/2025-2026/group-management-report/business-trend/market-and-competitive-environment.html"
+    },
+    {
+      "player_id": "tm-player-859035",
+      "name": "Kees Smit",
+      "birth": "2006-01-20",
+      "club": "AZ Alkmaar",
+      "expires_year": "2030",
+      "announced_on": "2026-10-19",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.az.nl/inside-az/nieuws/2026/oktober/smit-blijft-langer-verbonden-aan-az"
+    },
+    {
+      "player_id": "tm-player-678546",
+      "name": "Mexx Meerdink",
+      "birth": "2003-07-24",
+      "club": "AZ Alkmaar",
+      "expires_year": "2030",
+      "announced_on": "2025-04-17",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.az.nl/inside-az/nieuws/2025/april/meerdink-langer-verbonden-aan-az"
+    },
+    {
+      "player_id": "roster-0022-20261026",
+      "name": "Tomás Araújo",
+      "birth": "2002-05-16",
+      "club": "Benfica",
+      "expires_year": "2031",
+      "announced_on": "2026-09-02",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://media.slbenfica.pt/en-us/agora/noticias/2026/09/02/futebol-benfica-tomas-araujo-entrevista-renovacao-contrato-ate-2031"
+    },
+    {
+      "player_id": "star-messi",
+      "name": "Lionel Messi",
+      "birth": "1987-06-24",
+      "club": "Inter Miami CF",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.intermiamicf.com/news/inter-miami-cf-signs-leo-messi-to-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "tm-player-16306",
+      "name": "Casemiro",
+      "birth": "1992-02-23",
+      "club": "Inter Miami CF",
+      "expires_year": 2027,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.intermiamicf.com/news/inter-miami-cf-signs-five-time-uefa-champions-league-winning-midfielder-casemiro",
+      "term_label": "2027 MLS Sprint Season"
+    },
+    {
+      "player_id": "seed-0032",
+      "name": "Antoine Griezmann",
+      "birth": "1991-03-21",
+      "club": "Orlando City",
+      "expires_year": 2028,
+      "announced_on": "2026-11-24",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.orlandocitysc.com/news/orlando-city-sc-announces-end-of-season-roster-statuses",
+      "term_label": "2027/28 MLS season"
+    },
+    {
+      "player_id": "star-son",
+      "name": "Son Heung-min",
+      "birth": "1992-07-08",
+      "club": "Los Angeles FC",
+      "expires_year": 2027,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/preview-lafc-at-new-england-revolution-2025-mls-season-august-16",
+      "term_label": "2027 MLS season"
+    },
+    {
+      "player_id": "roster-0122-20261026",
+      "name": "Eddie Segura",
+      "birth": "1997-02-02",
+      "club": "Los Angeles FC",
+      "expires_year": 2030,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-defender-eddie-segura-to-multi-year-contract-extension",
+      "term_label": "2029/30 MLS season"
+    },
+    {
+      "player_id": "roster-0127-20261026",
+      "name": "Sergi Palencia",
+      "birth": "1996-03-23",
+      "club": "Los Angeles FC",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-defender-sergi-palencia-to-multi-year-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0146-20261026",
+      "name": "Denis Bouanga",
+      "birth": "1994-11-11",
+      "club": "Los Angeles FC",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-forward-denis-bouanga-to-multi-year-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0155-20261026",
+      "name": "Anders Dreyer",
+      "birth": "1998-05-02",
+      "club": "San Diego FC",
+      "expires_year": 2029,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.mlssoccer.com/news/san-diego-fc-sign-anders-dreyer-to-contract-extension",
+      "term_label": "2028/29 MLS season"
+    },
+    {
+      "player_id": "roster-0153-20261026",
+      "name": "Onni Valakari",
+      "birth": "1999-08-18",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "announced_on": "2025-12-09",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2025-season",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0147-20261026",
+      "name": "CJ dos Santos",
+      "birth": "2000-08-24",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0150-20261026",
+      "name": "Kieran Sargeant",
+      "birth": "2003-05-15",
+      "club": "San Diego FC",
+      "expires_month": "2027-06",
+      "term_label": "2027-06",
+      "announced_on": "2026-11-20",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "term_source_url": "https://www.sandiegofc.com/news/san-diego-fc-acquire-defender-kieran-sargeant-from-the-houston-dynamo"
+    },
+    {
+      "player_id": "roster-0151-20261026",
+      "name": "Jeppe Tverskov",
+      "birth": "1993-03-12",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-signs-midfielder-jeppe-tverskov-to-a-contract-extension"
+    },
+    {
+      "player_id": "roster-0152-20261026",
+      "name": "Marcus Ingvartsen",
+      "birth": "1996-01-04",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/sdfc-signs-jeppe-tverskov-marcus-ingvartsen"
+    },
+    {
+      "player_id": "roster-0157-20261026",
+      "name": "Pablo Sisniega",
+      "birth": "1995-07-07",
+      "club": "San Diego FC",
+      "expires_month": "2027-06",
+      "announced_on": "2026-02-26",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-re-signs-goalkeeper-pablo-sisniega"
+    },
+    {
+      "player_id": "roster-0158-20261026",
+      "name": "Bryan Zamblé",
+      "birth": "2008-02-19",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0159-20261026",
+      "name": "Pedro Soma",
+      "birth": "2006-06-30",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0160-20261026",
+      "name": "Osvald Søe",
+      "birth": "2005-03-05",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "term_label": "2027/28 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/icymi-sdfcs-roster-moves-ahead-of-the-2026-season"
+    },
+    {
+      "player_id": "tm-player-686597",
+      "name": "Calegari",
+      "birth": "2002-02-27",
+      "club": "LA Galaxy",
+      "expires_on": "2029-06-30",
+      "announced_on": "2026-09-03",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.lagalaxy.com/news/la-galaxy-reunites-with-2023-club-defender-of-the-year-lucas-calegari"
+    },
+    {
+      "player_id": "tm-player-85370",
+      "name": "Sergi Roberto",
+      "birth": "1992-02-07",
+      "club": "LA Galaxy",
+      "expires_on": "2028-06-30",
+      "announced_on": "2026-08-08",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.lagalaxy.com/news/la-galaxy-sign-former-fc-barcelona-and-spanish-international-midfielder-sergi-roberto"
+    },
+    {
+      "player_id": "roster-0135-20261026",
+      "name": "Nathan Ordaz",
+      "birth": "2004-01-12",
+      "club": "D.C. United",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season",
+      "verified_as_of": "2026-11-24",
+      "source_url": "https://www.dcunited.com/news/d-c-united-announces-roster-decisions-ahead-of-the-2027-mls-sprint-season"
+    },
+    {
+      "player_id": "roster-0156-20261026",
+      "name": "Hirving Lozano",
+      "birth": "1995-07-30",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "term_label": "2028 MLS season",
+      "announced_on": "2024-06-06",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.mlssoccer.com/news/san-diego-fc-acquire-chucky-lozano-from-psv-eindhoven"
+    },
+    {
+      "player_id": "roster-0137-20261026",
+      "name": "David Martínez",
+      "birth": "2006-02-07",
+      "club": "FC Midtjylland",
+      "expires_year": 2031,
+      "announced_on": "2026-09-01",
+      "verified_as_of": "2026-11-29",
+      "source_url": "https://www.fcm.dk/nyheder/fc-midtjylland-henter-david-martinez/"
     }
   ]
 }

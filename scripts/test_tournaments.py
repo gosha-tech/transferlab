@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
 """Pure synthetic tests: never publish fabricated test statistics."""
-import json, pathlib, re, subprocess, sys, tempfile
+import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def main():
+    assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
+    assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
+    assert tournaments_build.archive_competition_id(2) == 'tm-CL'
+    assert tournaments_build.archive_competition_id('tm-CLQ') == 'tm-CLQ'
+    totals, counts, minutes, _, invalid_starts = tournaments_build.pitch_totals([
+        ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('b', {'minutes': 90, 'shots': 3}, '2026-11-13'),
+        ('c', {'goals': 1, 'shots': 2}, '2026-11-14'),
+        ('d', {'minutes': 0, 'starts': 1}, '2026-11-15'),
+    ])
+    assert totals['matches'] == 3 and totals['starts_min'] == 1 and invalid_starts == 1
+    assert counts['xg'] == 1 and minutes['xg'] == 45 and totals['xg'] == 0
+    assert counts['shots'] == 3 and minutes['shots'] is None
     with tempfile.TemporaryDirectory() as tmp:
         root=pathlib.Path(tmp)
-        (root/'TransferLab_RESTORED_2026-11-16.zip').symlink_to(
-          ROOT/'TransferLab_RESTORED_2026-11-16.zip')
+        archive = 'TransferLab_RESTORED_2026-11-16.zip'
+        shutil.copyfile(ROOT/archive,root/archive)
         subprocess.check_call([sys.executable,str(ROOT/'scripts'/'prepare.py')],cwd=root,
                               stdout=subprocess.DEVNULL)
         page=(root/'_site'/'index.html').read_text(encoding='utf-8')
@@ -135,6 +149,11 @@ def main():
         pid=foden[0]['id']
         loaded=d['liveTournamentStats']['2026/27'][pid]
         assert {t['id'] for t in loaded}=={2,39,45,'tsdb-5999','eng-community-shield'},loaded
+        combined=d['liveIndexStats']['2026/27'][pid]
+        assert combined['source']=='verified_multi_source_partial' and combined['source_url'] is None,combined
+        assert set(combined['sourceNames'])=={t['source'] for t in loaded},combined
+        assert combined['as_of']==max(str(t.get('last_match_date') or t.get('as_of') or '')[:10]
+                                     for t in loaded),combined
         shield=next(x for x in loaded if x['id']=='eng-community-shield')
         assert shield['stats']['matches']==1 and shield['stats']['goals']==0
         assert shield['stats']['assists']==0 and shield['source']=='official_club_match_report'

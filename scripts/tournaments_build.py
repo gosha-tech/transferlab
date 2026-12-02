@@ -5,9 +5,10 @@ This transforms the generated site (not the immutable archived source ZIP).
 Only documented API-Football player-season entries become current-season data.
 """
 import json, pathlib, re, unicodedata, datetime as dt
-from collections import defaultdict
-from player_competitions import add_choices,choices_for
-from sync_pitchapi import team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
+from collections import Counter, defaultdict
+from math import isfinite
+from player_competitions import ADDITIONAL_DOMESTIC, add_choices, choices_for
+from sync_pitchapi import normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified
 from uniform_cards import inject_uniform_cards
 from verified_competitions import add_verified_competitions, CUP_IDS
@@ -19,6 +20,8 @@ from transfer_history import attach as attach_verified_transfers,load as load_tr
 from transfer_ui import inject_transfer_ui
 from opponent_strength import evaluate as evaluate_opponents
 from profile_consistency import reconcile as reconcile_positions
+from commons_photos import reviewed_photos
+from sync_asa_mls import attach_current_evidence as attach_asa_evidence, SOURCE as ASA_SOURCE
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA_PATH=ROOT/'data'/'live.json'
@@ -29,6 +32,7 @@ COMPETITIONS=[
  (94,'Португалия'),(144,'Бельгия'),(203,'Турция'),(307,'Саудовская лига'),
  ('nl-league','Эредивизи'),('at-league','Австрия'),('dk-league','Дания'),
  ('ch-league','Швейцария'),('gr-league','Греция'),('sco-league','Шотландия'),
+ ('ru-league','Российская Премьер-лига'),
  ('eng-2','Чемпионшип'),('es-2','Сегунда'),('de-2','2. Бундеслига'),
  ('it-2','Серия B'),('fr-2','Лига 2'),
  (253,'MLS'),(3,'Лига Европы'),(848,'Лига конференций'),
@@ -38,12 +42,93 @@ COMPETITIONS=[
  ('tr-super-cup','Суперкубок Турции'),('bel-super-cup','Суперкубок Бельгии'),
  ('sa-super-cup','Суперкубок Саудовской Аравии'),('nl-super-cup','Суперкубок Нидерландов'),
  ('fifa-intercontinental','Межконтинентальный кубок ФИФА'),
- ('fifa-club-world-cup','Клубный чемпионат мира ФИФА')
+ ('fifa-club-world-cup','Клубный чемпионат мира ФИФА'),
+ *ADDITIONAL_DOMESTIC.values(),
 ]
 LEAGUES={39:'Premier League',140:'La Liga',78:'Bundesliga',135:'Serie A',61:'Ligue 1',
          94:'Primeira Liga',144:'Belgian Pro League',203:'Süper Lig',
          307:'Saudi Pro League',253:'MLS'}
 POSITIONS={'Attacker':'Forward','Midfielder':'Midfielder','Defender':'Defender','Goalkeeper':'Goalkeeper'}
+ADVANCED_METRICS = (
+    'xg', 'xa', 'npxg', 'shots', 'shots_on_target', 'key_passes', 'passes',
+    'tackles', 'interceptions', 'dribbles', 'recoveries', 'clearances',
+    'blocks', 'touches', 'progressive_passes', 'progressive_carries',
+)
+# Match stable tournament IDs across sources. UEFA qualifying and league
+# phases stay separate, as do the domestic league, cup and super cup.
+ARCHIVE_COMPETITIONS = {
+    '39': 'GB1', '140': 'ES1', '78': 'L1', '135': 'IT1', '61': 'FR1',
+    '94': 'PO1', '144': 'BE1', '203': 'TR1', '307': 'SA1', '253': 'MLS1',
+    '2': 'CL', '3': 'EL', '848': 'ECL', '45': 'FAC', '48': 'CGB',
+    'ru-league': 'RU1', 'at-league': 'A1', 'nl-league': 'NL1', 'dk-league': 'DK1',
+    'gr-league': 'GR1', 'sco-league': 'SC1',
+    'de-2': 'L2', 'es-2': 'ES2', 'it-2': 'IT2', 'fr-2': 'FR2', 'eng-2': 'GB2',
+    '143': 'CDR', '137': 'CIT', '81': 'DFB',
+    'cup-portugal': 'POCP', 'cup-netherlands': 'NLP',
+    'eng-community-shield': 'GBCS', 'uefa-super-cup': 'USC', 'fr-super-cup': 'FRCH',
+    'es-super-cup': 'SUC', 'it-super-cup': 'SCI', 'de-super-cup': 'DFL',
+    'pt-super-cup': 'POSU', 'bel-super-cup': 'BESC', 'nl-super-cup': 'NLSC',
+    'fifa-club-world-cup': 'KLUB',
+}
+
+
+def measured(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def archive_competition_id(competition_id):
+    key = str(competition_id)
+    code = ARCHIVE_COMPETITIONS.get(key)
+    return 'tm-' + code if code is not None else key
+
+
+def pitch_totals(fixtures):
+    """Aggregate one observation per appearance, with exact event denominators."""
+    appearances = {}
+    contradictory_starts = set()
+    for match_id, stats, day in fixtures:
+        minutes = stats.get('minutes')
+        played = (measured(minutes) and minutes > 0) or any(
+            measured(stats.get(key)) and stats[key] > 0
+            for key in ('goals', 'assists', 'shots', 'tackles', 'saves'))
+        if played:
+            appearances.setdefault(match_id, (stats, day))
+        elif stats.get('starts') == 1:
+            contradictory_starts.add(match_id)
+
+    totals = defaultdict(float)
+    coverage = Counter()
+    denominators = defaultdict(float)
+    unknown_minutes = set()
+    for stats, _ in appearances.values():
+        minutes = stats.get('minutes')
+        for key, value in stats.items():
+            if not measured(value) or value < 0:
+                continue
+            totals[key] += value
+            if key in ADVANCED_METRICS:
+                coverage[key] += 1
+                if measured(minutes) and minutes > 0:
+                    denominators[key] += minutes
+                else:
+                    unknown_minutes.add(key)
+    observed_starts = sum(stats.get('starts') in (0, 1)
+                          for stats, _ in appearances.values())
+    if appearances:
+        totals['matches'] = len(appearances)
+        if observed_starts < len(appearances):
+            if 'starts' in totals:
+                totals['starts_min'] = totals.pop('starts')
+            totals['starts_verified_matches'] = observed_starts
+    return (
+        {key: round(value, 3) for key, value in totals.items()}, dict(coverage),
+        {key: None if key in unknown_minutes else round(denominators[key], 3)
+         for key in coverage},
+        max((day for _, day in appearances.values() if day), default=None),
+        len(contradictory_starts - appearances.keys()),
+    )
+
+
 def norm(v):
     t=''.join(c for c in unicodedata.normalize('NFKD',str(v or '').casefold()) if not unicodedata.combining(c))
     return re.sub(r'[^a-zа-я0-9]','',t)
@@ -111,7 +196,15 @@ def embed(html):
     commons_path=ROOT/'data'/'commons_photos.json'
     commons=json.loads(commons_path.read_text(encoding='utf-8')) if commons_path.exists() else {}
     pitch_path=ROOT/'data'/'pitchapi.json'
-    pitch=json.loads(pitch_path.read_text(encoding='utf-8')) if pitch_path.exists() else {}
+    try:
+        pitch=normalize_snapshot(read_cache(pitch_path))
+    except FileNotFoundError:
+        pitch={}
+    root['pitchCompetitionCorrections'] = pitch.get('competition_corrections', {})
+    asa_path=ROOT/'data'/'asa_mls.json'
+    asa=json.loads(asa_path.read_bytes()) if asa_path.exists() else {}
+    if asa and (asa.get('schema_version')!=1 or asa.get('provider')!=ASA_SOURCE):
+        raise RuntimeError('Unsupported ASA data or missing source attribution')
     market_path=ROOT/'data'/'market_history.json'
     market=json.loads(market_path.read_text(encoding='utf-8')) if market_path.exists() else {}
     root['marketHistory5Y']=market.get('series') or {}
@@ -123,14 +216,20 @@ def embed(html):
         'two_or_more':sum(len(x)>=2 for x in root['marketHistory5Y'].values())}
     original=root['players']
 
+    reviewed_path=ROOT/'data'/'verified_commons_photos.json'
+    reviewed=json.loads(reviewed_path.read_text(encoding='utf-8')) if reviewed_path.exists() else {}
+    photos={**(commons.get('photos') or {}),**reviewed_photos(original,reviewed)}
     for p in original:
-        photo=(commons.get('photos') or {}).get(str(p.get('id')))
+        photo=photos.get(str(p.get('id')))
         if not isinstance(photo,dict) or not photo.get('url'):continue
         p['commonsPhoto']=photo['url']
         p['commonsArtist']=photo.get('artist')
         p['commonsLicense']=photo.get('licence')
         p['commonsLicenseUrl']=photo.get('licence_url')
         p['commonsSourcePage']=photo.get('file_page')
+        if photo.get('taken_on'):
+            p['commonsPhotoTakenOn']=photo['taken_on']
+            p['commonsPhotoContext']=photo.get('context')
     # Current-season EPL IDs are matched by the upstream fetcher on unique official
     # Premier League code AND player name. Never fuzzy-join across clubs here.
     pl_rows=pl.get('players') or {}
@@ -164,6 +263,7 @@ def embed(html):
     config_path=ROOT/'data'/'verified_roster.json'
     config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     corrected=apply_verified(original,pitch.get('matches') or {},config)
+    root['asaMlsEvidence']=attach_asa_evidence(original,asa,dt.datetime.now(dt.timezone.utc).date())
     root['rosterCorrections']=corrected
     root['rosterEvidenceAsOf']=config.get('as_of')
     root['verifiedTransfersByPlayer'],root['transferEvidenceCoverage']=attach_verified_transfers(
@@ -237,6 +337,8 @@ def embed(html):
         if r.get('birth') and not player.get('birth'):player['birth']=r['birth']
         if r.get('height') and not player.get('height'):player['height']=r['height']
         record={'id':int(cid),'name':r.get('competition') or dict(COMPETITIONS).get(int(cid),'Турнир'),
+                'source':'api_football_authenticated','as_of':snapshot.get('updated_at'),
+                'source_url':'https://www.api-football.com/documentation-v3',
                 'stats':r.get('games') or {}}
         # Multiple clubs from a transfer in the same tournament must be summed, not overwritten.
         key=(season,str(player['id']),int(cid))
@@ -266,6 +368,7 @@ def embed(html):
     # no new rows are assumed until a real successful provider fetch exists.
     # Full EPL data from pl-catalogue takes priority over partial match imports.
     pitch_groups=defaultdict(list)
+    pitch_names={}
     verified_players={str(p.get('id')):p for p in original}
     for match in (pitch.get('matches') or {}).values():
         if not isinstance(match,dict):continue
@@ -296,52 +399,32 @@ def embed(html):
                 # the pre-season club qualification catalogue did not list it.
                 if ident not in allowed and ident not in CUP_IDS:
                     continue
-            pitch_groups[(season,pid,ident,str(match.get('league') or 'Турнир'))].append((mid,row['stats'],str(match.get('date') or '')[:10]))
-    for (season,pid,ident,name),data in pitch_groups.items():
+            pitch_names.setdefault(ident,str(match.get('league') or 'Турнир'))
+            pitch_groups[(season,pid,ident)].append((mid,row['stats'],str(match.get('date') or '')[:10]))
+    rejected_starts=0
+    for (season,pid,ident),data in pitch_groups.items():
         cur=by_season.setdefault(season,{}).setdefault(pid,[])
         overlapping=next((row for row in cur if str(row.get('id'))==ident
                           and row.get('source')!='pitchapi_partial'),None)
         if overlapping and overlapping.get('source')!='pl_catalogue':
             continue
-        totals={}
-        valid=set()
-        metric_coverage={}
-        metric_minute_coverage={}
-        for mid,stats,day in data:
-            if mid in valid:continue
-            valid.add(mid)
-            for k,v in stats.items():
-                if isinstance(v,(float,int)) and not isinstance(v,bool):
-                    totals[k]=round(totals.get(k,0)+v,3)
+        totals,metric_coverage,metric_minute_coverage,last_game,invalid_starts=pitch_totals(data)
+        rejected_starts+=invalid_starts
         if not totals:continue
-        # Track exact event coverage by loaded match; the feed is not complete.
-        for metric in ('recoveries','interceptions','tackles','clearances',
-                       'blocks','xg','xa','key_passes'):
-            supporting={mid:stats for mid,stats,day in data
-                if isinstance(stats.get(metric),(int,float)) and
-                   not isinstance(stats.get(metric),bool)}
-            metric_coverage[metric]=len(supporting)
-            metric_minute_coverage[metric]=round(sum(
-                max(0,float(stats.get('minutes') or 0))
-                for stats in supporting.values()),3)
-        # A start flag comes only from a confirmed starting XI. If even one
-        # played match lacks that XI, known starts are a LOWER BOUND, not a
-        # complete season total. Never display it as a definitive number.
-        start_observed=len({mid for mid,stats,day in data
-                            if stats.get('starts') in (0,1)})
-        if start_observed<len(valid):
-            if 'starts' in totals:
-                totals['starts_min']=totals.pop('starts')
-            totals['starts_verified_matches']=start_observed
-        totals['matches']=sum(1 for mid,stats,day in data
-                               if stats.get('minutes',0)>0 or
-                               any(stats.get(k) for k in ('goals','assists','shots','tackles','saves')))
-        last_game=max((day for mid,stats,day in data if day),default=None)
         if overlapping and overlapping.get('source')=='pl_catalogue':
             # Identified matches postdate the weekly EPL snapshot. We add ONLY
             # non-overlapping matches, never overwrite the full-season base.
             merged=dict(overlapping['stats'])
+            # A published PL metric and a PitchAPI event metric may have different definitions.
+            # Keep the official PL slice if present and record precisely what it covers.
+            base_minute_coverage={
+                key:merged.get('minutes') for key in ADVANCED_METRICS
+                if measured(merged.get(key))
+            }
+            base_metrics=sorted(base_minute_coverage)
             for field,value in totals.items():
+                if field in base_minute_coverage:
+                    continue
                 if field=='starts_min':
                     # The complete published EPL base is included ONCE below.
                     # An incomplete newer PitchAPI batch contributes its
@@ -351,57 +434,67 @@ def embed(html):
                 # export; if newer games lack confirmed XI then full starts
                 # are unknown. Retain the verified minimum instead.
                 if field=='starts_verified_matches':continue
+                if field not in ADVANCED_METRICS and merged.get(field) is None:
+                    # A delta cannot establish an unknown season total.
+                    continue
                 merged[field]=round(float(merged.get(field) or 0)+value,3)
             if 'starts_min' in totals:
                 merged['starts_min']=merged.pop('starts',0)+totals.get('starts_min',0)
             overlapping['stats']=merged
             overlapping['source']='pl_catalogue_plus_pitch'
             overlapping['is_complete']=False
-            overlapping['matches_loaded']=len(valid)
+            overlapping['matches_loaded']=int(totals['matches'])
             overlapping['as_of']=pitch.get('updated_at')
             overlapping['base_as_of']=pl_rows.get(pid,{}).get('as_of')
             overlapping['last_match_date']=last_game
-            overlapping['advanced_metric_coverage']=metric_coverage
-            overlapping['advanced_metric_minutes']=metric_minute_coverage
+            overlapping['pl_advanced_metrics']=base_metrics
+            overlapping['advanced_metric_coverage']={
+                key:value for key,value in metric_coverage.items() if key not in base_minute_coverage}
+            overlapping['advanced_metric_minutes']={**metric_minute_coverage,**base_minute_coverage}
             continue
-        cur.append({'id':int(ident) if ident.isdigit() else ident,'name':name,
+        cur.append({'id':int(ident) if ident.isdigit() else ident,'name':pitch_names[ident],
                     'source':'pitchapi_partial','is_complete':False,'stats':totals,
-                    'matches_loaded':len(valid),'advanced_metric_coverage':metric_coverage,
+                    'matches_loaded':int(totals['matches']),'advanced_metric_coverage':metric_coverage,
                     'advanced_metric_minutes':metric_minute_coverage,
                     'as_of':pitch.get('updated_at'),
                     'team_verified':True,'last_match_date':last_game,
                     'source_url':'https://pitchapi.dev/'})
+    root['pitchRejectedStartFlags']=rejected_starts
     # Archive up to June 2026: authentic minutes/goals/assists, separately
     # labeled as old data, never presented as current 2026/27 statistics.
     # Avoid counting the same competition twice when a current API snapshot
     # overlaps with the older Transfermarkt archive (notably MLS 2026).
-    api_to_tm={39:'GB1',140:'ES1',78:'L1',135:'IT1',61:'FR1',
-               94:'PO1',144:'BE1',203:'TR1',307:'SA1',253:'MLS1',
-               2:'CL',3:'EL',848:'ECL',45:'FAC',48:'CGB'}
+    overlap_counts=Counter()
     for season,player_map in (historical.get('by_season') or {}).items():
         for pid,history in player_map.items():
             recent=by_season.setdefault(season,{}).setdefault(pid,[])
             for record in history:
                 archive_id=str(record['id'])
-                def overlaps(q):
-                    api_id=q.get('id')
-                    return str(api_id)==archive_id or (
-                        isinstance(api_id,int) and archive_id=='tm-'+api_to_tm.get(api_id,'-'))
-                matching=next((q for q in recent if overlaps(q)),None)
+                matching=next((q for q in recent
+                               if archive_competition_id(q['id'])==archive_id),None)
                 if matching is None:
                     recent.append(record)
                 elif matching.get('source')=='pitchapi_partial':
+                    overlap_counts[archive_id]+=1
                     # Incomplete PitchAPI coverage must not overwrite full
                     # archived minutes/goals/assists for the same competition.
                     # Merge only the advanced metrics absent from the archive.
                     archive=dict(record)
                     archive['stats']=dict(record.get('stats') or {})
-                    for metric,value in (matching.get('stats') or {}).items():
-                        if metric not in archive['stats'] and value is not None:
-                            archive['stats'][metric]=value
-                    archive['advanced_partial_source']='pitchapi_partial'
-                    archive['advanced_matches_loaded']=matching.get('matches_loaded',0)
+                    additions={metric:value for metric,value in matching['stats'].items()
+                               if metric in ADVANCED_METRICS and archive['stats'].get(metric) is None}
+                    if additions:
+                        archive['stats'].update(additions)
+                        archive['advanced_partial_source']='pitchapi_partial'
+                        archive['advanced_matches_loaded']=matching.get('matches_loaded',0)
+                        archive['advanced_as_of']=matching.get('as_of')
+                        archive['advanced_last_match_date']=matching.get('last_match_date')
+                        archive['advanced_metric_minutes']={
+                            key:matching['advanced_metric_minutes'].get(key) for key in additions}
+                        archive['advanced_metric_coverage']={
+                            key:matching['advanced_metric_coverage'].get(key) for key in additions}
                     recent[recent.index(matching)]=archive
+    root['crossSourceCompetitionOverlaps']=dict(overlap_counts)
     # TheSportsDB free API only exposes a SMALL SAMPLE of player-stat records.
     # Do not override API-Football current-season rows or older more complete
     # Transfermarkt appearance totals.
@@ -450,6 +543,49 @@ def embed(html):
                 cur.append({'id':str(record['id']),'name':str(record.get('name') or 'Турнир'),
                             'source':'thesportsdb_sample','is_complete':False,
                             'stats':record.get('stats') or {}})
+    # Keep one MLS season observation per player across provider aliases.
+    asa_reconciled=0
+    registry_ids={str(p['id']) for p in original}
+    for season,edition in (asa.get('seasons') or {}).items():
+        for pid,observation in edition['players'].items():
+            if pid not in registry_ids:
+                continue
+            rows=by_season.setdefault(season,{}).setdefault(pid,[])
+            same=[row for row in rows if archive_competition_id(row['id'])=='tm-MLS1']
+            stats=observation['stats']
+            if any((row.get('stats',{}).get('minutes') or 0)>stats['minutes'] or
+                   (row.get('stats',{}).get('matches') or 0)>stats['matches'] for row in same):
+                continue
+            combined={**observation,'stats':dict(stats),
+                      'advanced_metric_minutes':dict(observation['advanced_metric_minutes']),
+                      'advanced_metric_coverage':dict(observation['advanced_metric_coverage'])}
+            metric_sources={}
+            lower_bound=None
+            for previous in same:
+                old=previous.get('stats') or {}
+                starts=old.get('starts') if measured(old.get('starts')) else old.get('starts_min')
+                if measured(starts) and 0<=starts<=stats['matches']:
+                    lower_bound=starts if lower_bound is None else max(lower_bound,starts)
+                for metric in ADVANCED_METRICS:
+                    if metric in combined['stats'] or not measured(old.get(metric)):
+                        continue
+                    combined['stats'][metric]=old[metric]
+                    combined['advanced_metric_minutes'][metric]=(previous.get('advanced_metric_minutes') or {}).get(metric)
+                    combined['advanced_metric_coverage'][metric]=(previous.get('advanced_metric_coverage') or {}).get(metric)
+                    metric_sources[metric]={
+                        'source':previous.get('advanced_partial_source') or previous.get('source'),
+                        'as_of':previous.get('advanced_as_of') or previous.get('as_of') or previous.get('source_as_of'),
+                    }
+            if lower_bound is not None:
+                combined['stats']['starts_min']=lower_bound
+            if metric_sources:
+                combined['advanced_metric_provenance']=metric_sources
+            rows[:]=[row for row in rows if row not in same]
+            rows.append({**combined,'id':253,'name':'MLS','source':'asa_mls','source_url':ASA_SOURCE['url'],
+                         'as_of':observation['last_match_date'],'is_complete':False,
+                         'licence':ASA_SOURCE['licence'],'licence_url':ASA_SOURCE['licence_url']})
+            asa_reconciled+=1
+    root['asaMlsEvidence']['player_seasons']=asa_reconciled
     # Additional documented season-level player totals cover source gaps such
     # as one-off super cups. Reconcile by player AND current club, and do not
     # double-count those matches if PitchAPI already has the same competition.
@@ -489,20 +625,39 @@ def embed(html):
                     if item.get('stats',{}).get(metric) is not None
                     and not item.get('advanced_partial_source')]
                 if not contributions:continue
-                minutes=sum(max(0,float((item.get('advanced_metric_minutes') or {}).get(
-                    metric,item.get('stats',{}).get('minutes') or 0)))
-                    for item in contributions)
-                if minutes>0:source_minutes[metric]=round(minutes,3)
+                measured_minutes=[(item.get('advanced_metric_minutes') or {}).get(
+                    metric,item.get('stats',{}).get('minutes')) for item in contributions]
+                if all(measured(n) and n>0 for n in measured_minutes):
+                    source_minutes[metric]=round(sum(measured_minutes),3)
             if source_minutes:collected['metricMinutes']=source_minutes
             if collected.get('minutes',0)<180:continue
             archival=all(x.get('source')=='historical_appearances' for x in events)
             community=all(x.get('source')=='thesportsdb_sample' for x in events)
             premier=all(x.get('source')=='pl_catalogue' for x in events)
             pitchonly=all(x.get('source')=='pitchapi_partial' for x in events)
-            collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),'source':'transfermarkt_historical' if archival else ('thesportsdb_partial' if community else ('pl_catalogue' if premier else ('pitchapi_partial' if pitchonly else 'verified_multi_source_partial'))),
-                              'partial':True,
-                              'as_of':historical.get('as_of') if archival else (free.get('last_success_at') if community else (pl.get('published_at') if premier else (pitch.get('updated_at') if pitchonly else snapshot.get('updated_at')))),
-                              'source_url':'https://github.com/dcaribou/transfermarkt-datasets' if archival else ('https://www.thesportsdb.com/' if community else ('https://github.com/oladeeayo/pl-catalogue' if premier else ('https://pitchapi.dev/' if pitchonly else 'https://www.api-football.com/documentation-v3')))})
+            if archival:
+                source,stamp,url=('transfermarkt_historical',historical.get('as_of'),
+                                  'https://github.com/dcaribou/transfermarkt-datasets')
+            elif community:
+                source,stamp,url='thesportsdb_partial',free.get('last_success_at'),'https://www.thesportsdb.com/'
+            elif premier:
+                source,stamp,url='pl_catalogue',pl.get('published_at'),'https://github.com/oladeeayo/pl-catalogue'
+            elif pitchonly:
+                source,stamp,url='pitchapi_partial',pitch.get('updated_at'),'https://pitchapi.dev/'
+            else:
+                # Each contributing tournament keeps its provider and date.
+                # A merged total has no single provider URL.
+                dates=[]
+                for event in events:
+                    try:
+                        dates.append(dt.date.fromisoformat(
+                            str(event.get('last_match_date') or event.get('as_of') or '')[:10]))
+                    except ValueError:
+                        continue
+                source,stamp,url='verified_multi_source_partial',max(dates).isoformat() if dates else None,None
+            collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),
+                              'source':source,'sourceNames':sorted({x['source'] for x in events if x.get('source')}),
+                              'partial':True,'as_of':stamp,'source_url':url})
             index_stats.setdefault(season,{})[pid]=collected
     root['liveIndexStats']=index_stats
     uefa_path=ROOT/'data'/'uefa_coefficients_2026.json'
@@ -537,7 +692,7 @@ def embed(html):
     root['plCurrentCoverage']=len(pl_rows)
     root['plCurrentAsOf']=pl.get('published_at')
     root['plCurrentSource']=pl.get('source')
-    root['commonsPhotoCount']=len(commons.get('photos') or {})
+    root['commonsPhotoCount']=sum(bool(p.get('commonsPhoto')) for p in original)
     root['pitchAPIStatsCoverage']=len({row.get('player_id') for m in (pitch.get('matches') or {}).values() for row in m.get('players',[])})
     root['pitchAPILastSync']=pitch.get('updated_at')
     root['lineupSyncAt']=pitch.get('lineup_sync_at')
@@ -974,15 +1129,7 @@ def embed(html):
       return null;
     }
     // Do not fall back to an unverified current-season seed.
-    if(season==='2026/27'||season==='2026'){
-      // For confirmed completed one-off fixtures without individual logs,
-      // show provisional zeros rather than claiming a verified appearance.
-      const fixture=(ROOT.currentCompetitionByPlayer?.[p.id]||[]).find(x=>
-        String(x.id)===state.competition&&x.club_fixture_completed===true);
-      if(fixture)return {matches:0,goals:0,assists:0,minutes:0,
-         source:'club_fixture_unverified_player',partial:true};
-      return null;
-    }
+    if(season==='2026/27'||season==='2026')return null;
     return statsBySeason[season]?.[p.id]||null;
   }""")
     # Start portrait CDN connections early, before player cards render.
@@ -997,6 +1144,9 @@ def embed(html):
     # portrait sizes are preferred, followed by verified ID-backed images.
     html=patch(html,"const urls=[];\n    const custom=storedPhoto(code);",
                """const urls=[];
+    if(p.commonsPhoto)urls.push({url:p.commonsPhoto,source:'Wikimedia Commons',
+      artist:p.commonsArtist,licence:p.commonsLicense,
+      licence_url:p.commonsLicenseUrl,file_page:p.commonsSourcePage});
     if(/^\\d+$/.test(String(code)) && p.league==='Premier League'){
       urls.push({url:'https://media.premierleague.com/photos/players/250x250/p'+code+'.png',
                  source:'Premier League ID portrait'});
@@ -1007,10 +1157,7 @@ def embed(html):
     if(p.sofaId)urls.push({url:'https://img.sofascore.com/api/v1/player/'+
         encodeURIComponent(p.sofaId)+'/image',source:'SofaScore / ID'});
     const custom=storedPhoto(code);
-    if(custom)urls.push({url:custom,source:'User supplied'});
-    if(p.commonsPhoto)urls.push({url:p.commonsPhoto,source:'Wikimedia Commons',
-      artist:p.commonsArtist,licence:p.commonsLicense,
-      licence_url:p.commonsLicenseUrl,file_page:p.commonsSourcePage});""")
+    if(custom)urls.unshift({url:custom,source:'User supplied'});""")
     # Sequential fallback keeps source consistent between page loads. A first
     # finished network request should not randomly decide which face/pose is
     # displayed. The next candidate is tried only after the first failed.
@@ -1189,10 +1336,10 @@ def embed(html):
         (date?' · '+(ru?'обновлено ':'updated ')+date:'')+' · '+(ru?'покрытие неполное':'partial coverage');
     }else if(missingCurrent){
       const finished=choices.find(x=>String(x.id)===state.competition)?.club_fixture_completed;
-      message=finished?(ru?'Матч клуба подтверждён · 0 — пока нет записи игрока; участие требует проверки':
-        'Club fixture confirmed · 0 is provisional until player logs are checked'):
-        (ru?'Клуб участвует в турнире, но статистика игрока ещё не получена; это не означает 0 матчей.':
-        'The club enters this competition, but player stats are missing (not 0).');
+      message=finished?(ru?'Матч клуба подтверждён · нет данных об участии игрока':
+        'Club fixture confirmed · player participation unverified'):
+        (ru?'Клуб заявлен в турнире · статистика игрока ещё не получена':
+        'Club entered in this competition · player statistics unavailable');
     }else if(ROOT.liveStatus==='awaiting_api_key'||!ROOT.liveUpdatedAt){
       message=ru?'Статистика игрока ещё не получена':'Verified player statistics not available';
     }else{
@@ -1238,7 +1385,7 @@ def embed(html):
       if(!label)return;label.textContent='Фото: '+o.source;
       if(o.artist)label.append(document.createTextNode(' · '+o.artist));
       for(const [url,txt] of [[o.file_page,'файл'],[o.licence_url,o.licence||'лицензия']]){
-        if(!url||!/^https:\/\//.test(url))continue;
+      if(!url||!url.startsWith('https://'))continue;
         const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
         a.textContent=' · '+txt;label.append(a);
       }
@@ -1259,10 +1406,24 @@ def embed(html):
                        ' указан по историческому источнику; актуальный клуб не подтверждён',
                        'Club '+(p.team||'—')+
                        ' is historical; current team has not been verified'));
+    else if(!clubFresh)
+      facts.push(label('Клуб '+(p.team||'—')+
+                       ' указан по последней записи, актуальный клуб требует подтверждения',
+                       'Last recorded club '+(p.team||'—')+
+                       ', current club verification pending'));
     else if(clubFresh)
-      facts.push(label('Актуальный клуб подтверждён по матчам: ',
-                       'Current club verified through player matches: ')+
+      facts.push(label('Подтверждённый клуб · ',
+                       'Verified club · ')+
                  p.team+' · '+p.clubSourceAsOf);
+    if(p.registrationEvidence?.status==='on_loan')
+      facts.push(label('Аренда · клуб-владелец ','On loan · parent club ')+
+        p.registrationEvidence.parent_club+(p.registrationEvidence.through_month?' · '+p.registrationEvidence.through_month:''));
+    if(p.registrationEvidence?.status==='returned_from_loan')
+      facts.push(label('Вернулся из аренды · ','Returned from loan · ')+
+        p.registrationEvidence.from_club+' · '+p.registrationEvidence.as_of);
+    if(p.registrationEvidence?.status==='permanent_transfer')
+      facts.push(label('Переход · ','Transfer · ')+
+        p.registrationEvidence.from_club+' → '+p.team+' · '+p.registrationEvidence.as_of);
     if(p.displayPosition)facts.push(label('Амплуа: ','Role: ')+p.displayPosition+
       (p.positionAsOf?' ('+p.positionAsOf+')':''));
     if(p.foot)facts.push(label('Рабочая нога: ','Foot: ')+
@@ -1278,8 +1439,8 @@ def embed(html):
       facts.push(label('Контракт по опубликованному срезу: ','Contract (published snapshot): ')+
         p.contractUntilCurrent+' · '+(p.contractSourceAsOf||''));
     }else if(p.contractThroughYear){
-      facts.push(label('Контракт минимум до лета ','Contract through summer ')+
-        p.contractThroughYear+' · '+(p.contractSourceAsOf||''));
+      facts.push(label('Подтверждённый срок контракта · ','Confirmed contract term · ')+
+        (p.contractTermLabel||p.contractThroughYear)+' · '+(p.contractSourceAsOf||''));
     }else if(p.contractUntilArchive){
       facts.push(label('Контракт по архиву: ','Contract (archived): ')+
         p.contractUntilArchive+' · '+(p.contractArchiveAsOf||'2026-07'));
@@ -1336,11 +1497,18 @@ def embed(html):
     }else if(s?.source==='api_football_partial'){
       $('statsSourceCaption').textContent='API-Football · '+(state.language==='ru'?'по загруженным турнирам (неполное покрытие)':'loaded competitions only (partial)');
     }else if(s?.source==='verified_multi_source_partial'){
-      $('statsSourceCaption').textContent=state.language==='ru'?
-        (s.sourceNames||[]).map(x=>({historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',pitchapi_partial:'PitchAPI',thesportsdb_sample:'TheSportsDB'}[x]||x)).join(' + ')+
-           ' · неполное покрытие':
-        (s.sourceNames||[]).map(x=>({historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',pitchapi_partial:'PitchAPI',thesportsdb_sample:'TheSportsDB'}[x]||x)).join(' + ')+
-           ' · partial coverage';
+      const sources={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
+        pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',thesportsdb_sample:'TheSportsDB'};
+      const caption=$('statsSourceCaption');
+      caption.textContent=(s.sourceNames||[]).map(source=>sources[source]||source).join(' + ')+
+        (state.language==='ru'?' · неполное покрытие':' · partial coverage');
+      if(s.sourceNames?.includes('asa_mls')){
+        const licence=document.createElement('a');
+        licence.href='https://creativecommons.org/licenses/by-sa/4.0/';
+        licence.textContent='CC BY-SA 4.0';
+        licence.target='_blank';licence.rel='noopener noreferrer';
+        caption.append(' · ',licence);
+      }
     }else if(s){
       $('statsSourceCaption').textContent=s.source==='transfermarkt_historical'
         ?(state.language==='ru'?'Архив матчей до июня 2026 · все доступные турниры':'Match archive through June 2026 · available competitions')

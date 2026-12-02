@@ -13,6 +13,7 @@ import pathlib
 import re
 from player_competitions import norm
 from sync_pitchapi import team_norm
+from snapshot_storage import read_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'data'/'verified_transfers.json'
@@ -21,7 +22,7 @@ PROFILES=ROOT/'data'/'profile_enrichment.json'
 
 def load(path):
     try:
-        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        return read_snapshot(path)
     except (OSError,ValueError):
         return {}
 

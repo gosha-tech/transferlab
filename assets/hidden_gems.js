@@ -67,7 +67,7 @@
     }).filter(p => p.age !== null && p.age >= 0 && p.age <= 35);
 
     // Current market comparisons use only contemporaneously verified data.
-    const known = data.filter(p => p.reliable && p.market && p.market.value_eur > 0);
+    const known = data.filter(p => p.reliable && p.currentClubEvidence && p.market && p.market.value_eur > 0);
     for (const candidate of known) {
       const peers = known.filter(p => p.rating.role === candidate.rating.role &&
         Math.abs(p.age-candidate.age) <= 3);

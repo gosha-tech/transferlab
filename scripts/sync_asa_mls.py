@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Import matched, attributed American Soccer Analysis observations for MLS."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from datetime import date, datetime, timezone
+from hashlib import sha256
+import json
+from math import isfinite
+from pathlib import Path
+import time
+
+from audit_coverage import load_site
+from probe_data_sources import request
+from research_11footy import match_people
+from sync_pitchapi import team_norm
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT/'data'/'asa_mls.json'
+API = 'https://app.americansocceranalysis.com/api/v1/mls'
+SOURCE = {'name':'American Soccer Analysis', 'url':'https://www.americansocceranalysis.com/',
+          'api':'https://app.americansocceranalysis.com/api/v1/__docs__/',
+          'licence':'CC BY-SA 4.0', 'licence_url':'https://creativecommons.org/licenses/by-sa/4.0/',
+          'changes':'Joined by exact name and date of birth. Aggregated observed MLS games by player and season.',
+          'assists':'ASA primary assists'}
+FIELDS = {'minutes_played':'minutes','goals':'goals','primary_assists':'assists',
+          'xgoals':'xg','xassists':'xa','shots':'shots','shots_on_target':'shots_on_target',
+          'key_passes':'key_passes'}
+POSITIONS = {'GK':('Goalkeeper','GK'),'CB':('Defender','CB'),'FB':('Defender','LB/RB'),
+             'DM':('Midfielder','DM'),'CM':('Midfielder','CM'),'AM':('Midfielder','AM'),
+             'W':('Forward','LW/RW'),'ST':('Forward','ST')}
+
+
+def day(value):
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def matches(rows, years, today):
+    return {row['game_id']:row for row in rows if row.get('game_id')
+            and row.get('status')=='FullTime' and str(row.get('season_name')) in years
+            and (played:=day(row.get('date_time_utc'))) and played<=today
+            and row.get('home_team_id') and row.get('away_team_id')
+            and row['home_team_id']!=row['away_team_id']}
+
+
+def match_windows(fixtures):
+    counts = Counter(str(row['date_time_utc'])[:10] for row in fixtures.values())
+    first = last = None
+    size = 0
+    for match_day, count in sorted(counts.items()):
+        if first and (size+count>180 or first[:4]!=match_day[:4]):
+            yield first,last
+            first,size=None,0
+        first=first or match_day
+        size+=count
+        last=match_day
+    if first:
+        yield first,last
+
+
+def signatures(fixtures):
+    groups=defaultdict(list)
+    for gid,row in fixtures.items():
+        groups[str(row['season_name'])].append((gid,row['date_time_utc'],row.get('last_updated_utc')))
+    return {year:sha256(json.dumps(sorted(group),separators=(',',':')).encode()).hexdigest()
+            for year,group in groups.items()}
+
+
+def fetch(path, params=None):
+    rows,status=request(API,path,{},params)
+    time.sleep(1)
+    if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
+        raise RuntimeError('ASA returned no valid list for '+path+' ('+str(status.get('http','transport'))+')')
+    return rows
+
+
+def offline(source, name):
+    rows=json.loads((source/name).read_text(encoding='utf-8-sig'))
+    if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
+        raise ValueError('Expected ASA row list in '+name)
+    return rows
+
+
+def profile_observation(games):
+    latest=max(game['day'] for game in games)
+    detail={'last_match_date':latest.isoformat()}
+    fields=defaultdict(list)
+    for game in games:
+        for key,value in game['stats'].items():
+            fields[key].append((value,game['stats']['minutes']))
+    detail['stats']={'matches':len(games),**{key:round(sum(number for number,_ in values),4)
+                                           for key,values in fields.items()}}
+    detail['advanced_metric_minutes']={key:sum(minutes for _,minutes in values)
+                                       for key,values in fields.items() if key in ('xg','xa','shots','shots_on_target','key_passes')}
+    detail['advanced_metric_coverage']={key:len(fields[key]) for key in detail['advanced_metric_minutes']}
+    newest_teams={game['team'] for game in games if game['day']==latest}
+    if len(newest_teams)==1:
+        club=next(iter(newest_teams))
+        recent=[g for g in games if g['team']==club and 0<=(latest-g['day']).days<=60]
+        if len({game['day'] for game in recent})>=2:
+            detail['club_observation']={'club':club,'as_of':latest.isoformat(),'match_days':len({g['day'] for g in recent})}
+        positions=Counter()
+        for game in recent:
+            if game['position'] in POSITIONS:
+                positions[game['position']]+=game['stats']['minutes']
+        if positions and len(recent)>=3 and sum(positions.values())>=270:
+            position,minutes=positions.most_common(1)[0]
+            if minutes/sum(positions.values())>=.65:
+                detail['position_observation']={'position':position,'as_of':latest.isoformat(),
+                                                 'minutes':minutes, 'minutes_observed':sum(positions.values())}
+    return detail
+
+
+def aggregate(fixtures, stats, identity, teams):
+    groups=defaultdict(list)
+    observed=defaultdict(set)
+    appearances=Counter((row.get('game_id'),row.get('player_id')) for row in stats)
+    for row in stats:
+        gid,player=row.get('game_id'),row.get('player_id')
+        fixture=fixtures.get(gid)
+        team=row.get('team_id')
+        mins=row.get('minutes_played')
+        if (not fixture or team not in teams or team not in (fixture['home_team_id'],fixture['away_team_id'])
+                or type(mins) not in (int,float) or not 0<mins<=130):
+            continue
+        year=str(fixture['season_name'])
+        observed[year].add(gid)
+        if player not in identity or appearances[gid,player]!=1:
+            continue
+        values={key:row[field] for field,key in FIELDS.items() if type(row.get(field)) in (int,float)
+                and isfinite(row[field]) and row[field]>=0}
+        groups[year,identity[player]].append({'day':day(fixture['date_time_utc']), 'team':teams[team],
+                                               'position':row.get('general_position'),'stats':values})
+    result={year:{'players':{},'fixtures':0,'fixtures_with_player_rows':len(observed[year])}
+            for year in sorted({str(row['season_name']) for row in fixtures.values()})}
+    for fixture in fixtures.values():
+        result[str(fixture['season_name'])]['fixtures']+=1
+    for (year,pid),games in sorted(groups.items()):
+        result[year]['players'][pid]=profile_observation(games)
+    return result
+
+
+def attach_current_evidence(players, snapshot, today):
+    """Use dated played matches as club and broad role evidence."""
+    current=snapshot.get('seasons',{}).get(str(today.year),{}).get('players',{})
+    counts=Counter(clubs=0,positions=0)
+    for player in players:
+        observation=current.get(str(player['id'])) or {}
+        club=observation.get('club_observation') or {}
+        played=day(club.get('as_of'))
+        if not played or not 0<=(today-played).days<=45 or not club.get('club'):
+            continue
+        previous=day(player.get('clubSourceAsOf'))
+        if previous is None or previous<played:
+            if team_norm(player.get('team'))!=team_norm(club['club']) or not player.get('clubSource'):
+                counts['clubs']+=1
+            player.update(team=club['club'],league='MLS',clubSource=SOURCE['url'],
+                          clubSourceAsOf=club['as_of'],clubEvidenceType='two_or_more_dated_league_matches')
+        if player.get('league')!='MLS' or team_norm(player.get('team'))!=team_norm(club['club']):
+            continue
+        position=observation.get('position_observation') or {}
+        position_day=day(position.get('as_of'))
+        previous_position=day(player.get('positionAsOf'))
+        role=POSITIONS.get(position.get('position'))
+        if role and position_day and (previous_position is None or previous_position<position_day):
+            player.update(pos=role[0],scoutRole=role[1],displayPosition=role[1],positionVerified=True,
+                          position_source=SOURCE['url'],positionAsOf=position['as_of'])
+            counts['positions']+=1
+    return dict(counts)
+
+
+def sync(site, output, source, years):
+    today=datetime.now(timezone.utc).date()
+    prior=json.loads(output.read_bytes()) if output.exists() else {}
+    prior_years=prior.get('seasons') or {}
+    games=(offline(source,'games.json') if source else fetch('/games',{'season_name':','.join(years)}))
+    fixtures=matches(games,years,today)
+    revisions=signatures(fixtures)
+    refresh={year for year,sig in revisions.items()
+             if source or sig!=prior_years.get(year,{}).get('fixture_revision')}
+    if not refresh:
+        print('ASA MLS: no new completed fixture revision')
+        return
+    roster=load_site(site)['players']
+    metadata=offline(source,'players.json') if source else fetch('/players')
+    clubs=offline(source,'teams.json') if source else fetch('/teams')
+    identity=match_people(roster,[
+        {'player_id':row['player_id'],'name':row.get('player_name'),'short_name':None,
+         'birth_date':birth.isoformat()} for row in metadata if row.get('player_id')
+         and (birth:=day(row.get('birth_date')))])
+    teams={row['team_id']:row['team_name'] for row in clubs if row.get('team_id') and row.get('team_name')}
+    selected={key:row for key,row in fixtures.items() if str(row['season_name']) in refresh}
+    stats=[]
+    for start,end in match_windows(selected):
+        sample=(offline(source,f'player-games-{start}_{end}.json') if source else
+                fetch('/players/xgoals',{'split_by_games':'true','split_by_teams':'true','start_date':start,'end_date':end}))
+        if len(sample)>=10000:
+            raise RuntimeError('ASA match response reached the row cap. The existing season snapshot was retained.')
+        stats.extend(sample)
+    compiled=aggregate(selected,stats,identity,teams)
+    for year,season in compiled.items():
+        if not season['players'] or season['fixtures_with_player_rows']<.85*season['fixtures']:
+            raise RuntimeError('ASA did not supply enough verified match rows for '+year)
+        previous=prior_years.get(year,{})
+        if any(season[field]<previous.get(field,0) for field in ('fixtures','fixtures_with_player_rows')):
+            raise RuntimeError('ASA refresh would lose verified fixtures for '+year)
+        old=previous.get('players') or {}
+        if old.keys()-season['players'].keys():
+            raise RuntimeError('ASA refresh would lose existing player observations for '+year)
+        season['fixture_revision']=revisions[year]
+    report={**prior_years,**compiled}
+    payload={'schema_version':1,'provider':SOURCE,'updated_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
+             'current_year':str(today.year),'seasons':report}
+    staging=output.with_suffix('.tmp')
+    staging.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'),allow_nan=False)+'\n',encoding='utf-8')
+    staging.replace(output)
+    print('ASA MLS:',json.dumps({year:{'profiles':len(entry['players']),'fixtures':entry['fixtures'],
+                                    'with_stats':entry['fixtures_with_player_rows']}
+                                 for year,entry in sorted(report.items())}))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--site',type=Path,default=ROOT/'_site'/'index.html')
+    parser.add_argument('--source',type=Path)
+    parser.add_argument('--output',type=Path,default=OUTPUT)
+    parser.add_argument('--year',type=int,action='append')
+    args=parser.parse_args()
+    years=sorted(str(year) for year in (args.year or [datetime.now(timezone.utc).year]))
+    sync(args.site,args.output,args.source,years)
+
+
+if __name__=='__main__':
+    main()

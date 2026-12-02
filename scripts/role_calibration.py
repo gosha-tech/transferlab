@@ -33,7 +33,9 @@ def inject_role_calibration(html):
     const source=String(current?.source||'');
     const verifiedCurrent=minutes(current)>0&&source.length>0&&
       source!=='transfermarkt_historical'&&source!=='historical_appearances';
-    const currentMinutes=verifiedCurrent?minutes(current):0;
+    const evidence=ROOT.gemsCurrentStatEvidence?.[id];
+    const proofMinutes=ROOT.gemsCurrentStatEvidence?minutes(evidence):minutes(current);
+    const currentMinutes=verifiedCurrent?Math.min(minutes(current),proofMinutes):0;
     const previousMinutes=minutes(previous);
     const olderMinutes=minutes(older);
     const sampleMinutes=Math.max(0,Number(actual.rolling?.weightedMinutes||0));
@@ -61,7 +63,7 @@ def inject_role_calibration(html):
       }));
     };
     const recentMeasured=currentMinutes+
-      .50*measuredMinutes(current)+measuredMinutes(previous)+
+      .50*Math.min(currentMinutes,measuredMinutes(current))+measuredMinutes(previous)+
       .20*measuredMinutes(older);
     const metricFactor=.80+.20*Math.min(1,Math.sqrt(recentMeasured/1100));
     const roleCoverage=Number(actual.coverage||0);

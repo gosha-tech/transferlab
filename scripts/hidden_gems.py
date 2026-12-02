@@ -10,7 +10,7 @@ import json
 import pathlib
 import re
 import sys
-from gems_verification import evidence as audit_candidates
+from gems_verification import current_stat_evidence, evidence as audit_candidates
 from gem_history import assess as assess_gem_history, load as load_gem_history
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -88,9 +88,8 @@ BRIDGE = r"""  // Hidden Gems uses the exact same performance model and player o
         const historic=useAlternative?secondHistoric:firstHistoric;
         const historicSeason=useAlternative?alternativeSeason:archiveSeason;
         const hasMinutes=row=>row&&Number.isFinite(Number(row.minutes))&&Number(row.minutes)>=450;
-        // Calendar 2026 snapshots may themselves be frozen historical reports.
-        const liveVerified=hasMinutes(current)&&current.source!=='transfermarkt_historical'&&
-          current.source!=='historical_appearances';
+        const currentProof=ROOT.gemsCurrentStatEvidence?.[id];
+        const liveVerified=hasMinutes(currentProof)&&hasMinutes(current);
         const season=liveVerified?liveSeason:historicSeason;
         const stats=liveVerified?current:historic;
         const minutes=stats?.minutes==null?null:Number(stats.minutes);
@@ -124,13 +123,13 @@ BRIDGE = r"""  // Hidden Gems uses the exact same performance model and player o
           clubArchived:!!(p.origin==='transfermarkt_archived_2026'&&
             (!p.clubSourceAsOf||!Number.isFinite(Date.parse(p.clubSourceAsOf))||
              (Date.now()-Date.parse(p.clubSourceAsOf)>120*86400000))),
-          statPeriod:season,currentEvidence:!!liveVerified,
+          statPeriod:season,currentEvidence:!!liveVerified,currentClubEvidence:!!currentProof?.club_as_of,
           archiveSeason,archiveStats:historic ? {
              minutes:historic.minutes,goals:historic.goals,assists:historic.assists,
              matches:historic.matches,source:historic.source
           } : null,
           minutes, matches:stats?.matches??null,
-          statsAsOf:stats?.as_of||(liveVerified?null:'2026-06-28'),
+          statsAsOf:liveVerified?currentProof.as_of:(stats?.as_of||'2026-06-28'),
           statsSource:stats?.source||null,
           statsPartial:!!stats?.partial,
           rating,market:market[id]||null,archive:safeArchive,
@@ -208,6 +207,7 @@ def patch_embedded(html, today):
                                if pid in player_ids}
     root['hiddenGemsModelVersion'] = '1.0-beta'
     root['hiddenGemsMarketAsOf'] = today.isoformat()
+    root['gemsCurrentStatEvidence'] = current_stat_evidence(root, today)
     root['gemsVerification'] = audit_candidates(root.get('players') or [], root, today)
     root['gemHistoryReport'] = assess_gem_history(
         load_gem_history(), root.get('verifiedTransfersByPlayer') or {}, today)
@@ -234,13 +234,11 @@ def summarize(root, today, rejected):
     history = root.get('marketHistory5Y') or {}
     for p in youths:
         is_calendar = p.get('league') in ('MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1')
-        current = '2026' if is_calendar else '2026/27'
         previous = '2025' if is_calendar else '2025/26'
         pid = str(p.get('id'))
-        current_row = (current_stats.get(current) or {}).get(pid) or {}
+        current_row = (root.get('gemsCurrentStatEvidence') or {}).get(pid) or {}
         old_row = (current_stats.get(previous) or {}).get(pid) or {}
-        if (float(current_row.get('minutes') or 0)>=450 and
-            current_row.get('source')!='transfermarkt_historical'):
+        if float(current_row.get('minutes') or 0)>=450:
             eligible_minutes.append(p)
         if float(old_row.get('minutes') or 0)>=450:
             historical_minutes.append(p)

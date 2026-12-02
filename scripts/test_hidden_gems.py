@@ -96,7 +96,7 @@ class HiddenGemsTests(unittest.TestCase):
         self.assertEqual(len(embedded['players']),1)
         self.assertEqual(embedded['hiddenGemsMarket'],{})
         self.assertEqual(embedded['marketHistory5Y'],root['marketHistory5Y'])
-        self.assertEqual(report['young_players_with_450_current_minutes'],1)
+        self.assertEqual(report['young_players_with_450_current_minutes'],0)
         self.assertEqual(report['with_fresh_value_under_15m_and_450_minutes'],0)
         with self.assertRaises(RuntimeError):
             gems.inject(built,self.TODAY)
