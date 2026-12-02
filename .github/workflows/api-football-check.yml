@@ -1,4 +1,4 @@
-name: Check and sample API-Football
+name: Check and sample football data sources
 
 on:
   pull_request:
@@ -31,6 +31,7 @@ jobs:
           case "$(git log -1 --format=%s)" in
             *'[api-football-check]') echo 'mode=check' >> "$GITHUB_OUTPUT" ;;
             *'[api-football-import]') echo 'mode=import' >> "$GITHUB_OUTPUT" ;;
+            *'[soccer-data-import]') echo 'mode=soccer-import' >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Verify subscription, quota and player seasons
         if: steps.request.outputs.mode == 'check'
@@ -46,7 +47,7 @@ jobs:
           path: ${{ runner.temp }}/transferlab-api-football/check.json
           if-no-files-found: error
       - name: Build the player registry and prepare local-use encryption
-        if: steps.request.outputs.mode == 'import'
+        if: steps.request.outputs.mode == 'import' || steps.request.outputs.mode == 'soccer-import'
         run: |
           python scripts/prepare.py
           python scripts/catalog_expansion.py --embed _site/index.html
@@ -66,13 +67,24 @@ jobs:
           mkdir -p "$work"
           python scripts/api_football_research.py --year 2024 --site _site/index.html \
             --output "$work/research.json" --report "$work/coverage.json"
+      - name: Import a Soccer Data sample of RPL squads and match observations
+        if: steps.request.outputs.mode == 'soccer-import'
+        timeout-minutes: 7
+        env:
+          SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
+        run: |
+          work="$RUNNER_TEMP/transferlab-api-football"
+          mkdir -p "$work"
+          python scripts/sync_soccer_data_sample.py --site _site/index.html \
+            --output "$work/research.json" --report "$work/coverage.json"
       - name: Encrypt the restricted player observations for the local worker
-        if: steps.request.outputs.mode == 'import'
+        if: steps.request.outputs.mode == 'import' || steps.request.outputs.mode == 'soccer-import'
         id: encrypt
         run: |
           work="$RUNNER_TEMP/transferlab-api-football"
           if [ -s "$work/research.json" ]; then
             age -R data/api_football_research.age.pub -o "$work/research.json.age" "$work/research.json"
+            rm -f -- "$work/research.json"
             echo 'available=true' >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/upload-artifact@v4
@@ -82,9 +94,22 @@ jobs:
           path: ${{ runner.temp }}/transferlab-api-football/coverage.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: steps.encrypt.outputs.available == 'true'
+        if: steps.request.outputs.mode == 'import' && steps.encrypt.outputs.available == 'true'
         with:
           name: api-football-historical-research-encrypted
+          path: ${{ runner.temp }}/transferlab-api-football/research.json.age
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.request.outputs.mode == 'soccer-import'
+        with:
+          name: soccer-data-rpl-sample-coverage
+          path: ${{ runner.temp }}/transferlab-api-football/coverage.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.request.outputs.mode == 'soccer-import' && steps.encrypt.outputs.available == 'true'
+        with:
+          name: soccer-data-rpl-sample-encrypted
           path: ${{ runner.temp }}/transferlab-api-football/research.json.age
           retention-days: 7
           if-no-files-found: error

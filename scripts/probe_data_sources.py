@@ -45,7 +45,10 @@ def request(base, path, headers, params=None):
                           'x-ratelimit-daily-limit', 'x-ratelimit-daily-remaining')
             rates = {name: int(value) for name in rate_names
                      if (value := response.headers.get(name)) and re.fullmatch(r'[0-9]{1,9}', value)}
-            return result, {'http': response.status, 'rate_limits': rates}
+            health = {'http': response.status, 'rate_limits': rates}
+            if response.headers.get('X-Cache', '').strip().upper() == 'STALE':
+                health['stale'] = True
+            return result, health
     except urllib.error.HTTPError as error:
         result = {'http': error.code}
         retry = error.headers.get('Retry-After') or ''
