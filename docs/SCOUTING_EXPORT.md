@@ -16,6 +16,9 @@ separate current competition count includes players below the model's minutes
 threshold when the same tournament supplies all four basic fields.
 Identical normalized names and dates of birth are counted for identity review.
 Existing IDs remain stable for favorites, profile links, and historical records.
+Club membership can be confirmed by distinct recent appearances in the same
+domestic league. Historical competition reconciliation uses stable IDs to
+prevent a provider sample and an archive from counting the same season twice.
 
 CI publishes the aggregate report as the **scouting-coverage** artifact. Local
 records are for research on the worker machine. Check each provider's terms and
@@ -50,6 +53,34 @@ Commons portrait leaves the current club and game action to visual verification.
   historical point available in the site, separately from current market inputs.
   `null` means the comparison input is unavailable. Each
   licensed portrait includes the author when available, file page and license.
+  Reviewed portraits include the date and the setting where they were taken.
+  Contract records preserve source publication date and precision. A club
+  announcement with a year alone yields a year in the profile.
+
+## Local 11footy research
+
+The local importer accepts the November 10, 2026 release for England, Spain,
+Germany, Italy and France. The author requires attribution to 11footy and limits
+use to noncommercial purposes. The source includes 2024/25, 2025/26 and
+observations from 2026/27 through the available played fixtures. The report
+includes the release date and latest observed match for each sample. [Release
+assets and checksums](https://github.com/fm-devlab/11footy-dataset/releases/tag/11footy-2026-11-10)
+
+Save the six compressed databases listed in the importer's source manifest to
+`.local-sources/11footy-2026-11-10/`. The importer checks the original archive
+hash and release metadata. It matches exact normalized name and date of birth
+and keeps only unambiguous matches in both registries.
+
+~~~powershell
+python scripts/research_11footy.py
+python scripts/scouting_export.py --output _scouting --research _scouting/11footy-research.json
+~~~
+
+The supplement attaches `noncommercial_research` to the local record. The
+primary tournament totals, Beta coverage and model inputs use the website
+sources. The site hash in the supplement must match the build used for the
+export. Tracked-shot xG and npxG come from the 11footy shot model. Their rates
+use the minutes of appearances where those observations were measured.
 
 ## Refreshing data
 
@@ -57,6 +88,11 @@ The scheduled Pages workflow can refresh authorized sources with the repository'
 existing credentials. PitchAPI counts every request against the configured
 budget and rotates league-season indexes when the budget limits coverage. It
 keeps the last successful timestamp if a run adds no player reports.
+
+Wikimedia's public APIs resolve small batches against exact external IDs and
+birth dates where possible. The importer waits until a supplied retry time
+before making more automated requests. Individually reviewed photos in
+`data/verified_commons_photos.json` carry their own license and attribution.
 
 For the optional API-Football source, save the authorized key in the site
 repository under **Settings → Secrets and variables → Actions → New repository

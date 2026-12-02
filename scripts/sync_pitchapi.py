@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 from ingest_priority import load_queue,prioritized_tasks,should_retry
+from player_competitions import ADDITIONAL_DOMESTIC
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'pitchapi.json'
@@ -113,7 +114,8 @@ LEAGUE_IDS={'Premier League':39,'La Liga':140,'Bundesliga':78,'Serie A':135,
  'Turkish Super Cup':'tr-super-cup','Belgian Super Cup':'bel-super-cup',
  'Saudi Super Cup':'sa-super-cup','Johan Cruyff Shield':'nl-super-cup',
  'FIFA Intercontinental Cup':'fifa-intercontinental',
- 'FIFA Club World Cup':'fifa-club-world-cup'}
+ 'FIFA Club World Cup':'fifa-club-world-cup',
+ **{league:competition[0] for league,competition in ADDITIONAL_DOMESTIC.items()}}
 # PitchAPI documents grouped values with a metric key and a stat.value.
 METRICS={'goals':'goals','assists':'assists','minutes_played':'minutes',
  'total_shots':'shots','shots_on_target':'shots_on_target','key_passes':'key_passes',

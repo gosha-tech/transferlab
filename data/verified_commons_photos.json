@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "reviewed_as_of": "2026-12-02",
+  "purpose": "Photographs for editorial player profiles with source attribution",
+  "photos": [
+    {
+      "player_id": "seed-0001",
+      "name": "Lamine Yamal",
+      "birth": "2007-07-13",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6c/LamineYamal_-_FCB_-_Partido_Athletic_Club_vs_FC_Barcelona.jpg/330px-LamineYamal_-_FCB_-_Partido_Athletic_Club_vs_FC_Barcelona.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:LamineYamal_-_FCB_-_Partido_Athletic_Club_vs_FC_Barcelona.jpg",
+      "artist": "FotosLaLiga",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-03-07",
+      "context": "Athletic Club – Barcelona"
+    },
+    {
+      "player_id": "223094",
+      "name": "Erling Haaland",
+      "birth": "2000-07-21",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/71/Erling_Haaland_June_2025.jpg/250px-Erling_Haaland_June_2025.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Erling_Haaland_June_2025.jpg",
+      "artist": "MichaelEmilio",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "taken_on": "2025-06-06",
+      "context": "Norway – Italy"
+    },
+    {
+      "player_id": "seed-0009",
+      "name": "Jules Koundé",
+      "birth": "1998-11-12",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Jules_Kounde_France_v_Spain_7.24.26-180.jpg/250px-Jules_Kounde_France_v_Spain_7.24.26-180.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Jules_Kounde_France_v_Spain_7.24.26-180.jpg",
+      "artist": "Bryan Berlin / WikiPortraits",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-07-14",
+      "context": "France – Spain"
+    },
+    {
+      "player_id": "seed-0010",
+      "name": "Pau Cubarsí",
+      "birth": "2007-01-22",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Pau_Cubarsi_Argentina_v_Spain_19_July_2026-118.jpg/250px-Pau_Cubarsi_Argentina_v_Spain_19_July_2026-118.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Pau_Cubarsi_Argentina_v_Spain_19_July_2026-118.jpg",
+      "artist": "Bryan Berlin",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-07-19",
+      "context": "Argentina – Spain"
+    },
+    {
+      "player_id": "seed-0003",
+      "name": "Pedri",
+      "birth": "2002-11-25",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/13/Pedri.jpg/250px-Pedri.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Pedri.jpg",
+      "artist": "Biso",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "taken_on": "2025-09-04",
+      "context": "Editorial player portrait"
+    },
+    {
+      "player_id": "tm-player-661171",
+      "name": "Willian Pacho",
+      "birth": "2001-10-16",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1e/Willian_Pacho_Cote_D%27Ivoire_v_Ecuador_14_June_2026-115.jpg/250px-Willian_Pacho_Cote_D%27Ivoire_v_Ecuador_14_June_2026-115.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Willian_Pacho_Cote_D%27Ivoire_v_Ecuador_14_June_2026-115.jpg",
+      "artist": "Bryan Berlin / WikiPortraits",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-06-14",
+      "context": "Côte d’Ivoire – Ecuador"
+    },
+    {
+      "player_id": "seed-0002",
+      "name": "Raphinha",
+      "birth": "1996-12-14",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/17/Raphinha_Brazil_V_Morocco_13_June_2026-125.jpg/250px-Raphinha_Brazil_V_Morocco_13_June_2026-125.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Raphinha_Brazil_V_Morocco_13_June_2026-125.jpg",
+      "artist": "Bryan Berlin / WikiPortraits",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-06-13",
+      "context": "Brazil – Morocco"
+    },
+    {
+      "player_id": "seed-0215",
+      "name": "João Neves",
+      "birth": "2004-09-27",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/be/Joao_Neves_Croatia_v_Portugal_2_July_2026-102.jpg/250px-Joao_Neves_Croatia_v_Portugal_2_July_2026-102.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Joao_Neves_Croatia_v_Portugal_2_July_2026-102.jpg",
+      "artist": "Bryan Berlin / WikiPortraits",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-07-02",
+      "context": "Croatia – Portugal"
+    }
+  ]
+}

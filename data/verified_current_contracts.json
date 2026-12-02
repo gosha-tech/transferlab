@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-11-22",
+  "as_of": "2026-12-02",
   "description": "Independently confirmed contracts at current clubs. Do not extrapolate or replace with an archive as if it were current. Add players when contract expiry and club are verified.",
   "players": [
     {
@@ -15,6 +15,135 @@
       "expires_on": "2029-06-30",
       "verified_as_of": "2026-11-22",
       "source_url": "https://www.transfermarkt.co.uk/achraf-hakimi/profil/spieler/398073"
+    },
+    {
+      "player_id": "seed-0001",
+      "name": "Lamine Yamal",
+      "birth": "2007-07-13",
+      "club": "Barcelona",
+      "expires_on": "2031-06-30",
+      "announced_on": "2025-05-27",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4274403/"
+    },
+    {
+      "player_id": "seed-0002",
+      "name": "Raphinha",
+      "birth": "1996-12-14",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2026-11-05",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4604888/raphinha-staying-at-fc-barcelona-until-2030"
+    },
+    {
+      "player_id": "seed-0003",
+      "name": "Pedri",
+      "birth": "2002-11-25",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-01-30",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4207990/pedri-signs-to-stay-with-bara-until-2030"
+    },
+    {
+      "player_id": "seed-0009",
+      "name": "Jules Koundé",
+      "birth": "1998-11-12",
+      "club": "Barcelona",
+      "expires_on": "2030-06-30",
+      "announced_on": "2025-08-15",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4341835/-fc2030/featured"
+    },
+    {
+      "player_id": "seed-0010",
+      "name": "Pau Cubarsí",
+      "birth": "2007-01-22",
+      "club": "Barcelona",
+      "expires_on": "2029-06-30",
+      "announced_on": "2025-02-13",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.fcbarcelona.com/en/card/4215349/agreement-to-extend-pau-cubarsi-contract-to-2029"
+    },
+    {
+      "player_id": "tm-player-426849",
+      "name": "Jari De Busser",
+      "birth": "1999-10-21",
+      "club": "AZ Alkmaar",
+      "expires_year": 2031,
+      "announced_on": "2026-06-19",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://az.nl/inside-AZ/nieuws/2026/juni/de-busser-langdurig-verbonden-aan-AZ"
+    },
+    {
+      "player_id": "tm-player-646707",
+      "name": "Wouter Goes",
+      "birth": "2004-06-10",
+      "club": "AZ Alkmaar",
+      "expires_year": 2030,
+      "announced_on": "2026-08-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://az.nl/inside-az/nieuws/2026/juli?p=1"
+    },
+    {
+      "player_id": "tm-player-800995",
+      "name": "Ro-Zangelo Daal",
+      "birth": "2004-02-10",
+      "club": "AZ Alkmaar",
+      "expires_year": 2031,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.az.nl/inside-az/nieuws/2026/november/az-en-daal-langer-samen-door"
+    },
+    {
+      "player_id": "seed-0215",
+      "name": "João Neves",
+      "birth": "2004-09-27",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "fbref2526-lucas-beraldo",
+      "name": "Lucas Beraldo",
+      "birth": "2003-11-24",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-903693",
+      "name": "Senny Mayulu",
+      "birth": "2006-05-17",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-661171",
+      "name": "Willian Pacho",
+      "birth": "2001-10-16",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2031,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
+    },
+    {
+      "player_id": "tm-player-350219",
+      "name": "Fabián Ruiz",
+      "birth": "1996-04-03",
+      "club": "Paris Saint-Germain",
+      "expires_year": 2028,
+      "announced_on": "2026-09-04",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.psg.fr/en/content/choosing-continuity-paris-saint-germain-20262027"
     }
   ]
 }

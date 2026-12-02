@@ -7,7 +7,7 @@ Only documented API-Football player-season entries become current-season data.
 import json, pathlib, re, unicodedata, datetime as dt
 from collections import Counter, defaultdict
 from math import isfinite
-from player_competitions import add_choices,choices_for
+from player_competitions import ADDITIONAL_DOMESTIC, add_choices, choices_for
 from sync_pitchapi import normalize_snapshot, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified
 from uniform_cards import inject_uniform_cards
@@ -20,6 +20,7 @@ from transfer_history import attach as attach_verified_transfers,load as load_tr
 from transfer_ui import inject_transfer_ui
 from opponent_strength import evaluate as evaluate_opponents
 from profile_consistency import reconcile as reconcile_positions
+from commons_photos import reviewed_photos
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA_PATH=ROOT/'data'/'live.json'
@@ -40,7 +41,8 @@ COMPETITIONS=[
  ('tr-super-cup','Суперкубок Турции'),('bel-super-cup','Суперкубок Бельгии'),
  ('sa-super-cup','Суперкубок Саудовской Аравии'),('nl-super-cup','Суперкубок Нидерландов'),
  ('fifa-intercontinental','Межконтинентальный кубок ФИФА'),
- ('fifa-club-world-cup','Клубный чемпионат мира ФИФА')
+ ('fifa-club-world-cup','Клубный чемпионат мира ФИФА'),
+ *ADDITIONAL_DOMESTIC.values(),
 ]
 LEAGUES={39:'Premier League',140:'La Liga',78:'Bundesliga',135:'Serie A',61:'Ligue 1',
          94:'Primeira Liga',144:'Belgian Pro League',203:'Süper Lig',
@@ -51,10 +53,32 @@ ADVANCED_METRICS = (
     'tackles', 'interceptions', 'dribbles', 'recoveries', 'clearances',
     'blocks', 'touches', 'progressive_passes', 'progressive_carries',
 )
+# Match stable tournament IDs across sources. UEFA qualifying and league
+# phases stay separate, as do the domestic league, cup and super cup.
+ARCHIVE_COMPETITIONS = {
+    '39': 'GB1', '140': 'ES1', '78': 'L1', '135': 'IT1', '61': 'FR1',
+    '94': 'PO1', '144': 'BE1', '203': 'TR1', '307': 'SA1', '253': 'MLS1',
+    '2': 'CL', '3': 'EL', '848': 'ECL', '45': 'FAC', '48': 'CGB',
+    'ru-league': 'RU1', 'at-league': 'A1', 'nl-league': 'NL1', 'dk-league': 'DK1',
+    'gr-league': 'GR1', 'sco-league': 'SC1',
+    'de-2': 'L2', 'es-2': 'ES2', 'it-2': 'IT2', 'fr-2': 'FR2', 'eng-2': 'GB2',
+    '143': 'CDR', '137': 'CIT', '81': 'DFB',
+    'cup-portugal': 'POCP', 'cup-netherlands': 'NLP',
+    'eng-community-shield': 'GBCS', 'uefa-super-cup': 'USC', 'fr-super-cup': 'FRCH',
+    'es-super-cup': 'SUC', 'it-super-cup': 'SCI', 'de-super-cup': 'DFL',
+    'pt-super-cup': 'POSU', 'bel-super-cup': 'BESC', 'nl-super-cup': 'NLSC',
+    'fifa-club-world-cup': 'KLUB',
+}
 
 
 def measured(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def archive_competition_id(competition_id):
+    key = str(competition_id)
+    code = ARCHIVE_COMPETITIONS.get(key)
+    return 'tm-' + code if code is not None else key
 
 
 def pitch_totals(fixtures):
@@ -184,14 +208,20 @@ def embed(html):
         'two_or_more':sum(len(x)>=2 for x in root['marketHistory5Y'].values())}
     original=root['players']
 
+    reviewed_path=ROOT/'data'/'verified_commons_photos.json'
+    reviewed=json.loads(reviewed_path.read_text(encoding='utf-8')) if reviewed_path.exists() else {}
+    photos={**(commons.get('photos') or {}),**reviewed_photos(original,reviewed)}
     for p in original:
-        photo=(commons.get('photos') or {}).get(str(p.get('id')))
+        photo=photos.get(str(p.get('id')))
         if not isinstance(photo,dict) or not photo.get('url'):continue
         p['commonsPhoto']=photo['url']
         p['commonsArtist']=photo.get('artist')
         p['commonsLicense']=photo.get('licence')
         p['commonsLicenseUrl']=photo.get('licence_url')
         p['commonsSourcePage']=photo.get('file_page')
+        if photo.get('taken_on'):
+            p['commonsPhotoTakenOn']=photo['taken_on']
+            p['commonsPhotoContext']=photo.get('context')
     # Current-season EPL IDs are matched by the upstream fetcher on unique official
     # Premier League code AND player name. Never fuzzy-join across clubs here.
     pl_rows=pl.get('players') or {}
@@ -425,22 +455,18 @@ def embed(html):
     # labeled as old data, never presented as current 2026/27 statistics.
     # Avoid counting the same competition twice when a current API snapshot
     # overlaps with the older Transfermarkt archive (notably MLS 2026).
-    api_to_tm={39:'GB1',140:'ES1',78:'L1',135:'IT1',61:'FR1',
-               94:'PO1',144:'BE1',203:'TR1',307:'SA1',253:'MLS1',
-               2:'CL',3:'EL',848:'ECL',45:'FAC',48:'CGB',
-               'ru-league':'RU1','at-league':'A1'}
+    overlap_counts=Counter()
     for season,player_map in (historical.get('by_season') or {}).items():
         for pid,history in player_map.items():
             recent=by_season.setdefault(season,{}).setdefault(pid,[])
             for record in history:
                 archive_id=str(record['id'])
-                def overlaps(q):
-                    api_id=q.get('id')
-                    return str(api_id)==archive_id or archive_id=='tm-'+api_to_tm.get(api_id,'-')
-                matching=next((q for q in recent if overlaps(q)),None)
+                matching=next((q for q in recent
+                               if archive_competition_id(q['id'])==archive_id),None)
                 if matching is None:
                     recent.append(record)
                 elif matching.get('source')=='pitchapi_partial':
+                    overlap_counts[archive_id]+=1
                     # Incomplete PitchAPI coverage must not overwrite full
                     # archived minutes/goals/assists for the same competition.
                     # Merge only the advanced metrics absent from the archive.
@@ -459,6 +485,7 @@ def embed(html):
                         archive['advanced_metric_coverage']={
                             key:matching['advanced_metric_coverage'].get(key) for key in additions}
                     recent[recent.index(matching)]=archive
+    root['crossSourceCompetitionOverlaps']=dict(overlap_counts)
     # TheSportsDB free API only exposes a SMALL SAMPLE of player-stat records.
     # Do not override API-Football current-season rows or older more complete
     # Transfermarkt appearance totals.
@@ -594,7 +621,7 @@ def embed(html):
     root['plCurrentCoverage']=len(pl_rows)
     root['plCurrentAsOf']=pl.get('published_at')
     root['plCurrentSource']=pl.get('source')
-    root['commonsPhotoCount']=len(commons.get('photos') or {})
+    root['commonsPhotoCount']=sum(bool(p.get('commonsPhoto')) for p in original)
     root['pitchAPIStatsCoverage']=len({row.get('player_id') for m in (pitch.get('matches') or {}).values() for row in m.get('players',[])})
     root['pitchAPILastSync']=pitch.get('updated_at')
     root['lineupSyncAt']=pitch.get('lineup_sync_at')

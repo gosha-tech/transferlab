@@ -1,5 +1,6 @@
 _scouting/
 _site/
 .local-qa/
+.local-sources/
 smoke_screenshots/
 __pycache__/

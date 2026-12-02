@@ -15,54 +15,84 @@ from sync_pitchapi import team_norm
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'data'/'verified_current_contracts.json'
 
-def apply(players,manifest):
+def apply(players,manifest,as_of=None):
+    today=as_of or dt.date.today()
     names=defaultdict(list)
+    by_id={}
     for p in players:
         names[norm(p.get('name'))].append(p)
+        by_id[str(p.get('id'))]=p
     verified=skipped=0
     for entry in manifest.get('players') or []:
-        candidates=names.get(norm(entry.get('name')),[])
-        if len(candidates)!=1:
+        player_id=entry.get('player_id')
+        name=norm(entry.get('name'))
+        if player_id is None:
+            candidates=names.get(name,[])
+            p=candidates[0] if len(candidates)==1 else None
+        else:
+            p=by_id.get(str(player_id))
+        if (not p or norm(p.get('name'))!=name or
+            (entry.get('birth') and str(p.get('birth') or '')[:10]!=entry['birth'])):
             skipped+=1
             continue
-        p=candidates[0]
         source=str(entry.get('source_url') or '')
         club=str(entry.get('club') or '')
         expiry=str(entry.get('expires_on') or '')
-        as_of=str(entry.get('verified_as_of') or '')
+        year=str(entry.get('expires_year') or '')
+        verified_as_of=str(entry.get('verified_as_of') or '')
+        published=str(entry.get('announced_on') or '')
         if (not source.startswith('https://') or
             not club or team_norm(club)!=team_norm(p.get('team')) or
-            not re.fullmatch(r'20\d{2}-\d{2}-\d{2}',expiry)):
+            bool(expiry)==bool(year) or
+            not re.fullmatch(r'20\d{2}-\d{2}-\d{2}' if expiry else r'20\d{2}',expiry or year)):
             skipped+=1
             continue
         try:
-            if dt.date.fromisoformat(expiry)<dt.date.today() or (
-                as_of and dt.date.fromisoformat(as_of)>dt.date.today()):
+            verified_day=dt.date.fromisoformat(verified_as_of)
+            published_day=dt.date.fromisoformat(published) if published else verified_day
+            if published_day>verified_day or verified_day>today:
+                skipped+=1
+                continue
+            if (expiry and dt.date.fromisoformat(expiry)<today) or (
+                    year and int(year)<=today.year):
                 skipped+=1
                 continue
         except ValueError:
             skipped+=1
             continue
-        if p.get('contractUntilCurrent'):
+        if p.get('contractUntilCurrent') or (year and p.get('contractThroughYear')):
             # Never replace newer club-certified evidence.
             continue
-        p['contractUntilCurrent']=expiry
+        if expiry:
+            p['contractUntilCurrent']=expiry
+            p.pop('contractThroughYear',None)
+        else:
+            p['contractThroughYear']=year
         p['contractSource']=source
-        p['contractSourceAsOf']=as_of
-        p['contractPrecision']='day_verified'
+        p['contractSourceAsOf']=verified_as_of
+        if published:
+            p['contractSourcePublishedOn']=published
+        p['contractPrecision']='day_verified' if expiry else 'year_only'
         verified+=1
     return {'added_current_verified':verified,'rejected_or_unmatched':skipped}
 
 def selftest():
     ppl=[{'id':'a','name':'Nuno Mendes','team':'Paris Saint-Germain'},
-         {'id':'b','name':'Another','team':'Arsenal'}]
+         {'id':'b','name':'Another','team':'Arsenal'},
+         {'id':'c','name':'Another','team':'AZ Alkmaar','birth':'2000-01-01'}]
     example={'players':[
         {'name':'Nuno Mendes','club':'Paris Saint-Germain','expires_on':'2029-06-30',
          'verified_as_of':'2026-11-22','source_url':'https://www.psg.fr/en/example'},
         {'name':'Another','club':'PSG','expires_on':'2028-06-30',
-         'verified_as_of':'2026-11-22','source_url':'https://example.com'}]}
-    report=apply(ppl,example)
-    assert report['added_current_verified']==1 and report['rejected_or_unmatched']==1
+         'verified_as_of':'2026-11-22','source_url':'https://example.com'},
+        {'player_id':'c','name':'Another','birth':'2000-01-01','club':'AZ Alkmaar',
+         'expires_year':2030,'announced_on':'2026-08-04','verified_as_of':'2026-11-22',
+         'source_url':'https://az.nl/example'}]}
+    report=apply(ppl,example,dt.date(2026,12,2))
+    assert report['added_current_verified']==2 and report['rejected_or_unmatched']==1
     assert ppl[0]['contractUntilCurrent']=='2029-06-30' and 'contractUntilCurrent' not in ppl[1]
+    assert ppl[2]['contractThroughYear']=='2030' and 'contractUntilCurrent' not in ppl[2]
+    example['players'][-1]['birth']='2000-01-02'
+    assert apply(ppl,example,dt.date(2026,12,2))['rejected_or_unmatched']==2
     print('Unique identity + verified current club contract checks PASS')
 if __name__=='__main__':selftest()

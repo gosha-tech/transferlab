@@ -53,6 +53,7 @@ jobs:
           python scripts/enrich_profiles.py --self-test
           python scripts/import_historical_appearances.py --self-test
           python scripts/commons_photos.py --self-test
+          python scripts/research_11footy.py --self-test
       - name: Build from checked-in provider snapshots
         run: |
           python scripts/prepare.py

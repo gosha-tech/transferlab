@@ -179,6 +179,8 @@ def export_players(root, forecasts, as_of):
                 'url': player['commonsPhoto'], 'source_url': player['commonsSourcePage'],
                 'license': player['commonsLicense'], 'license_url': player['commonsLicenseUrl'],
                 'artist': player.get('commonsArtist'), 'source': 'Wikimedia Commons',
+                'captured_on': player.get('commonsPhotoTakenOn'),
+                'context': player.get('commonsPhotoContext'),
                 'current_club_and_game_action_verified': None,
             }
         yield {
@@ -194,6 +196,8 @@ def export_players(root, forecasts, as_of):
                          or player.get('contractThroughYear'),
                          'current_source': player.get('contractSource'),
                          'current_as_of': player.get('contractSourceAsOf'),
+                         'announced_on': player.get('contractSourcePublishedOn'),
+                         'precision': player.get('contractPrecision'),
                          'archive_until': player.get('contractUntilArchive'),
                          'archive_as_of': player.get('contractArchiveAsOf')},
             'current_season': current, 'coverage_status': coverage_status,
@@ -272,6 +276,7 @@ def census(root, records, as_of):
         'current_by_position': dict(positions), 'current_by_league': dict(leagues),
         'pitch_corrected_fixtures': root.get('pitchCompetitionCorrections', {}),
         'pitch_rejected_start_flags': root.get('pitchRejectedStartFlags', 0),
+        'overlapping_competition_rows_reconciled': root.get('crossSourceCompetitionOverlaps', {}),
         'metric_definitions': METRIC_DEFINITIONS,
     }
 
@@ -310,11 +315,14 @@ def main():
     parser.add_argument('--site', type=Path, default=ROOT/'_site'/'index.html')
     parser.add_argument('--summary', type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--research', type=Path, help='Attach the optional local 11footy analysis')
     args = parser.parse_args()
     if not (args.output or args.summary):
         parser.error('Use --output for local player records or --summary for aggregate coverage')
     if args.output and args.output.resolve().is_relative_to(args.site.resolve().parent):
         parser.error('Local scouting records must stay outside the website output')
+    if args.research and not args.output:
+        parser.error('--research requires a local --output')
     root = load_site(args.site)
     ids = [str(p['id']) for p in root['players']]
     if not ids or len(ids) != len(set(ids)) or not all(
@@ -330,6 +338,19 @@ def main():
     summary = census(root, records, as_of)
     summary['site_sha256'] = sha256(args.site.read_bytes()).hexdigest()
     if args.output:
+        if args.research:
+            research = read_json(args.research)
+            source = research.get('source') or {}
+            if (research.get('schema_version')!=1 or research.get('site_sha256')!=summary['site_sha256']
+                or source.get('name')!='11footy'
+                or source.get('use')!='local_noncommercial_research'):
+                raise RuntimeError('The research input must match the build date and the local 11footy schema')
+            provenance = {key:source[key] for key in
+                          ('name','date','url','licence','licence_url','xg_definition','npxg_definition')}
+            for record in records:
+                seasons = research['players'].get(record['player_id'])
+                if seasons:
+                    record['noncommercial_research'] = {'source':provenance,'seasons':seasons}
         dataset_id = write_dataset(args.output, records, summary)
         print(f'Scouting dataset {dataset_id}, {len(records)} players')
     if args.summary:

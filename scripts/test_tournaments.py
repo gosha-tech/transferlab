@@ -5,6 +5,10 @@ import tournaments_build
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def main():
+    assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
+    assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
+    assert tournaments_build.archive_competition_id(2) == 'tm-CL'
+    assert tournaments_build.archive_competition_id('tm-CLQ') == 'tm-CLQ'
     totals, counts, minutes, _, invalid_starts = tournaments_build.pitch_totals([
         ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
         ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),

@@ -98,13 +98,13 @@ def apply_verified(players,match_cache,config,as_of=None):
         pid=str(p.get('id'))
         evidence=current.get(pid)
         fields=manual.get(pid)
-        if evidence and not fields:
+        if evidence and not (fields and fields.get('club')):
             moved=team_norm(evidence['team'])!=team_norm(p.get('team'))
             # An archive team matching two recent fixtures is now verifiable,
             # even when the player did not transfer. Never infer from one match.
-            if moved or (p.get('origin')=='transfermarkt_archived_2026' and
-                         not p.get('clubSource')):
-                p['team']=evidence['team']
+            if moved or not p.get('clubSource'):
+                if moved:
+                    p['team']=evidence['team']
                 p['league']=evidence['league']
                 p['clubSource']=evidence['source']
                 p['clubSourceAsOf']=evidence['last_match']
@@ -122,6 +122,7 @@ def apply_verified(players,match_cache,config,as_of=None):
             if fields.get('displayPosition'):p['displayPosition']=fields['displayPosition']
             p['positionVerified']=True
             p['position_source']=fields.get('source')
+            p['positionAsOf']=fields.get('source_as_of')
         if fields.get('foot'):p['foot']=fields['foot']
         if fields.get('contractUntil'):
             p['contractUntilCurrent']=fields['contractUntil']
