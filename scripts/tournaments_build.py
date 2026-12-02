@@ -8,7 +8,7 @@ import json, pathlib, re, unicodedata, datetime as dt
 from collections import Counter, defaultdict
 from math import isfinite
 from player_competitions import ADDITIONAL_DOMESTIC, add_choices, choices_for
-from sync_pitchapi import normalize_snapshot, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
+from sync_pitchapi import normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified
 from uniform_cards import inject_uniform_cards
 from verified_competitions import add_verified_competitions, CUP_IDS
@@ -195,7 +195,10 @@ def embed(html):
     commons_path=ROOT/'data'/'commons_photos.json'
     commons=json.loads(commons_path.read_text(encoding='utf-8')) if commons_path.exists() else {}
     pitch_path=ROOT/'data'/'pitchapi.json'
-    pitch=normalize_snapshot(json.loads(pitch_path.read_text(encoding='utf-8'))) if pitch_path.exists() else {}
+    try:
+        pitch=normalize_snapshot(read_cache(pitch_path))
+    except FileNotFoundError:
+        pitch={}
     root['pitchCompetitionCorrections'] = pitch.get('competition_corrections', {})
     market_path=ROOT/'data'/'market_history.json'
     market=json.loads(market_path.read_text(encoding='utf-8')) if market_path.exists() else {}

@@ -2,11 +2,8 @@
 """Scheduled PitchAPI freshness check: fail the Action instead of showing a fake live badge."""
 from __future__ import annotations
 import datetime as dt
-import json
-import pathlib
 import sys
-
-PATH=pathlib.Path(__file__).resolve().parents[1]/'data'/'pitchapi.json'
+from sync_pitchapi import read_cache
 
 def validate(snapshot,now=None):
     now=now or dt.datetime.now(dt.timezone.utc)
@@ -56,5 +53,5 @@ if __name__=='__main__':
     if '--self-test' in sys.argv:
         selftest()
     else:
-        result=validate(json.loads(PATH.read_text(encoding='utf-8')))
+        result=validate(read_cache())
         print('Scheduled current-season player stat refresh verified:',result)

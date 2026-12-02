@@ -79,9 +79,14 @@ def selftest():
     print('Source freshness and provenance health check PASS')
 
 def main():
+    from sync_pitchapi import read_cache
     now=datetime.now(timezone.utc)
     data={name:read_json(ROOT/'data'/(name+'.json')) for name in
-          ('pl_current','pitchapi','free_sources','contract_enrichment')}
+          ('pl_current','free_sources','contract_enrichment')}
+    try:
+        data['pitchapi']=read_cache()
+    except FileNotFoundError:
+        data['pitchapi']={}
     report=inspect(now,data)
     site=SITE/'data'
     site.mkdir(exist_ok=True,parents=True)

@@ -221,6 +221,8 @@ def census(root, records, as_of):
     current_fields = Counter(dict.fromkeys(FIELDS, 0))
     positions = defaultdict(Counter)
     leagues = defaultdict(Counter)
+    league_season_fields = defaultdict(lambda: {season: Counter(dict.fromkeys(FIELDS, 0)) for season in SEASONS})
+    competition_samples = {season: defaultdict(Counter) for season in SEASONS}
     statuses = Counter(dict.fromkeys(
         ('current_basics', 'current_partial', 'archival_only', 'no_measured_minutes'), 0))
     profile_fields = Counter(dict.fromkeys(
@@ -230,6 +232,7 @@ def census(root, records, as_of):
          'both_valuation_inputs'), 0))
     current_player_freshness = Counter(dict.fromkeys(('recent', 'stale', 'unknown', 'missing'), 0))
     for record in records:
+        league = record['club']['league'] or 'Unknown'
         current = record['seasons'][record['current_season']]
         current_source_rows = [r for r in current if r['freshness'] != 'historical']
         one_aligned_competition = any(
@@ -249,14 +252,25 @@ def census(root, records, as_of):
         status = record['coverage_status']
         statuses[status] += 1
         for group in (positions[record['position'] or 'Unknown'],
-                      leagues[record['club']['league'] or 'Unknown']):
+                      leagues[league]):
             group['players'] += 1
             group[status] += 1
             group['with_recent_row'] += any(r['freshness'] == 'recent' for r in current)
             group['with_basics_in_one_current_competition'] += one_aligned_competition
         for season, rows in record['seasons'].items():
-            seasons[season].update({key for row in rows for key in row['values']
-                                    if key != 'matches' or row['reported_appearance_count_consistent']})
+            observed_in_season = {key for row in rows for key in row['values']
+                                  if key != 'matches' or row['reported_appearance_count_consistent']}
+            seasons[season].update(observed_in_season)
+            league_season_fields[league][season].update(observed_in_season)
+            by_competition = defaultdict(set)
+            for row in rows:
+                by_competition[row['competition_id']].update(
+                    key for key in row['values'] if key!='matches' or row['reported_appearance_count_consistent'])
+            for competition, fields in by_competition.items():
+                if fields:
+                    bucket=competition_samples[season][competition]
+                    bucket['profiles_with_observations']+=1
+                    bucket.update(fields)
         profile_fields.update(key for key, value in {
             'position': record['position'], 'club_with_source': record['club']['source'],
             'verified_position': record['position_verified'] and record['position_source'],
@@ -283,6 +297,11 @@ def census(root, records, as_of):
         'all_roster_players_by_season_and_field': dict(seasons),
         'profile_fields': dict(profile_fields),
         'current_by_position': dict(positions), 'current_by_league': dict(leagues),
+        'season_fields_by_profile_league': {
+            league: {'profiles': leagues[league]['players'], 'seasons': seasons}
+            for league, seasons in sorted(league_season_fields.items())
+        },
+        'season_fields_by_competition': competition_samples,
         'pitch_corrected_fixtures': root.get('pitchCompetitionCorrections', {}),
         'pitch_rejected_start_flags': root.get('pitchRejectedStartFlags', 0),
         'overlapping_competition_rows_reconciled': root.get('crossSourceCompetitionOverlaps', {}),

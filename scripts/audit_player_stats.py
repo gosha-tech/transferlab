@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from datetime import datetime,timezone
 from audit_coverage import load_site
-from sync_pitchapi import normalize_snapshot
+from sync_pitchapi import normalize_snapshot, read_cache
 from beta_readiness import CALENDAR, fresh_current_row
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -112,7 +112,7 @@ def selftest():
 def main():
     site=ROOT/'_site'
     root=load_site(site/'index.html')
-    try:pitch=normalize_snapshot(json.loads((ROOT/'data'/'pitchapi.json').read_text(encoding='utf-8')))
+    try:pitch=normalize_snapshot(read_cache())
     except (ValueError,OSError):pitch={}
     report=audit(root,pitch)
     report['as_of']=datetime.now(timezone.utc).date().isoformat()
