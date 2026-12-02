@@ -142,11 +142,11 @@ class ApiFootball:
         return max(0, remaining)
 
 
-def year_tests(client, years):
+def year_tests(client, years, *, league=39):
     tested = {}
     for year in years:
         try:
-            sample = client.request('/players', {'league': 39, 'season': year, 'page': 1})
+            sample = client.request('/players', {'league': league, 'season': year, 'page': 1})
             tested[year] = {'result': 'available' if sample['response'] else 'empty',
                             'profiles_on_first_page': len(sample['response']),
                             'pages': integer((sample.get('paging') or {}).get('total'))}

@@ -109,19 +109,27 @@ def summarize(root):
       bool(p.get('sofaId')),
       bool(str(p.get('id') or '').isdigit()) and p.get('league')=='Premier League'
     )) for p in players)
-    current_year={'2026/27':set(), '2026':set()}
-    previous_year={'2025/26':set(), '2025':set()}
-    for group,target in ((current_year,current_year),(previous_year,previous_year)):
-      for season in group:
-        for pid,rows in (events.get(season) or {}).items():
-          if str(pid) in expected and any(isinstance(r,dict) and
-             isinstance(r.get('stats'),dict) and
-             any(r['stats'].get(k) is not None for k in ('goals','assists','minutes','matches'))
-             for r in rows):
-            group[season].add(str(pid))
-    any_current=len(current_year['2026/27']|current_year['2026'])
-    any_last_two=len(current_year['2026/27']|current_year['2026']|
-                     previous_year['2025/26']|previous_year['2025'])
+    def profiles_with_basic_stats(seasons):
+        return {str(pid) for season in seasons
+                for pid, rows in (events.get(season) or {}).items()
+                if str(pid) in expected and isinstance(rows, list) and any(
+                    isinstance(row, dict) and isinstance(row.get('stats'), dict)
+                    and any(row['stats'].get(key) is not None
+                            for key in ('goals', 'assists', 'minutes', 'matches'))
+                    for row in rows)}
+
+    current = profiles_with_basic_stats(('2026/27', '2026'))
+    previous_only = profiles_with_basic_stats(('2025/26', '2025')) - current
+    coverage_by_league = defaultdict(Counter)
+    for player in players:
+        pid = str(player['id'])
+        league = str(player.get('league') or 'Unknown')
+        if pid in current:
+            coverage_by_league[league]['current'] += 1
+        elif pid in previous_only:
+            coverage_by_league[league]['previous_only'] += 1
+        else:
+            coverage_by_league[league]['neither'] += 1
     # Explicit role/contract/stat coverage: an archived observation is not
     # proof of a current-season appearance, current team or current contract.
     new=[p for p in players if p.get('origin')=='transfermarkt_archived_2026']
@@ -246,9 +254,14 @@ def summarize(root):
         'note':'These are portrait URL candidates, NOT confirmed loaded or licensed images. Generic verified photographs may be available for additional players.'
       },
       'catalog_stat_coverage':{
-        'players_with_verified_current_season':any_current,
-        'players_with_current_or_explicit_previous_season':any_last_two,
-        'players_with_neither':len(players)-any_last_two,
+        'players_with_verified_current_season':len(current),
+        'players_with_current_or_explicit_previous_season':len(current | previous_only),
+        'players_with_neither':len(expected - current - previous_only),
+        'by_catalog_league':{
+            league:{status:counts[status] for status in ('current', 'previous_only', 'neither')}
+            for league, counts in sorted(coverage_by_league.items())
+        },
+        'league_grouping_note':'Grouped by the profile league. Observations can come from either season format or a different league after a transfer.',
         'note':'Previous-season stats are labeled archive; missing current-season values are never replaced with zero.'
       },
       'competition_coverage':competitions,
@@ -293,4 +306,5 @@ def main():
     print('INDEX INPUT AUDIT:',json.dumps(report['index_inputs'],ensure_ascii=False))
 
 if __name__=='__main__':
+    sys.stdout.reconfigure(errors='backslashreplace')
     main()

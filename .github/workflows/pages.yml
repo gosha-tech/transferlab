@@ -34,11 +34,8 @@ jobs:
   provider-check:
     if: >-
       github.repository == 'gosha-tech/transferlab' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.providers_only &&
-        github.ref == 'refs/heads/codex/data-foundation-22') ||
-       (github.event_name == 'pull_request' && github.event.pull_request.number == 13 &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.event.pull_request.head.ref == 'codex/data-foundation-22'))
+      github.ref == 'refs/heads/codex/data-foundation-22' &&
+      github.event_name == 'workflow_dispatch' && inputs.providers_only
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -46,25 +43,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Check whether this revision requests the provider diagnostic
-        id: request
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT_NAME" == workflow_dispatch ]] || [[ "$(git log -1 --format=%s)" == *'[probe-partner-apis]'* ]]; then
-            echo 'enabled=true' >> "$GITHUB_OUTPUT"
-          fi
       - name: Check the three subscribed APIs
-        if: steps.request.outputs.enabled == 'true'
         env:
           SPORTMONKS_API_TOKEN: ${{ secrets.SPORTMONKS_API_TOKEN }}
           SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: python scripts/probe_data_sources.py --partners-only --output "$RUNNER_TEMP/source-access.json"
       - uses: actions/upload-artifact@v4
-        if: steps.request.outputs.enabled == 'true'
         with:
           name: transferlab-source-access
           path: ${{ runner.temp }}/source-access.json

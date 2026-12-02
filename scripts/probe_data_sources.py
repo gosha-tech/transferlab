@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from api_football import ApiError, ApiFootball, NoRedirect
+from api_football import ApiError, ApiFootball, NoRedirect, year_tests
 from sync_pitchapi import discover
 
 OPENER = urllib.request.build_opener(NoRedirect())
@@ -136,6 +136,18 @@ def source_shape(payload, depth=3):
     return type(payload).__name__
 
 
+def soccer_editions(payload, as_of, depth):
+    candidates = [row for row in rows(payload)
+                  if SOCCER_SEASON.fullmatch(str(row.get('id'))) and
+                  type(row.get('start_year')) is int and row['start_year'] <= as_of.year]
+    ordered = sorted(candidates, key=lambda row: row['start_year'], reverse=True)
+    current = next((row for row in ordered if row.get('is_current') is True), None)
+    if current is None:
+        return []
+    previous = (row for row in ordered if row['start_year'] < current['start_year'])
+    return [current, *list(previous)[:depth - 1]]
+
+
 def soccer_checks(key, today):
     if not key:
         return {'status': 'secret_missing'}
@@ -168,38 +180,34 @@ def soccer_checks(key, today):
             break
         if not item:
             continue
-        competition, current = item.get('id'), item.get('current_season_id')
-        if not SOCCER_COMPETITION.fullmatch(str(competition)) or not SOCCER_SEASON.fullmatch(str(current)):
-            entry['current_season'] = 'not_in_catalogue'
+        competition = item.get('id')
+        if not SOCCER_COMPETITION.fullmatch(str(competition)):
+            entry['competition_id_status'] = 'unrecognized'
             continue
-        entry.update({'competition_id':competition, 'current_season_id':current,
-                      'has_player_stats':item.get('has_player_stats') is True})
-        recent, health = call('/matches', {'competition_id':competition,'season_id':current,
-                         'status':'finished','date_from':(today-timedelta(days=32)).isoformat(),'per_page':3})
-        entry['current_matches'] = {'health':health, 'fixtures':len(rows(recent))}
-        if health.get('http') in STOP_HTTP:
+        # Search results identify the league. The seasons endpoint identifies its actual editions.
+        seasons, health = call('/competitions/'+competition+'/seasons')
+        entry.update({'competition_id':competition, 'seasons':{'health':health,'count':len(rows(seasons))},
+                      'editions':{}})
+        if health.get('http') in (401,429):
             break
-        match = next((row for row in rows(recent) if SOCCER_MATCH.fullmatch(str(row.get('id')))), None)
-        if match:
-            sample, health = call('/matches/'+match['id']+'/player-stats')
-            entry['player_stats'] = {'health':health, 'shape':source_shape(sample)}
-            if health.get('http') in STOP_HTTP:
-                break
-        if country == 'RU':
-            seasons, health = call('/competitions/'+competition+'/seasons')
-            edition = [row for row in rows(seasons) if SOCCER_SEASON.fullmatch(str(row.get('id')))]
-            entry['seasons'] = {'health':health,'count':len(edition),'shape':source_shape(edition,3)}
-            if health.get('http') in STOP_HTTP:
-                break
-            # Verify one prior edition. A catalogue entry by itself is not an access check.
-            previous = next((row for row in edition if row['id'] != current and '25' in str(
-                row.get('name') or row.get('year') or row.get('start_date') or '')), None)
-            if previous:
-                old, health = call('/matches', {'competition_id':competition,'season_id':previous['id'],
-                                    'status':'finished','per_page':1})
-                entry['prior_matches'] = {'health':health, 'fixtures':len(rows(old))}
-                if health.get('http') == 429:
-                    break
+        for season in soccer_editions(seasons, today, 3 if country == 'RU' else 1):
+            current = season.get('is_current') is True
+            params = {'competition_id':competition, 'season_id':season['id'], 'status':'finished', 'per_page':3}
+            if current:
+                params['date_from'] = (today-timedelta(days=32)).isoformat()
+            recent, health = call('/matches', params)
+            fixtures = rows(recent)
+            edition = {'season_id':season['id'], 'current':current,
+                       'matches':{'health':health, 'fixtures':len(fixtures)}}
+            entry['editions'][str(season['start_year'])] = edition
+            if health.get('http') in (401,429):
+                return report
+            match = next((row for row in fixtures if SOCCER_MATCH.fullmatch(str(row.get('id')))), None)
+            if match:
+                sample, health = call('/matches/'+match['id']+'/player-stats')
+                edition['player_stats'] = {'health':health, 'shape':source_shape(sample)}
+                if health.get('http') in (401,429):
+                    return report
     return report
 
 
@@ -252,20 +260,17 @@ def sportmonks_checks(key, today):
     return report
 
 
-def football_checks(key):
+def football_checks(key, today):
     if not key:
         return {'status':'secret_missing'}
-    client = ApiFootball(key,budget=2)
+    client = ApiFootball(key,budget=3)
     report = {}
     try:
         report['account'] = client.status()
         if not report['account']['active']:
             return {**report,'status':'inactive_subscription'}
-        payload = client.request('/players',{'league':235,'season':2024,'page':1})
-        players = rows(payload.get('response'))
-        report.update({'status':'authenticated','edition':'2024/25','league':'Russian Premier League',
-                       'sample_players':len(players),'paging':payload.get('paging'),
-                       'data_shape':source_shape(players,4)})
+        tests = year_tests(client, range(today.year,today.year-3,-1), league=235)
+        report.update({'status':'authenticated','league':'Russian Premier League','season_tests':tests})
     except ApiError as error:
         report.update({'status':error.reason,'http':error.http_status})
     report['billable_attempts'] = client.attempts
@@ -285,7 +290,7 @@ def main():
         'as_of':now.isoformat(timespec='seconds'),
         'soccer_data': soccer_checks(soccer, now.date()),
         'sportmonks': sportmonks_checks(sportmonks, now.date()),
-        'api_football': football_checks(os.getenv('API_FOOTBALL_KEY','').strip()),
+        'api_football': football_checks(os.getenv('API_FOOTBALL_KEY','').strip(), now.date()),
     }
     if not args.partners_only:
         result['pitchapi'] = check_pitch(os.getenv('PITCHAPI_KEY','').strip())

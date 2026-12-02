@@ -31,19 +31,25 @@ jobs:
         id: request
         run: |
           case "$(git log -1 --format=%s)" in
+            *'[probe-partner-apis]') echo 'mode=partners' >> "$GITHUB_OUTPUT" ;;
             *'[probe-data-sources]') echo 'mode=probe' >> "$GITHUB_OUTPUT" ;;
             *'[preview-daily-refresh]') echo 'mode=preview' >> "$GITHUB_OUTPUT" ;;
             *'[stage-daily-refresh]') echo 'mode=stage' >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Check authenticated access and available seasons
-        if: steps.request.outputs.mode == 'probe'
+        if: steps.request.outputs.mode == 'probe' || steps.request.outputs.mode == 'partners'
         env:
+          PROBE_MODE: ${{ steps.request.outputs.mode }}
           PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
           SPORTMONKS_API_TOKEN: ${{ secrets.SPORTMONKS_API_TOKEN }}
           SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
-        run: python scripts/probe_data_sources.py --output "$RUNNER_TEMP/source-access.json"
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: |
+          args=()
+          if [[ "$PROBE_MODE" == partners ]]; then args+=(--partners-only); fi
+          python scripts/probe_data_sources.py "${args[@]}" --output "$RUNNER_TEMP/source-access.json"
       - uses: actions/upload-artifact@v4
-        if: steps.request.outputs.mode == 'probe'
+        if: steps.request.outputs.mode == 'probe' || steps.request.outputs.mode == 'partners'
         with:
           name: transferlab-source-access
           path: ${{ runner.temp }}/source-access.json
