@@ -1,0 +1,46 @@
+name: Preview TransferLab data refresh
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transferlab-data-preview-${{ github.head_ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'gosha-tech/transferlab' && github.run_attempt == 1 &&
+      github.event.pull_request.number == 13 && github.head_ref == 'codex/data-foundation-22' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Confirm the explicit preview request
+        id: request
+        run: |
+          case "$(git log -1 --format=%s)" in
+            *'[probe-data-sources]') echo 'mode=probe' >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Check authenticated access and available seasons
+        if: steps.request.outputs.mode == 'probe'
+        env:
+          PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
+          SPORTMONKS_API_TOKEN: ${{ secrets.SPORTMONKS_API_TOKEN }}
+          SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
+        run: python scripts/probe_data_sources.py --output "$RUNNER_TEMP/source-access.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.request.outputs.mode == 'probe'
+        with:
+          name: transferlab-source-access
+          path: ${{ runner.temp }}/source-access.json
+          if-no-files-found: error
