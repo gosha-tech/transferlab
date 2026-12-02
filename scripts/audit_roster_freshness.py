@@ -4,8 +4,9 @@ Runs on saved provider snapshots; no live API calls, no fabricated facts.
 """
 from pathlib import Path
 import json,re,collections
+from sync_pitchapi import normalize_snapshot
 ROOT=Path(__file__).resolve().parents[1]
-pitch=json.loads((ROOT/'data/pitchapi.json').read_text())
+pitch=normalize_snapshot(json.loads((ROOT/'data/pitchapi.json').read_text(encoding='utf-8')))
 pl=json.loads((ROOT/'data/pl_current.json').read_text())
 hist=json.loads((ROOT/'data/historical_stats.json').read_text())
 market=json.loads((ROOT/'data/market_history.json').read_text())

@@ -5,9 +5,10 @@ This transforms the generated site (not the immutable archived source ZIP).
 Only documented API-Football player-season entries become current-season data.
 """
 import json, pathlib, re, unicodedata, datetime as dt
-from collections import defaultdict
+from collections import Counter, defaultdict
+from math import isfinite
 from player_competitions import add_choices,choices_for
-from sync_pitchapi import team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
+from sync_pitchapi import normalize_snapshot, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified
 from uniform_cards import inject_uniform_cards
 from verified_competitions import add_verified_competitions, CUP_IDS
@@ -29,6 +30,7 @@ COMPETITIONS=[
  (94,'Португалия'),(144,'Бельгия'),(203,'Турция'),(307,'Саудовская лига'),
  ('nl-league','Эредивизи'),('at-league','Австрия'),('dk-league','Дания'),
  ('ch-league','Швейцария'),('gr-league','Греция'),('sco-league','Шотландия'),
+ ('ru-league','Российская Премьер-лига'),
  ('eng-2','Чемпионшип'),('es-2','Сегунда'),('de-2','2. Бундеслига'),
  ('it-2','Серия B'),('fr-2','Лига 2'),
  (253,'MLS'),(3,'Лига Европы'),(848,'Лига конференций'),
@@ -44,6 +46,64 @@ LEAGUES={39:'Premier League',140:'La Liga',78:'Bundesliga',135:'Serie A',61:'Lig
          94:'Primeira Liga',144:'Belgian Pro League',203:'Süper Lig',
          307:'Saudi Pro League',253:'MLS'}
 POSITIONS={'Attacker':'Forward','Midfielder':'Midfielder','Defender':'Defender','Goalkeeper':'Goalkeeper'}
+ADVANCED_METRICS = (
+    'xg', 'xa', 'npxg', 'shots', 'shots_on_target', 'key_passes', 'passes',
+    'tackles', 'interceptions', 'dribbles', 'recoveries', 'clearances',
+    'blocks', 'touches', 'progressive_passes', 'progressive_carries',
+)
+
+
+def measured(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
+def pitch_totals(fixtures):
+    """Aggregate one observation per appearance, with exact event denominators."""
+    appearances = {}
+    contradictory_starts = set()
+    for match_id, stats, day in fixtures:
+        minutes = stats.get('minutes')
+        played = (measured(minutes) and minutes > 0) or any(
+            measured(stats.get(key)) and stats[key] > 0
+            for key in ('goals', 'assists', 'shots', 'tackles', 'saves'))
+        if played:
+            appearances.setdefault(match_id, (stats, day))
+        elif stats.get('starts') == 1:
+            contradictory_starts.add(match_id)
+
+    totals = defaultdict(float)
+    coverage = Counter()
+    denominators = defaultdict(float)
+    unknown_minutes = set()
+    for stats, _ in appearances.values():
+        minutes = stats.get('minutes')
+        for key, value in stats.items():
+            if not measured(value) or value < 0:
+                continue
+            totals[key] += value
+            if key in ADVANCED_METRICS:
+                coverage[key] += 1
+                if measured(minutes) and minutes > 0:
+                    denominators[key] += minutes
+                else:
+                    unknown_minutes.add(key)
+    observed_starts = sum(stats.get('starts') in (0, 1)
+                          for stats, _ in appearances.values())
+    if appearances:
+        totals['matches'] = len(appearances)
+        if observed_starts < len(appearances):
+            if 'starts' in totals:
+                totals['starts_min'] = totals.pop('starts')
+            totals['starts_verified_matches'] = observed_starts
+    return (
+        {key: round(value, 3) for key, value in totals.items()}, dict(coverage),
+        {key: None if key in unknown_minutes else round(denominators[key], 3)
+         for key in coverage},
+        max((day for _, day in appearances.values() if day), default=None),
+        len(contradictory_starts - appearances.keys()),
+    )
+
+
 def norm(v):
     t=''.join(c for c in unicodedata.normalize('NFKD',str(v or '').casefold()) if not unicodedata.combining(c))
     return re.sub(r'[^a-zа-я0-9]','',t)
@@ -111,7 +171,8 @@ def embed(html):
     commons_path=ROOT/'data'/'commons_photos.json'
     commons=json.loads(commons_path.read_text(encoding='utf-8')) if commons_path.exists() else {}
     pitch_path=ROOT/'data'/'pitchapi.json'
-    pitch=json.loads(pitch_path.read_text(encoding='utf-8')) if pitch_path.exists() else {}
+    pitch=normalize_snapshot(json.loads(pitch_path.read_text(encoding='utf-8'))) if pitch_path.exists() else {}
+    root['pitchCompetitionCorrections'] = pitch.get('competition_corrections', {})
     market_path=ROOT/'data'/'market_history.json'
     market=json.loads(market_path.read_text(encoding='utf-8')) if market_path.exists() else {}
     root['marketHistory5Y']=market.get('series') or {}
@@ -237,6 +298,8 @@ def embed(html):
         if r.get('birth') and not player.get('birth'):player['birth']=r['birth']
         if r.get('height') and not player.get('height'):player['height']=r['height']
         record={'id':int(cid),'name':r.get('competition') or dict(COMPETITIONS).get(int(cid),'Турнир'),
+                'source':'api_football_authenticated','as_of':snapshot.get('updated_at'),
+                'source_url':'https://www.api-football.com/documentation-v3',
                 'stats':r.get('games') or {}}
         # Multiple clubs from a transfer in the same tournament must be summed, not overwritten.
         key=(season,str(player['id']),int(cid))
@@ -266,6 +329,7 @@ def embed(html):
     # no new rows are assumed until a real successful provider fetch exists.
     # Full EPL data from pl-catalogue takes priority over partial match imports.
     pitch_groups=defaultdict(list)
+    pitch_names={}
     verified_players={str(p.get('id')):p for p in original}
     for match in (pitch.get('matches') or {}).values():
         if not isinstance(match,dict):continue
@@ -296,52 +360,32 @@ def embed(html):
                 # the pre-season club qualification catalogue did not list it.
                 if ident not in allowed and ident not in CUP_IDS:
                     continue
-            pitch_groups[(season,pid,ident,str(match.get('league') or 'Турнир'))].append((mid,row['stats'],str(match.get('date') or '')[:10]))
-    for (season,pid,ident,name),data in pitch_groups.items():
+            pitch_names.setdefault(ident,str(match.get('league') or 'Турнир'))
+            pitch_groups[(season,pid,ident)].append((mid,row['stats'],str(match.get('date') or '')[:10]))
+    rejected_starts=0
+    for (season,pid,ident),data in pitch_groups.items():
         cur=by_season.setdefault(season,{}).setdefault(pid,[])
         overlapping=next((row for row in cur if str(row.get('id'))==ident
                           and row.get('source')!='pitchapi_partial'),None)
         if overlapping and overlapping.get('source')!='pl_catalogue':
             continue
-        totals={}
-        valid=set()
-        metric_coverage={}
-        metric_minute_coverage={}
-        for mid,stats,day in data:
-            if mid in valid:continue
-            valid.add(mid)
-            for k,v in stats.items():
-                if isinstance(v,(float,int)) and not isinstance(v,bool):
-                    totals[k]=round(totals.get(k,0)+v,3)
+        totals,metric_coverage,metric_minute_coverage,last_game,invalid_starts=pitch_totals(data)
+        rejected_starts+=invalid_starts
         if not totals:continue
-        # Track exact event coverage by loaded match; the feed is not complete.
-        for metric in ('recoveries','interceptions','tackles','clearances',
-                       'blocks','xg','xa','key_passes'):
-            supporting={mid:stats for mid,stats,day in data
-                if isinstance(stats.get(metric),(int,float)) and
-                   not isinstance(stats.get(metric),bool)}
-            metric_coverage[metric]=len(supporting)
-            metric_minute_coverage[metric]=round(sum(
-                max(0,float(stats.get('minutes') or 0))
-                for stats in supporting.values()),3)
-        # A start flag comes only from a confirmed starting XI. If even one
-        # played match lacks that XI, known starts are a LOWER BOUND, not a
-        # complete season total. Never display it as a definitive number.
-        start_observed=len({mid for mid,stats,day in data
-                            if stats.get('starts') in (0,1)})
-        if start_observed<len(valid):
-            if 'starts' in totals:
-                totals['starts_min']=totals.pop('starts')
-            totals['starts_verified_matches']=start_observed
-        totals['matches']=sum(1 for mid,stats,day in data
-                               if stats.get('minutes',0)>0 or
-                               any(stats.get(k) for k in ('goals','assists','shots','tackles','saves')))
-        last_game=max((day for mid,stats,day in data if day),default=None)
         if overlapping and overlapping.get('source')=='pl_catalogue':
             # Identified matches postdate the weekly EPL snapshot. We add ONLY
             # non-overlapping matches, never overwrite the full-season base.
             merged=dict(overlapping['stats'])
+            # A published PL metric and a PitchAPI event metric may have different definitions.
+            # Keep the official PL slice if present and record precisely what it covers.
+            base_minute_coverage={
+                key:merged.get('minutes') for key in ADVANCED_METRICS
+                if measured(merged.get(key))
+            }
+            base_metrics=sorted(base_minute_coverage)
             for field,value in totals.items():
+                if field in base_minute_coverage:
+                    continue
                 if field=='starts_min':
                     # The complete published EPL base is included ONCE below.
                     # An incomplete newer PitchAPI batch contributes its
@@ -351,33 +395,40 @@ def embed(html):
                 # export; if newer games lack confirmed XI then full starts
                 # are unknown. Retain the verified minimum instead.
                 if field=='starts_verified_matches':continue
+                if field not in ADVANCED_METRICS and merged.get(field) is None:
+                    # A delta cannot establish an unknown season total.
+                    continue
                 merged[field]=round(float(merged.get(field) or 0)+value,3)
             if 'starts_min' in totals:
                 merged['starts_min']=merged.pop('starts',0)+totals.get('starts_min',0)
             overlapping['stats']=merged
             overlapping['source']='pl_catalogue_plus_pitch'
             overlapping['is_complete']=False
-            overlapping['matches_loaded']=len(valid)
+            overlapping['matches_loaded']=int(totals['matches'])
             overlapping['as_of']=pitch.get('updated_at')
             overlapping['base_as_of']=pl_rows.get(pid,{}).get('as_of')
             overlapping['last_match_date']=last_game
-            overlapping['advanced_metric_coverage']=metric_coverage
-            overlapping['advanced_metric_minutes']=metric_minute_coverage
+            overlapping['pl_advanced_metrics']=base_metrics
+            overlapping['advanced_metric_coverage']={
+                key:value for key,value in metric_coverage.items() if key not in base_minute_coverage}
+            overlapping['advanced_metric_minutes']={**metric_minute_coverage,**base_minute_coverage}
             continue
-        cur.append({'id':int(ident) if ident.isdigit() else ident,'name':name,
+        cur.append({'id':int(ident) if ident.isdigit() else ident,'name':pitch_names[ident],
                     'source':'pitchapi_partial','is_complete':False,'stats':totals,
-                    'matches_loaded':len(valid),'advanced_metric_coverage':metric_coverage,
+                    'matches_loaded':int(totals['matches']),'advanced_metric_coverage':metric_coverage,
                     'advanced_metric_minutes':metric_minute_coverage,
                     'as_of':pitch.get('updated_at'),
                     'team_verified':True,'last_match_date':last_game,
                     'source_url':'https://pitchapi.dev/'})
+    root['pitchRejectedStartFlags']=rejected_starts
     # Archive up to June 2026: authentic minutes/goals/assists, separately
     # labeled as old data, never presented as current 2026/27 statistics.
     # Avoid counting the same competition twice when a current API snapshot
     # overlaps with the older Transfermarkt archive (notably MLS 2026).
     api_to_tm={39:'GB1',140:'ES1',78:'L1',135:'IT1',61:'FR1',
                94:'PO1',144:'BE1',203:'TR1',307:'SA1',253:'MLS1',
-               2:'CL',3:'EL',848:'ECL',45:'FAC',48:'CGB'}
+               2:'CL',3:'EL',848:'ECL',45:'FAC',48:'CGB',
+               'ru-league':'RU1','at-league':'A1'}
     for season,player_map in (historical.get('by_season') or {}).items():
         for pid,history in player_map.items():
             recent=by_season.setdefault(season,{}).setdefault(pid,[])
@@ -385,8 +436,7 @@ def embed(html):
                 archive_id=str(record['id'])
                 def overlaps(q):
                     api_id=q.get('id')
-                    return str(api_id)==archive_id or (
-                        isinstance(api_id,int) and archive_id=='tm-'+api_to_tm.get(api_id,'-'))
+                    return str(api_id)==archive_id or archive_id=='tm-'+api_to_tm.get(api_id,'-')
                 matching=next((q for q in recent if overlaps(q)),None)
                 if matching is None:
                     recent.append(record)
@@ -396,11 +446,18 @@ def embed(html):
                     # Merge only the advanced metrics absent from the archive.
                     archive=dict(record)
                     archive['stats']=dict(record.get('stats') or {})
-                    for metric,value in (matching.get('stats') or {}).items():
-                        if metric not in archive['stats'] and value is not None:
-                            archive['stats'][metric]=value
-                    archive['advanced_partial_source']='pitchapi_partial'
-                    archive['advanced_matches_loaded']=matching.get('matches_loaded',0)
+                    additions={metric:value for metric,value in matching['stats'].items()
+                               if metric in ADVANCED_METRICS and archive['stats'].get(metric) is None}
+                    if additions:
+                        archive['stats'].update(additions)
+                        archive['advanced_partial_source']='pitchapi_partial'
+                        archive['advanced_matches_loaded']=matching.get('matches_loaded',0)
+                        archive['advanced_as_of']=matching.get('as_of')
+                        archive['advanced_last_match_date']=matching.get('last_match_date')
+                        archive['advanced_metric_minutes']={
+                            key:matching['advanced_metric_minutes'].get(key) for key in additions}
+                        archive['advanced_metric_coverage']={
+                            key:matching['advanced_metric_coverage'].get(key) for key in additions}
                     recent[recent.index(matching)]=archive
     # TheSportsDB free API only exposes a SMALL SAMPLE of player-stat records.
     # Do not override API-Football current-season rows or older more complete
@@ -489,10 +546,10 @@ def embed(html):
                     if item.get('stats',{}).get(metric) is not None
                     and not item.get('advanced_partial_source')]
                 if not contributions:continue
-                minutes=sum(max(0,float((item.get('advanced_metric_minutes') or {}).get(
-                    metric,item.get('stats',{}).get('minutes') or 0)))
-                    for item in contributions)
-                if minutes>0:source_minutes[metric]=round(minutes,3)
+                measured_minutes=[(item.get('advanced_metric_minutes') or {}).get(
+                    metric,item.get('stats',{}).get('minutes')) for item in contributions]
+                if all(measured(n) and n>0 for n in measured_minutes):
+                    source_minutes[metric]=round(sum(measured_minutes),3)
             if source_minutes:collected['metricMinutes']=source_minutes
             if collected.get('minutes',0)<180:continue
             archival=all(x.get('source')=='historical_appearances' for x in events)

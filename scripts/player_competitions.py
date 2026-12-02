@@ -21,6 +21,7 @@ DOMESTIC={
  'Brasileirão':[('br-league','Бразилейран'),('cup-brazil','Кубок Бразилии')],
  'Eredivisie':[('nl-league','Эредивизи'),('cup-netherlands','Кубок Нидерландов')],
  'Austrian Bundesliga':[('at-league','Бундеслига Австрии')],
+ 'Russian Premier League':[('ru-league','Российская Премьер-лига')],
  'Danish Superliga':[('dk-league','Суперлига Дании')],
  'Swiss Super League':[('ch-league','Суперлига Швейцарии')],
  'Greek Super League':[('gr-league','Чемпионат Греции')],

@@ -206,9 +206,10 @@ jobs:
           cp data/live.json data/free_sources.json _site/data/
           if [ -f data/pl_current.json ]; then cp data/pl_current.json _site/data/; fi
           if [ -f data/commons_photos.json ]; then cp data/commons_photos.json _site/data/; fi
-          if [ -f data/pitchapi.json ]; then cp data/pitchapi.json _site/data/; fi
       - name: Audit every league and three-season data coverage
-        run: python scripts/audit_coverage.py
+        run: |
+          python scripts/audit_coverage.py
+          python scripts/scouting_export.py --summary _site/data/scouting-coverage.json
       - name: Audit current, partial and historical coverage for all player IDs
         run: |
           python scripts/audit_player_stats.py --self-test

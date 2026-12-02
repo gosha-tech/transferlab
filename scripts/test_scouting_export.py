@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Exercise source attribution and check the export against the built cache."""
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from audit_coverage import load_site
+from scouting_export import (ROOT, census, export_players, latest_forecasts, observed_row,
+                             write_dataset)
+from source_health import parse_day, read_json
+
+
+def main():
+    now = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    example = {
+        'id': 140, 'source': 'historical_appearances', 'source_as_of': '2026-06-29',
+        'advanced_partial_source': 'pitchapi_partial', 'advanced_as_of': '2026-11-29',
+        'stats': {'matches': 16, 'minutes': 1400, 'goals': 0, 'xg': 0.8, 'shots': 0, 'xa': 3},
+        'advanced_metric_minutes': {'xg': 45, 'shots': 45, 'xa': None},
+    }
+    data = observed_row(example, '2025/26', now)
+    assert data['freshness'] == 'historical' and data['values']['goals'] == 0
+    assert 'assists' not in data['values'] and 'npxg' not in data['values']
+    assert data['advanced']['xg']['minutes_measured'] == 45
+    assert data['advanced']['xg']['source'] == 'pitchapi_partial'
+    assert data['advanced']['xg']['per90'] == 1.6
+    assert data['advanced']['shots']['per90'] == 0 and data['advanced']['xa']['per90'] is None
+    assert observed_row(
+        {'id': 39, 'source': 'pl_catalogue', 'as_of': '2026-11-06', 'is_complete': True,
+         'stats': {'starts': 12, 'minutes': 1040}}, '2026/27', now
+    )['season_total_complete'] is False
+    assert not latest_forecasts({'snapshots': [{
+        'as_of': '2026-12-03', 'model_version': 'test', 'forecasts': {'x': {'eur_m': 5, 'club': 'Y'}}
+    }]}, now)
+
+    root = load_site(ROOT/'_site'/'index.html')
+    built = parse_day(root['siteBuiltAtUTC'])
+    forecasts = latest_forecasts(read_json(ROOT/'data'/'valuation_forecast_snapshots.json'), built)
+    players = list(export_players(root, forecasts, built))
+    assert len(players) == len(root['players']) == len({p['player_id'] for p in players})
+    report = census(root, players, built)
+    assert sum(report['current_status'].values()) == len(players)
+    assert sum(report['current_player_freshness'].values()) == len(players)
+    assert report['profile_fields']['rights_reviewed_independent_market'] == len(root['hiddenGemsMarket'])
+
+    actual = {p['player_id']: p for p in players}
+    sample = [actual[pid] for pid in ('seed-0001', '223094')]
+    for player in sample:
+        pid = player['player_id']
+        original = root['liveTournamentStats'][player['current_season']][pid]
+        assert original and len(original) == len(player['seasons'][player['current_season']])
+        for tournament, row in zip(original, player['seasons'][player['current_season']]):
+            assert row['values'].get('minutes') == tournament['stats'].get('minutes')
+            assert row['values'].get('goals') == tournament['stats'].get('goals')
+        assert player['model_valuation'] == forecasts.get(pid)
+        assert player['independent_market_value'] == root['hiddenGemsMarket'].get(pid)
+    with TemporaryDirectory() as tmp:
+        location = Path(tmp)
+        dataset = write_dataset(location, sample, report)
+        assert write_dataset(location, sample, report) == dataset
+        index = json.loads((location/'index.json').read_text(encoding='utf-8'))
+        for player in sample:
+            pid = player['player_id']
+            prefix = sha256(pid.encode()).hexdigest()[:2]
+            chunk = (location/dataset/(prefix+'.json')).read_bytes()
+            assert index['shards'][prefix]['sha256'] == sha256(chunk).hexdigest()
+            assert json.loads(chunk)[pid] == player
+    print('Scouting export matches the built site, with separate market inputs and verified minutes')
+
+
+if __name__ == '__main__':
+    main()

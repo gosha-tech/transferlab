@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
 """Pure synthetic tests: never publish fabricated test statistics."""
-import json, pathlib, re, subprocess, sys, tempfile
+import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def main():
+    totals, counts, minutes, _, invalid_starts = tournaments_build.pitch_totals([
+        ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('b', {'minutes': 90, 'shots': 3}, '2026-11-13'),
+        ('c', {'goals': 1, 'shots': 2}, '2026-11-14'),
+        ('d', {'minutes': 0, 'starts': 1}, '2026-11-15'),
+    ])
+    assert totals['matches'] == 3 and totals['starts_min'] == 1 and invalid_starts == 1
+    assert counts['xg'] == 1 and minutes['xg'] == 45 and totals['xg'] == 0
+    assert counts['shots'] == 3 and minutes['shots'] is None
     with tempfile.TemporaryDirectory() as tmp:
         root=pathlib.Path(tmp)
-        (root/'TransferLab_RESTORED_2026-11-16.zip').symlink_to(
-          ROOT/'TransferLab_RESTORED_2026-11-16.zip')
+        archive = 'TransferLab_RESTORED_2026-11-16.zip'
+        shutil.copyfile(ROOT/archive,root/archive)
         subprocess.check_call([sys.executable,str(ROOT/'scripts'/'prepare.py')],cwd=root,
                               stdout=subprocess.DEVNULL)
         page=(root/'_site'/'index.html').read_text(encoding='utf-8')

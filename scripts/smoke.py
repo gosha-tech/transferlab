@@ -24,7 +24,8 @@ def main():
     url='http://127.0.0.1:'+str(server.server_port)
     screenshot=pathlib.Path('smoke_screenshots');screenshot.mkdir(exist_ok=True)
     errors=[]
-    chrome=shutil.which('google-chrome') or shutil.which('chromium') or shutil.which('chromium-browser')
+    chrome=(os.getenv('TRANSFERLAB_CHROMIUM') or shutil.which('google-chrome')
+            or shutil.which('chromium') or shutil.which('chromium-browser'))
     with sync_playwright() as playwright:
         options={'headless':True,'args':['--no-sandbox','--disable-dev-shm-usage']}
         if chrome:options['executable_path']=chrome

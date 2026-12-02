@@ -97,6 +97,7 @@ LEAGUE_IDS={'Premier League':39,'La Liga':140,'Bundesliga':78,'Serie A':135,
  'Ligue 1':61,'Primeira Liga':94,'Belgian Pro League':144,'Süper Lig':203,
  'Saudi Pro League':307,'MLS':253,'Brasileirão':'br-league','Eredivisie':'nl-league',
  'Austrian Bundesliga':'at-league','Danish Superliga':'dk-league',
+ 'Russian Premier League':'ru-league',
  'Swiss Super League':'ch-league','Greek Super League':'gr-league',
  'Scottish Premiership':'sco-league','EFL Championship':'eng-2',
  'Segunda División':'es-2','2. Bundesliga':'de-2','Serie B':'it-2','Ligue 2':'fr-2',
@@ -121,6 +122,41 @@ METRICS={'goals':'goals','assists':'assists','minutes_played':'minutes',
  'successful_dribbles':'dribbles','xg':'xg','xa':'xa','expected_goals':'xg',
  'expected_assists':'xa','yellow_cards':'yellow_cards','red_cards':'red_cards',
  'progressive_passes':'progressive_passes','progressive_carries':'progressive_carries'}
+
+# Opaque IDs verified against club identities in the retained provider fixtures.
+# https://pitchapi.dev/leagues lists these as distinct country competitions.
+VERIFIED_LEAGUE_IDS = {
+    'l_4WFCIZ': 'Premier League',
+    'l_2Mh0jT': 'Russian Premier League',
+    'l_46aZMC': None,  # Egyptian Premier League is outside the current site catalogue.
+    'l_1Isor4': 'Bundesliga',
+    'l_3zsMpo': 'Austrian Bundesliga',
+    'l_0ALvwF': 'Serie A',
+    'l_3FJFUl': 'Ligue 1',
+}
+
+COUNTRY_COMPETITIONS = {
+    'premierleague': {'england': 'Premier League', 'eng': 'Premier League',
+                      'russia': 'Russian Premier League', 'ru': 'Russian Premier League'},
+    'bundesliga': {'germany': 'Bundesliga', 'de': 'Bundesliga',
+                   'austria': 'Austrian Bundesliga', 'at': 'Austrian Bundesliga'},
+    'seriea': {'italy': 'Serie A', 'it': 'Serie A',
+               'brazil': 'Brasileirão', 'br': 'Brasileirão'},
+    'ligue1': {'france': 'Ligue 1', 'fr': 'Ligue 1'},
+    'firstdivisiona': {'belgium': 'Belgian Pro League', 'be': 'Belgian Pro League'},
+    'superligaen': {'denmark': 'Danish Superliga', 'dk': 'Danish Superliga'},
+    'superleague1': {'greece': 'Greek Super League', 'gr': 'Greek Super League'},
+    'premiership': {'scotland': 'Scottish Premiership', 'sco': 'Scottish Premiership'},
+    'championship': {'england': 'EFL Championship', 'eng': 'EFL Championship'},
+    '1liga': {'czechia': 'Czech First League', 'czechrepublic': 'Czech First League',
+              'cz': 'Czech First League'},
+    'superliga': {'serbia': 'Serbian SuperLiga', 'rs': 'Serbian SuperLiga'},
+    'ligai': {'romania': 'Romanian SuperLiga', 'ro': 'Romanian SuperLiga'},
+    'aleague': {'australia': 'A-League Men', 'au': 'A-League Men'},
+    'ligaprofesional': {'argentina': 'Argentine Primera División',
+                        'ar': 'Argentine Primera División'},
+    'jleague': {'japan': 'J1 League', 'jp': 'J1 League'},
+}
 def norm(v):
     text=unicodedata.normalize('NFKD',str(v or '').casefold())
     return re.sub(r'[^a-z0-9а-я]','', ''.join(c for c in text if not unicodedata.combining(c)))
@@ -218,27 +254,72 @@ def get(path,key,params=None):
     with urllib.request.urlopen(req,timeout=30) as response:obj=json.load(response)
     if not isinstance(obj,dict) or obj.get('error'):raise RuntimeError('Unexpected PitchAPI response')
     return obj.get('data')
+
+def provider_competition(league):
+    provider_id = league.get('id')
+    if provider_id in VERIFIED_LEAGUE_IDS:
+        return VERIFIED_LEAGUE_IDS[provider_id]
+    name = norm(league.get('name'))
+    if name in COUNTRY_COMPETITIONS:
+        country = league.get('country')
+        values = (country.get('name'), country.get('code')) if isinstance(country, dict) else (country,)
+        scoped = COUNTRY_COMPETITIONS[name]
+        return next((scoped[norm(value)] for value in (*values, league.get('country_code'))
+                     if norm(value) in scoped), None)
+    return next((canonical for canonical, names in TARGETS.items()
+                 if name in {norm(value) for value in names}), None)
+
+def normalize_snapshot(snapshot):
+    """Correct known country collisions without overwriting the source cache."""
+    matches = {}
+    corrections = defaultdict(int)
+    season_players = defaultdict(set)
+    catalogue = {(row['name'], row['season']) for row in snapshot.get('catalogue_seasons') or []
+                 if isinstance(row, dict) and row.get('name') and row.get('season')}
+    for key, match in (snapshot.get('matches') or {}).items():
+        if not isinstance(match, dict):
+            continue
+        league = match.get('league')
+        corrected = VERIFIED_LEAGUE_IDS.get(match.get('league_id'), league)
+        if corrected is None:
+            corrections['outside_site_catalogue'] += 1
+            continue
+        recorded_id = match.get('competition_id')
+        if corrected != league or (match.get('league_id') in VERIFIED_LEAGUE_IDS
+                                   and recorded_id != LEAGUE_IDS[corrected]):
+            corrections[corrected] += 1
+            match = dict(match, league=corrected, competition_id=LEAGUE_IDS[corrected])
+            if match.get('season'):
+                catalogue.add((corrected, match['season']))
+        matches[key] = match
+        if match.get('season'):
+            season_players[match['season']].update(row['player_id'] for row in match.get('players') or []
+                                                  if isinstance(row, dict) and row.get('player_id'))
+    return dict(snapshot, matches=matches, competition_corrections=dict(corrections),
+                season_player_coverage={season:len(ids) for season,ids in sorted(season_players.items())},
+                catalogue_seasons=[{'name': name, 'season': season} for name, season in sorted(catalogue)])
+
 def discover(catalogue):
     """All actually available seasons, not only the current one."""
     selected=[]
     seen=set()
     for league in (catalogue or {}).get('leagues',[]):
-        name=norm(league.get('name'))
-        for canonical,variants in TARGETS.items():
-            if name not in {norm(x) for x in variants} or not league.get('id'):
-                continue
-            calendar=canonical in ('MLS','Brasileirão','Copa do Brasil',
-                'Argentine Primera División','Eliteserien','Allsvenskan',
-                'J1 League','K League 1')
-            requested=('2026','2025','2024') if calendar else (
-                '2026/2027','2025/2026','2024/2025')
-            seasons=set(str(x) for x in (league.get('seasons') or []))
-            for season in requested:
-                key=(canonical,str(league['id']),season)
-                if season in seasons and key not in seen:
-                    seen.add(key)
-                    selected.append(key)
-            break
+        if not isinstance(league, dict) or not league.get('id'):
+            continue
+        canonical = provider_competition(league)
+        if not canonical:
+            continue
+        calendar=canonical in ('MLS','Brasileirão','Copa do Brasil',
+            'Argentine Primera División','Eliteserien','Allsvenskan',
+            'J1 League','K League 1')
+        requested=('2026','2025','2024') if calendar else (
+            '2026/2027','2025/2026','2024/2025')
+        seasons=set(str(x) for x in (league.get('seasons') or []))
+        for season in requested:
+            key=(canonical,str(league['id']),season)
+            if season in seasons and key not in seen:
+                seen.add(key)
+                selected.append(key)
     return selected
 
 def canonical_season(provider_season):
@@ -255,11 +336,10 @@ def safe_fullname_match(fullname,roster):
     matches=[p for p in roster if norm(p.get('name'))==norm(name)]
     return matches[0] if len(matches)==1 else None
 
-def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
-                         can_request_details,lookup=None):
+def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,
+                         request_details,lookup=None):
     """Only confirmed team + unique person; never infer missing stats."""
     processed=[]
-    details_called=0
     lookup=lookup or build_roster_lookup(roster)
     for entry in match_rows:
         if not isinstance(entry,dict):
@@ -279,13 +359,10 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
             current=indexed_fullname_match(player.get('name'),lookup)
         if current is None:
             full=detail_cache.get(pid)
-            if full is None and can_request_details():
-                try:
-                    full=get('/players/'+pid,api_key)
-                    details_called+=1
-                except (OSError,ValueError,RuntimeError):
-                    full={}
-                detail_cache[pid]=full if isinstance(full,dict) else {}
+            if full is None:
+                full=request_details(pid)
+                if isinstance(full,dict):
+                    detail_cache[pid]=full
             if isinstance(full,dict):
                 current=indexed_fullname_match(full.get('name'),lookup)
         if current is None:
@@ -297,7 +374,7 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
         known[pid]=sid
         processed.append({'player_id':sid,'pitch_id':pid,'team':team,
                           'stats':metrics})
-    return processed,details_called
+    return processed
 
 def read_roster():
     from zipfile import ZipFile
@@ -335,30 +412,55 @@ def sync():
     details=dict(prior.get('player_details') or {})
     roster=read_roster()
     lookup=build_roster_lookup(roster)
-    leagues=discover(get('/leagues',key))
-    if not leagues:
-        raise RuntimeError('No provider-supported target seasons found; keeping cache')
     # Fair-use guard, not a billed API quota. Incrementally backfill all 3
     # seasons across every league while revisiting newer games daily.
-    budget=max(50,min(int(os.getenv('PITCHAPI_REQUEST_BUDGET','2400')),5000))
+    budget=max(1,min(int(os.getenv('PITCHAPI_REQUEST_BUDGET','2400')),5000))
     detail_budget=max(0,min(int(os.getenv('PITCHAPI_DETAIL_BUDGET','350')),1000))
     max_report_size=max(50,min(int(os.getenv('PITCHAPI_MAX_CACHE_MATCHES','50000')),100000))
-    requests=1
+    requests=0
     detail_requests=0
     fetched=0
     checked=0
     errors=[]
-    # Fetch every league-season match index; one API call per supported season.
+    pause=max(.08,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18'))))
+
+    def fetch(path, params=None):
+        nonlocal requests
+        requests+=1
+        try:
+            return get(path,key,params)
+        finally:
+            time.sleep(pause)
+
+    def request_details(pid):
+        nonlocal detail_requests
+        if requests>=budget or detail_requests>=detail_budget:
+            return None
+        detail_requests+=1
+        try:
+            return fetch('/players/'+pid)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401,403,429):
+                raise
+            return {} if exc.code==404 else None
+        except (OSError,ValueError,RuntimeError):
+            return None
+
+    leagues=discover(fetch('/leagues'))
+    if not leagues:
+        raise RuntimeError('No provider-supported target seasons found; keeping cache')
+    # Leave room for actual match reports on capped plans. Rotate the indexed
+    # window so unvisited leagues and seasons get their own requests next time.
     tasks=[]
+    denied=False
+    indexed=0
     initial_cursor=int(prior.get('league_cursor') or 0)
     order=leagues[initial_cursor%len(leagues):]+leagues[:initial_cursor%len(leagues)]
-    for canonical,league_id,season in order:
-        if requests>=budget:
-            break
+    index_limit=min(len(leagues),max(0,budget-2),max(1,(budget-1)//3))
+    for canonical,league_id,season in order[:index_limit]:
+        indexed+=1
         try:
-            data=get('/leagues/'+urllib.parse.quote(league_id)+'/matches',key,
-                     {'season':season})
-            requests+=1
+            data=fetch('/leagues/'+urllib.parse.quote(league_id)+'/matches',{'season':season})
             if not isinstance(data,dict):
                 errors.append(canonical+' '+season+': unexpected league response')
                 continue
@@ -394,6 +496,9 @@ def sync():
             errors.append(canonical+' '+season+': HTTP '+str(exc.code))
             if exc.code in (401,403):
                 raise RuntimeError('PitchAPI key rejected (HTTP '+str(exc.code)+')') from exc
+            if exc.code==429:
+                denied=True
+                break
         except (OSError,ValueError,RuntimeError) as exc:
             errors.append(canonical+' '+season+': '+type(exc).__name__)
     # Interleave leagues and seasons. One long-running league must not use the
@@ -404,8 +509,6 @@ def sync():
           sum(int(t.get('indexed_matches') or 0) for t in active),
           'indexed fixtures; player evidence gaps',
           sum(missing_by_league.values()))
-    denied=False
-    pause=max(.08,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18'))))
     while active and requests<budget and len(cached)<max_report_size and not denied:
         next_active=[]
         for task in active:
@@ -423,18 +526,12 @@ def sync():
             if len(teams)!=2:
                 continue
             try:
-                rows=get('/matches/'+mid+'/players',key)
-                requests+=1
+                rows=fetch('/matches/'+mid+'/players')
                 checked+=1
                 if not isinstance(rows,list):
                     errors.append(task['canonical']+': invalid player stat payload')
                     continue
-                def detail_allowed():
-                    return requests+detail_requests<budget and detail_requests<detail_budget
-                processed,spent=aggregate_match_rows(rows,teams,roster,known,
-                                                       details,key,detail_allowed,lookup)
-                requests+=spent
-                detail_requests+=spent
+                processed=aggregate_match_rows(rows,teams,roster,known,details,request_details,lookup)
                 cached[mid]={'id':mid,'date':match.get('date'),
                              'season':canonical_season(task['season']),
                              'league':task['canonical'],
@@ -452,8 +549,6 @@ def sync():
                     denied=True
             except (ValueError,OSError,RuntimeError) as exc:
                 errors.append(task['canonical']+': '+type(exc).__name__)
-            finally:
-                time.sleep(pause)
             if task['cursor']<len(task['pending']):
                 next_active.append(task)
         active=next_active
@@ -464,16 +559,20 @@ def sync():
         for row in m.get('players') or []:
             if row.get('player_id'):
                 coverage[str(m.get('season'))].add(str(row['player_id']))
+    attempted_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     payload={'provider':'PitchAPI','source':'https://pitchapi.dev/',
-             'updated_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
+             'updated_at':attempted_at if fetched else prior.get('updated_at'),
+             'last_attempt_at':attempted_at,
              'key_configured':True,'requests_used':requests,'matches_fetched':fetched,
-             'leagues_available':len(leagues),'league_cursor':initial_cursor+1,
+             'leagues_available':len(leagues),
+             'league_cursor':initial_cursor+(indexed if indexed<len(leagues) else 1),
              'match_stats_checked':checked,'matches':cached,
              'pitch_id_matches':known,'player_details':details,
              'season_player_coverage':{k:len(v) for k,v in sorted(coverage.items())},
              'catalogue_seasons':[{'name':name,'season':canonical_season(season)}
                                   for name,_,season in leagues],
-             'errors':errors,'backfill_incomplete':bool(active),
+             'errors':errors,'backfill_incomplete':bool(errors) or indexed<len(leagues) or any(
+                 t['cursor']<len(t['pending']) for t in tasks),
              'match_cache_limit_reached':len(cached)>=max_report_size}
     OUT.parent.mkdir(exist_ok=True,parents=True)
     tmp=OUT.with_suffix('.tmp')
@@ -499,13 +598,34 @@ def test():
     assert team_norm('Man City')==team_norm('Manchester City')
     assert team_norm('Bayern München')==team_norm('FC Bayern Munich')
     assert roster_match('P. Foden','Man City',roster)['id']=='10'
-    assert discover({'leagues':[{'id':'l_ABC123','name':'Premier League',
+    assert discover({'leagues':[{'id':'l_ABC123','name':'Premier League','country':'England',
                                  'seasons':['2024/2025','2025/2026','2026/2027']},
-                                {'id':'l_DEF456','name':'Serie A',
+                                {'id':'l_DEF456','name':'Serie A','country':'Italy',
                                  'seasons':['2023/2024']}]})==[
         ('Premier League','l_ABC123','2026/2027'),
         ('Premier League','l_ABC123','2025/2026'),
         ('Premier League','l_ABC123','2024/2025')]
+    cases = [
+        ('Premier League', 'Russia', 'Russian Premier League'),
+        ('Premier League', 'Egypt', None),
+        ('Premier League', None, None),
+        ('Bundesliga', 'Germany', 'Bundesliga'),
+        ('Bundesliga', 'Austria', 'Austrian Bundesliga'),
+        ('Serie A', 'Brazil', 'Brasileirão'),
+        ('Serie A', 'Ecuador', None),
+    ]
+    for name, country, expected in cases:
+        assert provider_competition({'name': name, 'country': country}) == expected
+    sample = {'matches': {
+        'm_TEST01': {'league_id': 'l_2Mh0jT', 'league': 'Premier League', 'season': '2026/27', 'competition_id': 39},
+        'm_TEST02': {'league_id': 'l_3zsMpo', 'league': 'Bundesliga', 'season': '2026/27', 'competition_id': 78},
+        'm_TEST03': {'league_id': 'l_46aZMC', 'league': 'Premier League', 'season': '2026/27', 'competition_id': 39},
+    }}
+    corrected = normalize_snapshot(sample)
+    assert corrected['matches']['m_TEST01']['competition_id'] == 'ru-league'
+    assert corrected['matches']['m_TEST02']['competition_id'] == 'at-league'
+    assert 'm_TEST03' not in corrected['matches']
+    assert sample['matches']['m_TEST01']['competition_id'] == 39
     assert discover({'leagues':[{'id':'l_Zy12Ab','name':'Brasileirão',
                                   'seasons':['2026']}]})==[('Brasileirão','l_Zy12Ab','2026')]
     assert canonical_season('2024/2025')=='2024/25'
@@ -520,23 +640,70 @@ def test():
     assert lookup['by_club'][(team_norm('Man City'),norm('P. Foden'))]['id']=='10'
     # An exact provider name can identify a new club after an archive transfer
     # without guessing based on surname or old club data.
-    mapped,extra=aggregate_match_rows(
+    mapped=aggregate_match_rows(
       [{'player':{'id':'p_a12345','name':'Phil Foden'},
         'team_id':'s_1',
         'stats':[{'stats':{'minutes':{'key':'minutes',
                           'stat':{'value':90}},
                           'goals':{'key':'goals','stat':{'value':1}}}}]}],
-      {'s_1':'New Club'},roster,{}, {},'',lambda:False,lookup)
-    assert extra==0 and len(mapped)==1 and mapped[0]['player_id']=='10'
+      {'s_1':'New Club'},roster,{}, {},lambda _:None,lookup)
+    assert len(mapped)==1 and mapped[0]['player_id']=='10'
     # Ambiguous names cannot be inferred from club changes.
-    ambiguous,extra=aggregate_match_rows(
+    ambiguous=aggregate_match_rows(
       [{'player':{'id':'p_b12345','name':'Erling Haaland'},
         'team_id':'s_1',
         'stats':[{'stats':{'minutes':{'key':'minutes',
                           'stat':{'value':90}}}}]}],
-      {'s_1':'New Club'},roster,{}, {},'',lambda:False,lookup)
-    assert not ambiguous and extra==0
+      {'s_1':'New Club'},roster,{}, {},lambda _:None,lookup)
+    assert not ambiguous
+    test_request_limits()
     print('PitchAPI unique club/player matches, three seasons, typed metrics PASS')
+
+
+def test_request_limits():
+    from tempfile import TemporaryDirectory
+    from unittest.mock import Mock, patch
+
+    match={'id':'m_a12345','status':'finished','date':'2026-11-17',
+           'home_team':{'id':'s_1','name':'Home'},'away_team':{'id':'s_2','name':'Away'}}
+    unknown=[{'player':{'id':f'p_a{n:05d}','name':f'Unknown {n}'},'team_id':'s_1'}
+             for n in range(10)]
+
+    def provider(path,key,params):
+        if path=='/leagues':
+            return {'leagues':[{'id':'l_4WFCIZ','name':'Premier League',
+                                'seasons':['2026/2027','2025/2026']}]}
+        if path.endswith('/matches'):
+            return {'matches':[match]}
+        if path.endswith('/players'):
+            return unknown
+        raise urllib.error.HTTPError(path,503,'unavailable',None,None)
+
+    with TemporaryDirectory() as tmp:
+        fixture=pathlib.Path(tmp)/'pitchapi.json'
+        env={'PITCHAPI_KEY':'test','PITCHAPI_REQUEST_BUDGET':'5','PITCHAPI_DETAIL_BUDGET':'4'}
+        record_calls=Mock(side_effect=provider)
+        with (patch.dict(os.environ,env), patch.object(time,'sleep'),
+              patch.dict(globals(),{'OUT':fixture,'read_roster':list,'get':record_calls})):
+            sync()
+            assert record_calls.call_count==5
+            payload=json.loads(fixture.read_text(encoding='utf-8'))
+            assert payload['requests_used']==5 and payload['league_cursor']==1
+            assert payload['backfill_incomplete'] and len(payload['matches'])==1
+            record_calls.reset_mock()
+
+            def limited(path,key,params):
+                if path.startswith('/leagues/'):
+                    raise urllib.error.HTTPError(path,429,'rate limited',None,None)
+                return provider(path,key,params)
+
+            record_calls.side_effect=limited
+            sync()
+            current=json.loads(fixture.read_text(encoding='utf-8'))
+            assert record_calls.call_count==2 and current['updated_at']==payload['updated_at']
+            assert current['matches']==payload['matches'] and current['backfill_incomplete']
+
+
 if __name__=='__main__':
     import argparse
     p=argparse.ArgumentParser();p.add_argument('--self-test',action='store_true')
