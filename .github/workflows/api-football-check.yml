@@ -1,0 +1,36 @@
+name: Check API-Football access
+
+on:
+  push:
+    branches: [codex/data-foundation-22]
+    paths:
+      - .github/workflows/api-football-check.yml
+      - scripts/api_football.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transferlab-api-football
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'gosha-tech/transferlab' && github.run_attempt == 1 && contains(github.event.head_commit.message, '[api-football-check]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify subscription, quota and player seasons
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: |
+          python scripts/api_football.py --self-test
+          python scripts/api_football.py --report "$RUNNER_TEMP/transferlab-api-football/check.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-football-access
+          path: ${{ runner.temp }}/transferlab-api-football/check.json
+          if-no-files-found: error
