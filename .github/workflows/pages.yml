@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '0 4 * * *' # 07:00 Europe/Moscow
   workflow_dispatch:
+    inputs:
+      providers_only:
+        description: Check provider access on the draft data branch
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -26,7 +31,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  provider-check:
+    if: >-
+      github.repository == 'gosha-tech/transferlab' &&
+      github.ref == 'refs/heads/codex/data-foundation-22' &&
+      github.event_name == 'workflow_dispatch' && inputs.providers_only
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the three subscribed APIs
+        env:
+          SPORTMONKS_API_TOKEN: ${{ secrets.SPORTMONKS_API_TOKEN }}
+          SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: python scripts/probe_data_sources.py --partners-only --output "$RUNNER_TEMP/source-access.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transferlab-source-access
+          path: ${{ runner.temp }}/source-access.json
+          if-no-files-found: error
+
   build:
+    if: github.event_name != 'workflow_dispatch' || !inputs.providers_only
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
