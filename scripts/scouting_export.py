@@ -69,6 +69,12 @@ def encode(value):
             + '\n').encode('utf-8')
 
 
+def registry_fingerprint(players):
+    identities = sorted((str(player['id']), norm(player['name']), str(player.get('birth') or '')[:10])
+                        for player in players)
+    return sha256(encode(identities)).hexdigest()
+
+
 def latest_forecasts(data, as_of):
     forecasts = {}
     for snapshot in sorted(data.get('snapshots') or (), key=lambda s: s.get('as_of') or ''):
@@ -316,13 +322,14 @@ def main():
     parser.add_argument('--summary', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--research', type=Path, help='Attach the optional local 11footy analysis')
+    parser.add_argument('--api-research', type=Path, help='Attach verified local API-Football observations')
     args = parser.parse_args()
     if not (args.output or args.summary):
         parser.error('Use --output for local player records or --summary for aggregate coverage')
     if args.output and args.output.resolve().is_relative_to(args.site.resolve().parent):
         parser.error('Local scouting records must stay outside the website output')
-    if args.research and not args.output:
-        parser.error('--research requires a local --output')
+    if (args.research or args.api_research) and not args.output:
+        parser.error('Research inputs require a local --output')
     root = load_site(args.site)
     ids = [str(p['id']) for p in root['players']]
     if not ids or len(ids) != len(set(ids)) or not all(
@@ -351,6 +358,22 @@ def main():
                 seasons = research['players'].get(record['player_id'])
                 if seasons:
                     record['noncommercial_research'] = {'source':provenance,'seasons':seasons}
+        if args.api_research:
+            research = read_json(args.api_research)
+            source = research.get('source') or {}
+            season = research.get('season')
+            when = parse_day(research.get('as_of'))
+            if (research.get('schema_version') != 1 or source.get('name') != 'API-Football'
+                    or source.get('use') != 'local_historical_research' or not when or not season
+                    or research.get('registry_sha256') != registry_fingerprint(root['players'])):
+                raise RuntimeError('API-Football research must match the current player registry')
+            for record in records:
+                player_rows = research['players'].get(record['player_id'])
+                if player_rows:
+                    record['api_football_research'] = {
+                        'source': source, 'as_of': research['as_of'], 'season': season,
+                        'source_site_sha256': research.get('site_sha256'), 'rows': player_rows,
+                    }
         dataset_id = write_dataset(args.output, records, summary)
         print(f'Scouting dataset {dataset_id}, {len(records)} players')
     if args.summary:

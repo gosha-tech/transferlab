@@ -36,7 +36,7 @@ CALENDAR_YEAR={253}
 def season_key(cid,year):
     return str(year) if cid in CALENDAR_YEAR else str(year)+'/27' if year==2026 else str(year)+'/'+str((year+1)%100).zfill(2)
 def number(value):
-    if value is None or value=='':return None
+    if value is None or value=='' or isinstance(value,bool):return None
     try:return int(value)
     except (ValueError,TypeError):return None
 def extract_record(item,cid,year):
@@ -46,7 +46,7 @@ def extract_record(item,cid,year):
     output=[]
     for st in item.get('statistics') or []:
         lg=st.get('league') or {}
-        if number(lg.get('id'))!=cid:continue
+        if number(lg.get('id'))!=cid or (lg.get('season') is not None and number(lg.get('season'))!=year):continue
         team=st.get('team') or {}
         tid=number(team.get('id'))
         g=st.get('games') or {}
