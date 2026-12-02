@@ -21,6 +21,7 @@ from transfer_ui import inject_transfer_ui
 from opponent_strength import evaluate as evaluate_opponents
 from profile_consistency import reconcile as reconcile_positions
 from commons_photos import reviewed_photos
+from sync_asa_mls import attach_current_evidence as attach_asa_evidence, SOURCE as ASA_SOURCE
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATA_PATH=ROOT/'data'/'live.json'
@@ -200,6 +201,10 @@ def embed(html):
     except FileNotFoundError:
         pitch={}
     root['pitchCompetitionCorrections'] = pitch.get('competition_corrections', {})
+    asa_path=ROOT/'data'/'asa_mls.json'
+    asa=json.loads(asa_path.read_bytes()) if asa_path.exists() else {}
+    if asa and (asa.get('schema_version')!=1 or asa.get('provider')!=ASA_SOURCE):
+        raise RuntimeError('Unsupported ASA data or missing source attribution')
     market_path=ROOT/'data'/'market_history.json'
     market=json.loads(market_path.read_text(encoding='utf-8')) if market_path.exists() else {}
     root['marketHistory5Y']=market.get('series') or {}
@@ -258,6 +263,7 @@ def embed(html):
     config_path=ROOT/'data'/'verified_roster.json'
     config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     corrected=apply_verified(original,pitch.get('matches') or {},config)
+    root['asaMlsEvidence']=attach_asa_evidence(original,asa,dt.datetime.now(dt.timezone.utc).date())
     root['rosterCorrections']=corrected
     root['rosterEvidenceAsOf']=config.get('as_of')
     root['verifiedTransfersByPlayer'],root['transferEvidenceCoverage']=attach_verified_transfers(
@@ -537,6 +543,49 @@ def embed(html):
                 cur.append({'id':str(record['id']),'name':str(record.get('name') or 'Турнир'),
                             'source':'thesportsdb_sample','is_complete':False,
                             'stats':record.get('stats') or {}})
+    # Keep one MLS season observation per player across provider aliases.
+    asa_reconciled=0
+    registry_ids={str(p['id']) for p in original}
+    for season,edition in (asa.get('seasons') or {}).items():
+        for pid,observation in edition['players'].items():
+            if pid not in registry_ids:
+                continue
+            rows=by_season.setdefault(season,{}).setdefault(pid,[])
+            same=[row for row in rows if archive_competition_id(row['id'])=='tm-MLS1']
+            stats=observation['stats']
+            if any((row.get('stats',{}).get('minutes') or 0)>stats['minutes'] or
+                   (row.get('stats',{}).get('matches') or 0)>stats['matches'] for row in same):
+                continue
+            combined={**observation,'stats':dict(stats),
+                      'advanced_metric_minutes':dict(observation['advanced_metric_minutes']),
+                      'advanced_metric_coverage':dict(observation['advanced_metric_coverage'])}
+            metric_sources={}
+            lower_bound=None
+            for previous in same:
+                old=previous.get('stats') or {}
+                starts=old.get('starts') if measured(old.get('starts')) else old.get('starts_min')
+                if measured(starts) and 0<=starts<=stats['matches']:
+                    lower_bound=starts if lower_bound is None else max(lower_bound,starts)
+                for metric in ADVANCED_METRICS:
+                    if metric in combined['stats'] or not measured(old.get(metric)):
+                        continue
+                    combined['stats'][metric]=old[metric]
+                    combined['advanced_metric_minutes'][metric]=(previous.get('advanced_metric_minutes') or {}).get(metric)
+                    combined['advanced_metric_coverage'][metric]=(previous.get('advanced_metric_coverage') or {}).get(metric)
+                    metric_sources[metric]={
+                        'source':previous.get('advanced_partial_source') or previous.get('source'),
+                        'as_of':previous.get('advanced_as_of') or previous.get('as_of') or previous.get('source_as_of'),
+                    }
+            if lower_bound is not None:
+                combined['stats']['starts_min']=lower_bound
+            if metric_sources:
+                combined['advanced_metric_provenance']=metric_sources
+            rows[:]=[row for row in rows if row not in same]
+            rows.append({**combined,'id':253,'name':'MLS','source':'asa_mls','source_url':ASA_SOURCE['url'],
+                         'as_of':observation['last_match_date'],'is_complete':False,
+                         'licence':ASA_SOURCE['licence'],'licence_url':ASA_SOURCE['licence_url']})
+            asa_reconciled+=1
+    root['asaMlsEvidence']['player_seasons']=asa_reconciled
     # Additional documented season-level player totals cover source gaps such
     # as one-off super cups. Reconcile by player AND current club, and do not
     # double-count those matches if PitchAPI already has the same competition.
@@ -1080,15 +1129,7 @@ def embed(html):
       return null;
     }
     // Do not fall back to an unverified current-season seed.
-    if(season==='2026/27'||season==='2026'){
-      // For confirmed completed one-off fixtures without individual logs,
-      // show provisional zeros rather than claiming a verified appearance.
-      const fixture=(ROOT.currentCompetitionByPlayer?.[p.id]||[]).find(x=>
-        String(x.id)===state.competition&&x.club_fixture_completed===true);
-      if(fixture)return {matches:0,goals:0,assists:0,minutes:0,
-         source:'club_fixture_unverified_player',partial:true};
-      return null;
-    }
+    if(season==='2026/27'||season==='2026')return null;
     return statsBySeason[season]?.[p.id]||null;
   }""")
     # Start portrait CDN connections early, before player cards render.
@@ -1103,6 +1144,9 @@ def embed(html):
     # portrait sizes are preferred, followed by verified ID-backed images.
     html=patch(html,"const urls=[];\n    const custom=storedPhoto(code);",
                """const urls=[];
+    if(p.commonsPhoto)urls.push({url:p.commonsPhoto,source:'Wikimedia Commons',
+      artist:p.commonsArtist,licence:p.commonsLicense,
+      licence_url:p.commonsLicenseUrl,file_page:p.commonsSourcePage});
     if(/^\\d+$/.test(String(code)) && p.league==='Premier League'){
       urls.push({url:'https://media.premierleague.com/photos/players/250x250/p'+code+'.png',
                  source:'Premier League ID portrait'});
@@ -1113,10 +1157,7 @@ def embed(html):
     if(p.sofaId)urls.push({url:'https://img.sofascore.com/api/v1/player/'+
         encodeURIComponent(p.sofaId)+'/image',source:'SofaScore / ID'});
     const custom=storedPhoto(code);
-    if(custom)urls.push({url:custom,source:'User supplied'});
-    if(p.commonsPhoto)urls.push({url:p.commonsPhoto,source:'Wikimedia Commons',
-      artist:p.commonsArtist,licence:p.commonsLicense,
-      licence_url:p.commonsLicenseUrl,file_page:p.commonsSourcePage});""")
+    if(custom)urls.unshift({url:custom,source:'User supplied'});""")
     # Sequential fallback keeps source consistent between page loads. A first
     # finished network request should not randomly decide which face/pose is
     # displayed. The next candidate is tried only after the first failed.
@@ -1295,10 +1336,10 @@ def embed(html):
         (date?' · '+(ru?'обновлено ':'updated ')+date:'')+' · '+(ru?'покрытие неполное':'partial coverage');
     }else if(missingCurrent){
       const finished=choices.find(x=>String(x.id)===state.competition)?.club_fixture_completed;
-      message=finished?(ru?'Матч клуба подтверждён · 0 — пока нет записи игрока; участие требует проверки':
-        'Club fixture confirmed · 0 is provisional until player logs are checked'):
-        (ru?'Клуб участвует в турнире, но статистика игрока ещё не получена; это не означает 0 матчей.':
-        'The club enters this competition, but player stats are missing (not 0).');
+      message=finished?(ru?'Матч клуба подтверждён · нет данных об участии игрока':
+        'Club fixture confirmed · player participation unverified'):
+        (ru?'Клуб заявлен в турнире · статистика игрока ещё не получена':
+        'Club entered in this competition · player statistics unavailable');
     }else if(ROOT.liveStatus==='awaiting_api_key'||!ROOT.liveUpdatedAt){
       message=ru?'Статистика игрока ещё не получена':'Verified player statistics not available';
     }else{
@@ -1344,7 +1385,7 @@ def embed(html):
       if(!label)return;label.textContent='Фото: '+o.source;
       if(o.artist)label.append(document.createTextNode(' · '+o.artist));
       for(const [url,txt] of [[o.file_page,'файл'],[o.licence_url,o.licence||'лицензия']]){
-        if(!url||!/^https:\/\//.test(url))continue;
+      if(!url||!url.startsWith('https://'))continue;
         const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';
         a.textContent=' · '+txt;label.append(a);
       }
@@ -1365,10 +1406,24 @@ def embed(html):
                        ' указан по историческому источнику; актуальный клуб не подтверждён',
                        'Club '+(p.team||'—')+
                        ' is historical; current team has not been verified'));
+    else if(!clubFresh)
+      facts.push(label('Клуб '+(p.team||'—')+
+                       ' указан по последней записи, актуальный клуб требует подтверждения',
+                       'Last recorded club '+(p.team||'—')+
+                       ', current club verification pending'));
     else if(clubFresh)
-      facts.push(label('Актуальный клуб подтверждён по матчам: ',
-                       'Current club verified through player matches: ')+
+      facts.push(label('Подтверждённый клуб · ',
+                       'Verified club · ')+
                  p.team+' · '+p.clubSourceAsOf);
+    if(p.registrationEvidence?.status==='on_loan')
+      facts.push(label('Аренда · клуб-владелец ','On loan · parent club ')+
+        p.registrationEvidence.parent_club+(p.registrationEvidence.through_month?' · '+p.registrationEvidence.through_month:''));
+    if(p.registrationEvidence?.status==='returned_from_loan')
+      facts.push(label('Вернулся из аренды · ','Returned from loan · ')+
+        p.registrationEvidence.from_club+' · '+p.registrationEvidence.as_of);
+    if(p.registrationEvidence?.status==='permanent_transfer')
+      facts.push(label('Переход · ','Transfer · ')+
+        p.registrationEvidence.from_club+' → '+p.team+' · '+p.registrationEvidence.as_of);
     if(p.displayPosition)facts.push(label('Амплуа: ','Role: ')+p.displayPosition+
       (p.positionAsOf?' ('+p.positionAsOf+')':''));
     if(p.foot)facts.push(label('Рабочая нога: ','Foot: ')+
@@ -1384,8 +1439,8 @@ def embed(html):
       facts.push(label('Контракт по опубликованному срезу: ','Contract (published snapshot): ')+
         p.contractUntilCurrent+' · '+(p.contractSourceAsOf||''));
     }else if(p.contractThroughYear){
-      facts.push(label('Контракт минимум до лета ','Contract through summer ')+
-        p.contractThroughYear+' · '+(p.contractSourceAsOf||''));
+      facts.push(label('Подтверждённый срок контракта · ','Confirmed contract term · ')+
+        (p.contractTermLabel||p.contractThroughYear)+' · '+(p.contractSourceAsOf||''));
     }else if(p.contractUntilArchive){
       facts.push(label('Контракт по архиву: ','Contract (archived): ')+
         p.contractUntilArchive+' · '+(p.contractArchiveAsOf||'2026-07'));
@@ -1442,11 +1497,18 @@ def embed(html):
     }else if(s?.source==='api_football_partial'){
       $('statsSourceCaption').textContent='API-Football · '+(state.language==='ru'?'по загруженным турнирам (неполное покрытие)':'loaded competitions only (partial)');
     }else if(s?.source==='verified_multi_source_partial'){
-      $('statsSourceCaption').textContent=state.language==='ru'?
-        (s.sourceNames||[]).map(x=>({historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',pitchapi_partial:'PitchAPI',thesportsdb_sample:'TheSportsDB'}[x]||x)).join(' + ')+
-           ' · неполное покрытие':
-        (s.sourceNames||[]).map(x=>({historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',pitchapi_partial:'PitchAPI',thesportsdb_sample:'TheSportsDB'}[x]||x)).join(' + ')+
-           ' · partial coverage';
+      const sources={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
+        pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',thesportsdb_sample:'TheSportsDB'};
+      const caption=$('statsSourceCaption');
+      caption.textContent=(s.sourceNames||[]).map(source=>sources[source]||source).join(' + ')+
+        (state.language==='ru'?' · неполное покрытие':' · partial coverage');
+      if(s.sourceNames?.includes('asa_mls')){
+        const licence=document.createElement('a');
+        licence.href='https://creativecommons.org/licenses/by-sa/4.0/';
+        licence.textContent='CC BY-SA 4.0';
+        licence.target='_blank';licence.rel='noopener noreferrer';
+        caption.append(' · ',licence);
+      }
     }else if(s){
       $('statsSourceCaption').textContent=s.source==='transfermarkt_historical'
         ?(state.language==='ru'?'Архив матчей до июня 2026 · все доступные турниры':'Match archive through June 2026 · available competitions')

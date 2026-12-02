@@ -33,7 +33,17 @@ ASSETS = {
     'germany.bundesliga': ('germany/bundesliga', '0ad4307cf2e143ac47347fd3544f6b1384d7db78f4ad725828b6e4e4c7f037f0'),
     'italy.serie-a': ('italy/serie-a', 'bf9179e4ecb44afeea7c434c938730cf5aa714d17286996bafb4ddbe2fcfb09a'),
     'france.ligue-1': ('france/ligue-1', 'd468fb2366677bf48fbbb7e223d84eb7efb0608cb68a6676b641459befb0027a'),
+    'england.championship': ('england/championship', '8ef2cf842565246861ff39fb27e99e7a44af3031250848a9c2de745744ba32c5'),
+    'spain.segunda': ('spain/segunda', '5651b9a5acfdc4aab5babb366a95ff2a696af77e946eb8871e93d2fde2afdf4a'),
+    'germany.2-bundesliga': ('germany/2-bundesliga', '3d319460c78050cc384f20750c36cedb44317976e810a5fb4499229a608667e5'),
+    'italy.serie-b': ('italy/serie-b', '5c6922d380d395953c860182210ab5b210cad857d568612e64892d6d64695002'),
+    'france.ligue-2': ('france/ligue-2', '0afd1d3602b2dba4aa2f397f395404f226444019527b7f6f02d0c4e3fcde9697'),
+    'european-cups.champions-league': ('european-cups/champions-league', '6656b60db1548730a751eb9aa21de7950ed2d8822b6b1d0efb2c223e85b044d3'),
+    'european-cups.europa-league': ('european-cups/europa-league', '5f7cd8dd5e2b6da919b9b0bdecd25b523851a84ad0850f5c3ca02daa4aeea9c0'),
+    'european-cups.conference-league': ('european-cups/conference-league', 'f257f590b9e954104b9dfec0af637213f92c46de1cbd90dd8e72b96d508ecc70'),
+    'european-cups.super-cup': ('european-cups/super-cup', '16a0da0a15a102d944fcfb1830ab0316dc8538a300127cc8a277bf5b5788a333'),
 }
+DEFAULT_ASSETS = tuple(ASSETS)[1:6]
 BASIC = ('minutes', 'goals', 'assists')
 ADVANCED = ('shots', 'shots_on_target', 'key_passes', 'xg', 'npxg')
 FIELDS = (*BASIC, 'yellow_cards', 'red_cards', 'saves', *ADVANCED)
@@ -74,11 +84,15 @@ def match_people(players, incoming):
         for name in (row['name'],row['short_name']):
             if norm(name):
                 candidates.update(registry[norm(name),row['birth_date']])
-        if len(candidates)==1:
-            choices[next(iter(candidates))].add(row['player_id'])
+        choices[row['player_id']].update(candidates)
     # A stable join is one-to-one in both registries. Do not choose between
     # duplicate people or short names referring to a different exact match.
-    return {next(iter(ids)):pid for pid,ids in choices.items() if len(ids)==1}
+    sources = defaultdict(set)
+    for source_id,pids in choices.items():
+        for pid in pids:
+            sources[pid].add(source_id)
+    return {source_id:next(iter(pids)) for source_id,pids in choices.items()
+            if len(pids)==1 and len(sources[next(iter(pids))])==1}
 
 
 def metric_summary(games):
@@ -224,7 +238,8 @@ def main():
     with open_asset(args.source,'players',args.output.parent) as db:
         identities=match_people(root['players'],db.execute(
             'SELECT player_id,name,short_name,birth_date FROM players'))
-    selected=args.league or list(ASSETS)[1:]
+    selected=args.league or [name for name in tuple(ASSETS)[1:]
+                             if name in DEFAULT_ASSETS or (args.source/(name+'.db.xz')).is_file()]
     records=defaultdict(lambda:defaultdict(list))
     for asset in dict.fromkeys(selected):
         with open_asset(args.source,asset,args.output.parent) as db:

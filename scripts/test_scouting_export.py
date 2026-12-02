@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from audit_coverage import load_site
 from scouting_export import (ROOT, census, export_players, latest_forecasts, observed_row,
                              write_dataset)
-from source_health import parse_day, read_json
+from source_health import parse_day
+from transfer_history import load as load_forecasts
 
 
 def main():
@@ -37,15 +38,26 @@ def main():
 
     root = load_site(ROOT/'_site'/'index.html')
     built = parse_day(root['siteBuiltAtUTC'])
-    forecasts = latest_forecasts(read_json(ROOT/'data'/'valuation_forecast_snapshots.json'), built)
+    forecasts = latest_forecasts(load_forecasts(ROOT/'data'/'valuation_forecast_snapshots.json'), built)
     players = list(export_players(root, forecasts, built))
     assert len(players) == len(root['players']) == len({p['player_id'] for p in players})
     report = census(root, players, built)
     assert sum(report['current_status'].values()) == len(players)
     assert sum(report['current_player_freshness'].values()) == len(players)
     assert report['profile_fields']['rights_reviewed_independent_market'] == len(root['hiddenGemsMarket'])
+    assert report['profile_fields']['club_verified_last_45_days'] <= report['profile_fields']['club_with_source']
+    assert report['profile_fields']['position_verified_last_45_days'] <= report['profile_fields']['verified_position']
 
     actual = {p['player_id']: p for p in players}
+    if (ROOT/'data'/'asa_mls.json').exists():
+        rows=[row for p in players for row in p['seasons']['2026']
+              if row['provenance']['source']=='asa_mls']
+        assert rows and all(row['provenance']['rights']=='cc_by_sa_4_0' for row in rows)
+        assert any(row['starts_lower_bound'] is not None and row['values'].get('starts') is None
+                   for row in rows)
+        assert any(metric['source']=='pitchapi_partial' and metric['minutes_measured']>0
+                   for row in rows for metric in row['advanced'].values()
+                   if metric['minutes_measured'] is not None)
     sample = [actual[pid] for pid in ('seed-0001', '223094')]
     for player in sample:
         pid = player['player_id']

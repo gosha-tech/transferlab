@@ -19,6 +19,9 @@ Existing IDs remain stable for favorites, profile links, and historical records.
 Club membership can be confirmed by distinct recent appearances in the same
 domestic league. Historical competition reconciliation uses stable IDs to
 prevent a provider sample and an archive from counting the same season twice.
+The profile census counts dated club and role evidence from the latest 45 days
+separately from older sourced observations. The role may describe a broad
+position from a club roster or the most common position in recent matches.
 
 CI publishes the aggregate report as the **scouting-coverage** artifact. Local
 records are for research on the worker machine. Check each provider's terms and
@@ -34,7 +37,7 @@ Commons portrait leaves the current club and game action to visual verification.
   records. `prefix` is the first two characters of the SHA-256 of the UTF-8 ID.
 - A player record contains `player_id`, `name`, `club`, `position`, `role`,
   `position_as_of`, `position_source`, `position_verified`, `birth_date`,
-  `contract`, `current_season`, `coverage_status`,
+  `birth_source`, `registration_evidence`, `contract`, `current_season`, `coverage_status`,
   `seasons`, `model_valuation`, `independent_market_value`,
   `archival_market_observation` and `photo`.
 - A season key uses the provider's European season or calendar year, for example
@@ -55,22 +58,21 @@ Commons portrait leaves the current club and game action to visual verification.
   `null` means the comparison input is unavailable. Each
   licensed portrait includes the author when available, file page and license.
   Reviewed portraits include the date and the setting where they were taken.
-  Contract records preserve source publication date and precision. A club
-  announcement with a year alone yields a year in the profile.
+  Registration evidence records confirmed loans, returns and transfers. Contracts
+  preserve source publication date and the precision of the announced term.
 
 ## Local 11footy research
 
-The local importer accepts the November 10, 2026 release for England, Spain,
-Germany, Italy and France. The author requires attribution to 11footy and limits
-use to noncommercial purposes. The source includes 2024/25, 2025/26 and
-observations from 2026/27 through the available played fixtures. The report
-includes the release date and latest observed match for each sample. [Release
-assets and checksums](https://github.com/fm-devlab/11footy-dataset/releases/tag/11footy-2026-11-10)
+The November 10, 2026 release covers the top and second tiers of England,
+Spain, Germany, Italy and France, plus the four UEFA club tournaments in the
+importer's manifest. The author requires attribution to 11footy and limits use
+to noncommercial purposes. The report records the release and latest observed
+match for the 2024/25, 2025/26 and 2026/27 samples. [Release assets and checksums](https://github.com/fm-devlab/11footy-dataset/releases/tag/11footy-2026-11-10)
 
-Save the six compressed databases listed in the importer's source manifest to
+Save the registry and selected competition archives from the manifest to
 `.local-sources/11footy-2026-11-10/`. The importer checks the original archive
-hash and release metadata. It matches exact normalized name and date of birth
-and keeps only unambiguous matches in both registries.
+hashes and release metadata, then matches normalized name and date of birth
+one-to-one in both registries. The five top-tier archives remain the default.
 
 ~~~powershell
 python scripts/research_11footy.py
@@ -85,15 +87,38 @@ use the minutes of appearances where those observations were measured.
 
 ## Refreshing data
 
-The scheduled Pages workflow can refresh authorized sources with the repository's
-existing credentials. PitchAPI counts every request against the configured
-budget and rotates league-season indexes when the budget limits coverage. It
-keeps the last successful timestamp if a run adds no player reports.
+The Pages workflow is set for 04:00 UTC daily (07:00 Moscow time) on GitHub's
+default branch. PR #13 has a separate explicit preview and staging workflow.
+The preview records before-and-after coverage and runs the browser checks.
+Its staging step can save the validated PitchAPI cache to the PR branch.
+
+The daily build refreshes the authorized providers, reconciles club evidence
+and recalculates the index, monetary model and Hidden Gems. Each provider has
+a request budget or a bounded refresh. An invalid provider response restores
+its last valid snapshot. Registry membership, match totals and the browser
+checks must pass before GitHub saves updates. Dated forecast and scouting
+archives retain the previous entries. The `transferlab-data-refresh` artifact
+contains the coverage, model and source health reports.
+
+PitchAPI covers the two recent seasons on the checked free credentials.
+Sportmonks and Soccer Data have separately gated access checks using
+`SPORTMONKS_API_TOKEN` and `SOCCER_DATA_API_KEY`. Review their terms before
+incorporating any results into the published database.
 
 Wikimedia's public APIs resolve small batches against exact external IDs and
 birth dates where possible. The importer waits until a supplied retry time
 before making more automated requests. Individually reviewed photos in
 `data/verified_commons_photos.json` carry their own license and attribution.
+
+## American Soccer Analysis
+
+`data/asa_mls.json` contains MLS observations from American Soccer Analysis,
+matched by name and date of birth and aggregated across played fixtures in
+calendar years 2024, 2025 and 2026. The adapted snapshot uses CC BY-SA 4.0.
+Assists are ASA primary assists. For overlapping MLS totals, the build
+keeps one observation per player and season. Additional indicators keep
+their own provider and measured minutes. Confirmed starts from a partial
+sample remain a lower bound. [American Soccer Analysis API](https://app.americansocceranalysis.com/api/v1/__docs__/) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 ## API-Football historical research
 
@@ -117,8 +142,8 @@ python scripts/scouting_export.py --output _scouting --api-research .local-sourc
 ~~~
 
 The optional `api_football_research` field provides season-level club stints
-with distinct competition IDs and provider position labels. Its player IDs,
-names and dates of birth must match the current registry fingerprint. A rate
+with distinct competition IDs and provider position labels. The full registry
+fingerprint or each included player's identity fingerprint must match. A rate
 uses the same club stint's reported minutes. The supplement stays out of the
 site and its public coverage totals. The Pages workflow reads this API only
 when `API_FOOTBALL_PUBLIC_REFRESH` is enabled for a rights-reviewed

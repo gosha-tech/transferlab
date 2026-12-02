@@ -16,6 +16,7 @@ from audit_player_stats import categorize
 from beta_readiness import priority_coverage
 from source_health import parse_day, read_json
 from sync_pitchapi import norm
+from transfer_history import load as load_transfer_snapshot
 from tournaments_build import ADVANCED_METRICS, measured
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,7 @@ BASIC = ('matches', 'minutes', 'goals', 'assists')
 FIELDS = (*BASIC, 'starts', 'yellow_cards', 'red_cards', *ADVANCED_METRICS)
 SOURCES = {
     'pitchapi_partial': ('https://pitchapi.dev/', 4),
+    'asa_mls': ('https://www.americansocceranalysis.com/', 45),
     'pl_catalogue': ('https://github.com/oladeeayo/pl-catalogue', 7),
     'pl_catalogue_plus_pitch': ('https://github.com/oladeeayo/pl-catalogue', 4),
     'api_football_authenticated': ('https://www.api-football.com/documentation-v3', 4),
@@ -33,6 +35,7 @@ SOURCES = {
 }
 SOURCE_TERMS = {
     'pitchapi_partial': 'https://pitchapi.dev/terms',
+    'asa_mls': 'https://creativecommons.org/licenses/by-sa/4.0/',
     'pl_catalogue': 'https://github.com/oladeeayo/pl-catalogue',
     'api_football_authenticated': 'https://www.api-football.com/terms',
     'historical_appearances': 'https://github.com/dcaribou/transfermarkt-datasets',
@@ -88,6 +91,8 @@ def latest_forecasts(data, as_of):
                                   'model_version': snapshot['model_version'],
                                   'model_commit': snapshot.get('model_commit') or None,
                                   'club_as_of': row['club'], 'index': row.get('index'),
+                                  'evidence_as_of': row.get('evidence_as_of'),
+                                  'index_confidence': row.get('index_confidence'),
                                   'status': 'dated_model_observation'}
     return forecasts
 
@@ -118,6 +123,9 @@ def observed_row(row, season, as_of):
         'rights': 'noncommercial_source' if source == 'pl_catalogue' else 'verify_for_reuse',
         'terms_url': SOURCE_TERMS.get(source),
     }
+    if source=='asa_mls':
+        provenance.update({'rights':'cc_by_sa_4_0','attribution':'American Soccer Analysis',
+                           'assists_definition':'Primary assists attributed by American Soccer Analysis'})
     advanced = {}
     for key in ADVANCED_METRICS:
         if key not in values:
@@ -134,6 +142,10 @@ def observed_row(row, season, as_of):
                 metric_as_of = row.get('base_as_of')
             else:
                 actual_source = 'pitchapi_partial'
+        metric_source=(row.get('advanced_metric_provenance') or {}).get(key)
+        if metric_source:
+            actual_source=metric_source['source']
+            metric_as_of=metric_source['as_of']
         denominator = minute_map.get(key)
         if key not in minute_map and source in ('pl_catalogue', 'api_football_authenticated'):
             denominator = minutes
@@ -196,13 +208,16 @@ def export_players(root, forecasts, as_of):
                      'as_of': player.get('clubSourceAsOf'),
                      'archive_as_of': player.get('teamArchiveAsOf') or player.get('archive_as_of')},
             'position': player.get('pos'), 'role': player.get('scoutRole'),
+            'registration_evidence': player.get('registrationEvidence'),
             'position_as_of': player.get('positionAsOf'),
             'position_source': player.get('position_source'),
             'position_verified': player.get('positionVerified') is True,
             'birth_date': player.get('birth'),
+            'birth_source': player.get('birthSource'),
             'contract': {'current_until': player.get('contractUntilCurrent')
-                         or player.get('contractThroughYear'),
+                         or player.get('contractTermLabel') or player.get('contractThroughYear'),
                          'current_source': player.get('contractSource'),
+                         'term_source': player.get('contractTermSource'),
                          'current_as_of': player.get('contractSourceAsOf'),
                          'announced_on': player.get('contractSourcePublishedOn'),
                          'precision': player.get('contractPrecision'),
@@ -226,11 +241,17 @@ def census(root, records, as_of):
     statuses = Counter(dict.fromkeys(
         ('current_basics', 'current_partial', 'archival_only', 'no_measured_minutes'), 0))
     profile_fields = Counter(dict.fromkeys(
-        ('position', 'verified_position', 'club_with_source', 'current_contract', 'archival_contract',
+        ('position', 'verified_position', 'position_verified_last_45_days', 'club_with_source',
+         'club_verified_last_45_days', 'verified_loan', 'verified_loan_return',
+         'verified_permanent_transfer', 'current_contract', 'archival_contract',
          'licensed_photo', 'dated_model_valuation', 'rights_reviewed_independent_market',
          'dated_archival_market',
          'both_valuation_inputs'), 0))
     current_player_freshness = Counter(dict.fromkeys(('recent', 'stale', 'unknown', 'missing'), 0))
+    def recent(value):
+        day=parse_day(value)
+        return day is not None and 0<=(as_of.date()-day.date()).days<=45
+
     for record in records:
         league = record['club']['league'] or 'Unknown'
         current = record['seasons'][record['current_season']]
@@ -273,7 +294,13 @@ def census(root, records, as_of):
                     bucket.update(fields)
         profile_fields.update(key for key, value in {
             'position': record['position'], 'club_with_source': record['club']['source'],
+            'club_verified_last_45_days': record['club']['source'] and recent(record['club']['as_of']),
             'verified_position': record['position_verified'] and record['position_source'],
+            'position_verified_last_45_days': record['position_verified'] and record['position_source']
+                                              and recent(record['position_as_of']),
+            'verified_loan': (record['registration_evidence'] or {}).get('status')=='on_loan',
+            'verified_loan_return': (record['registration_evidence'] or {}).get('status')=='returned_from_loan',
+            'verified_permanent_transfer': (record['registration_evidence'] or {}).get('status')=='permanent_transfer',
             'current_contract': record['contract']['current_until'],
             'archival_contract': record['contract']['archive_until'],
             'licensed_photo': record['photo'], 'dated_model_valuation': record['model_valuation'],
@@ -361,7 +388,7 @@ def main():
     as_of = parse_day(root.get('siteBuiltAtUTC'))
     if as_of is None:
         raise RuntimeError('Build timestamp missing')
-    observations = read_json(ROOT/'data'/'valuation_forecast_snapshots.json')
+    observations = load_transfer_snapshot(ROOT/'data'/'valuation_forecast_snapshots.json')
     forecasts = latest_forecasts(observations, as_of)
     records = list(export_players(root, forecasts, as_of))
     summary = census(root, records, as_of)
@@ -385,9 +412,15 @@ def main():
             source = research.get('source') or {}
             season = research.get('season')
             when = parse_day(research.get('as_of'))
+            same_registry=research.get('registry_sha256')==registry_fingerprint(root['players'])
+            if not same_registry and research.get('player_identity_sha256'):
+                identities={str(p['id']):p for p in root['players']}
+                proofs=research['player_identity_sha256']
+                same_registry=all(pid in identities and proofs.get(pid)==registry_fingerprint([identities[pid]])
+                                  for pid in research.get('players') or {})
             if (research.get('schema_version') != 1 or source.get('name') != 'API-Football'
                     or source.get('use') != 'local_historical_research' or not when or not season
-                    or research.get('registry_sha256') != registry_fingerprint(root['players'])):
+                    or not same_registry):
                 raise RuntimeError('API-Football research must match the current player registry')
             for record in records:
                 player_rows = research['players'].get(record['player_id'])

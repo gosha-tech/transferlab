@@ -465,6 +465,231 @@
       "announced_on": "2026-09-02",
       "verified_as_of": "2026-12-02",
       "source_url": "https://media.slbenfica.pt/en-us/agora/noticias/2026/09/02/futebol-benfica-tomas-araujo-entrevista-renovacao-contrato-ate-2031"
+    },
+    {
+      "player_id": "star-messi",
+      "name": "Lionel Messi",
+      "birth": "1987-06-24",
+      "club": "Inter Miami CF",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.intermiamicf.com/news/inter-miami-cf-signs-leo-messi-to-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "tm-player-16306",
+      "name": "Casemiro",
+      "birth": "1992-02-23",
+      "club": "Inter Miami CF",
+      "expires_year": 2027,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.intermiamicf.com/news/inter-miami-cf-signs-five-time-uefa-champions-league-winning-midfielder-casemiro",
+      "term_label": "2027 MLS Sprint Season"
+    },
+    {
+      "player_id": "seed-0032",
+      "name": "Antoine Griezmann",
+      "birth": "1991-03-21",
+      "club": "Orlando City",
+      "expires_year": 2028,
+      "announced_on": "2026-11-24",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.orlandocitysc.com/news/orlando-city-sc-announces-end-of-season-roster-statuses",
+      "term_label": "2027/28 MLS season"
+    },
+    {
+      "player_id": "star-son",
+      "name": "Son Heung-min",
+      "birth": "1992-07-08",
+      "club": "Los Angeles FC",
+      "expires_year": 2027,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/preview-lafc-at-new-england-revolution-2025-mls-season-august-16",
+      "term_label": "2027 MLS season"
+    },
+    {
+      "player_id": "roster-0122-20261026",
+      "name": "Eddie Segura",
+      "birth": "1997-02-02",
+      "club": "Los Angeles FC",
+      "expires_year": 2030,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-defender-eddie-segura-to-multi-year-contract-extension",
+      "term_label": "2029/30 MLS season"
+    },
+    {
+      "player_id": "roster-0127-20261026",
+      "name": "Sergi Palencia",
+      "birth": "1996-03-23",
+      "club": "Los Angeles FC",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-defender-sergi-palencia-to-multi-year-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0146-20261026",
+      "name": "Denis Bouanga",
+      "birth": "1994-11-11",
+      "club": "Los Angeles FC",
+      "expires_year": 2028,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.lafc.com/news/lafc-signs-forward-denis-bouanga-to-multi-year-contract-extension",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0155-20261026",
+      "name": "Anders Dreyer",
+      "birth": "1998-05-02",
+      "club": "San Diego FC",
+      "expires_year": 2029,
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.mlssoccer.com/news/san-diego-fc-sign-anders-dreyer-to-contract-extension",
+      "term_label": "2028/29 MLS season"
+    },
+    {
+      "player_id": "roster-0153-20261026",
+      "name": "Onni Valakari",
+      "birth": "1999-08-18",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "announced_on": "2025-12-09",
+      "verified_as_of": "2026-12-02",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2025-season",
+      "term_label": "2028 MLS season"
+    },
+    {
+      "player_id": "roster-0147-20261026",
+      "name": "CJ dos Santos",
+      "birth": "2000-08-24",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0150-20261026",
+      "name": "Kieran Sargeant",
+      "birth": "2003-05-15",
+      "club": "San Diego FC",
+      "expires_month": "2027-06",
+      "term_label": "2027-06",
+      "announced_on": "2026-11-20",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "term_source_url": "https://www.sandiegofc.com/news/san-diego-fc-acquire-defender-kieran-sargeant-from-the-houston-dynamo"
+    },
+    {
+      "player_id": "roster-0151-20261026",
+      "name": "Jeppe Tverskov",
+      "birth": "1993-03-12",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-signs-midfielder-jeppe-tverskov-to-a-contract-extension"
+    },
+    {
+      "player_id": "roster-0152-20261026",
+      "name": "Marcus Ingvartsen",
+      "birth": "1996-01-04",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/sdfc-signs-jeppe-tverskov-marcus-ingvartsen"
+    },
+    {
+      "player_id": "roster-0157-20261026",
+      "name": "Pablo Sisniega",
+      "birth": "1995-07-07",
+      "club": "San Diego FC",
+      "expires_month": "2027-06",
+      "announced_on": "2026-02-26",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-re-signs-goalkeeper-pablo-sisniega"
+    },
+    {
+      "player_id": "roster-0158-20261026",
+      "name": "Bryan Zamblé",
+      "birth": "2008-02-19",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0159-20261026",
+      "name": "Pedro Soma",
+      "birth": "2006-06-30",
+      "club": "San Diego FC",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season (minimum)",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season"
+    },
+    {
+      "player_id": "roster-0160-20261026",
+      "name": "Osvald Søe",
+      "birth": "2005-03-05",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "term_label": "2027/28 MLS season",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.sandiegofc.com/news/icymi-sdfcs-roster-moves-ahead-of-the-2026-season"
+    },
+    {
+      "player_id": "tm-player-686597",
+      "name": "Calegari",
+      "birth": "2002-02-27",
+      "club": "LA Galaxy",
+      "expires_on": "2029-06-30",
+      "announced_on": "2026-09-03",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.lagalaxy.com/news/la-galaxy-reunites-with-2023-club-defender-of-the-year-lucas-calegari"
+    },
+    {
+      "player_id": "tm-player-85370",
+      "name": "Sergi Roberto",
+      "birth": "1992-02-07",
+      "club": "LA Galaxy",
+      "expires_on": "2028-06-30",
+      "announced_on": "2026-08-08",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.lagalaxy.com/news/la-galaxy-sign-former-fc-barcelona-and-spanish-international-midfielder-sergi-roberto"
+    },
+    {
+      "player_id": "roster-0135-20261026",
+      "name": "Nathan Ordaz",
+      "birth": "2004-01-12",
+      "club": "D.C. United",
+      "expires_year": 2027,
+      "term_label": "2027 MLS Sprint Season",
+      "verified_as_of": "2026-11-24",
+      "source_url": "https://www.dcunited.com/news/d-c-united-announces-roster-decisions-ahead-of-the-2027-mls-sprint-season"
+    },
+    {
+      "player_id": "roster-0156-20261026",
+      "name": "Hirving Lozano",
+      "birth": "1995-07-30",
+      "club": "San Diego FC",
+      "expires_year": 2028,
+      "term_label": "2028 MLS season",
+      "announced_on": "2024-06-06",
+      "verified_as_of": "2026-11-20",
+      "source_url": "https://www.mlssoccer.com/news/san-diego-fc-acquire-chucky-lozano-from-psv-eindhoven"
+    },
+    {
+      "player_id": "roster-0137-20261026",
+      "name": "David Martínez",
+      "birth": "2006-02-07",
+      "club": "FC Midtjylland",
+      "expires_year": 2031,
+      "announced_on": "2026-09-01",
+      "verified_as_of": "2026-11-29",
+      "source_url": "https://www.fcm.dk/nyheder/fc-midtjylland-henter-david-martinez/"
     }
   ]
 }

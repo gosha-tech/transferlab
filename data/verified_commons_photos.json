@@ -146,6 +146,54 @@
       "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "taken_on": "2025-08-21",
       "context": "AZ Alkmaar editorial photograph"
+    },
+    {
+      "player_id": "star-son",
+      "name": "Son Heung-min",
+      "birth": "1992-07-08",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ed/Son_Heung-min_playing_for_Los_Angeles_FC.jpg/330px-Son_Heung-min_playing_for_Los_Angeles_FC.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Son_Heung-min_playing_for_Los_Angeles_FC.jpg",
+      "artist": "Peter Zhan",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-10-25",
+      "context": "Los Angeles FC, MLS"
+    },
+    {
+      "player_id": "seed-0032",
+      "name": "Antoine Griezmann",
+      "birth": "1991-03-21",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fe/Antoine_Griezmann_-_Orlando_City_v_Real_Salt_Lake%2C_August_22%2C_2026.jpg/250px-Antoine_Griezmann_-_Orlando_City_v_Real_Salt_Lake%2C_August_22%2C_2026.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Antoine_Griezmann_-_Orlando_City_v_Real_Salt_Lake%2C_August_22%2C_2026.jpg",
+      "artist": "Keiteay",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "taken_on": "2026-08-22",
+      "context": "Orlando City – Real Salt Lake, MLS"
+    },
+    {
+      "player_id": "star-messi",
+      "name": "Lionel Messi",
+      "birth": "1987-06-24",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Lionel_Messi_NE_Revolution_Inter_Miami_7.9.25-203.jpg/330px-Lionel_Messi_NE_Revolution_Inter_Miami_7.9.25-203.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Lionel_Messi_NE_Revolution_Inter_Miami_7.9.25-203.jpg",
+      "artist": "Bryan Berlin",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2025-07-09",
+      "context": "New England Revolution – Inter Miami, MLS"
+    },
+    {
+      "player_id": "roster-0155-20261026",
+      "name": "Anders Dreyer",
+      "birth": "1998-05-02",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2d/Anders_Dreyer_Red_Bulls_v_San_Diego_10_October_2026-120.jpg/330px-Anders_Dreyer_Red_Bulls_v_San_Diego_10_October_2026-120.jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Anders_Dreyer_Red_Bulls_v_San_Diego_10_October_2026-120.jpg",
+      "artist": "Bryan Berlin",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2026-10-10",
+      "context": "New York Red Bulls – San Diego FC, MLS"
     }
   ]
 }

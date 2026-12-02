@@ -16,6 +16,7 @@ import pathlib
 import re
 import shutil
 import threading
+from snapshot_storage import read_snapshot, write_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUTPUT=ROOT/'data'/'valuation_forecast_snapshots.json'
@@ -30,6 +31,9 @@ def record(value,archive):
         raise RuntimeError('Model did not return a dated forecast')
     if day!=dt.datetime.now(dt.timezone.utc).date().isoformat():
         raise RuntimeError('Cannot archive forecasts under a different date')
+    snapshots=list(archive.get('snapshots') or [])
+    if any(snapshot.get('as_of')==day for snapshot in snapshots):
+        return archive
     rows=value.get('forecasts') or {}
     if len(rows)<300:
         raise RuntimeError('Suspiciously few model forecasts; refusing to save')
@@ -45,14 +49,15 @@ def record(value,archive):
         clean[str(pid)]={'eur_m':round(float(amount),2),
             'index':entry.get('index'),
             'club':str(entry['club'])}
+        for field in ('coverage','evidence_as_of','index_confidence'):
+            if entry.get(field) is not None:
+                clean[str(pid)][field]=entry[field]
     if len(clean)<300:raise RuntimeError('Too few validated forecasts')
     one={'as_of':day,'model_version':str(value.get('model_version') or ''),
          'model_commit':os.getenv('GITHUB_SHA','')[:12],
          'forecasts':clean}
-    snapshots=[x for x in (archive.get('snapshots') or [])
-        if isinstance(x,dict) and x.get('as_of')!=day]
     snapshots.append(one)
-    snapshots=sorted(snapshots,key=lambda s:str(s.get('as_of') or ''))[-730:]
+    snapshots.sort(key=lambda s:str(s.get('as_of') or ''))
     return {'schema_version':1,'snapshots':snapshots}
 
 def capture():
@@ -62,7 +67,8 @@ def capture():
     server=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
     threading.Thread(target=server.serve_forever,daemon=True).start()
     with sync_playwright() as playwright:
-        chrome=shutil.which('google-chrome') or shutil.which('chromium') or shutil.which('chromium-browser')
+        chrome=(os.getenv('TRANSFERLAB_CHROMIUM') or shutil.which('google-chrome')
+                or shutil.which('chromium') or shutil.which('chromium-browser'))
         launch={'headless':True,'args':['--no-sandbox','--disable-dev-shm-usage']}
         if chrome:launch['executable_path']=chrome
         browser=playwright.chromium.launch(**launch)
@@ -75,14 +81,12 @@ def capture():
         result=page.evaluate('window.transferLabForecastExport(true)')
         browser.close()
     server.shutdown()
-    try:old=json.loads(OUTPUT.read_text(encoding='utf-8'))
-    except (OSError,ValueError):old={}
+    try:old=read_snapshot(OUTPUT)
+    except FileNotFoundError:old={}
     saved=record(result,old)
     publish_coverage(result)
-    OUTPUT.parent.mkdir(parents=True,exist_ok=True)
-    tmp=OUTPUT.with_suffix('.tmp')
-    tmp.write_text(json.dumps(saved,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    tmp.replace(OUTPUT)
+    if saved!=old:
+        write_snapshot(saved,OUTPUT)
     print('Archived live model forecasts:',len(saved['snapshots']),
           'days,',len(saved['snapshots'][-1]['forecasts']),'player quotes; version',
           saved['snapshots'][-1]['model_version'])
@@ -104,12 +108,15 @@ def publish_coverage(result, destination=SITE/'data'):
         'with_valuation':sum(r.get('eur_m') is not None for r in rows),
         'missing_index':sum(r.get('index') is None for r in rows),
         'missing_valuation':sum(r.get('eur_m') is None for r in rows),
-        'statuses':dict(counts),'leagues':dict(sorted(leagues.items()))}
+        'statuses':dict(counts),'leagues':dict(sorted(leagues.items())),
+        'missing_reasons':dict(Counter(r['missing_reason'] for r in rows if r.get('missing_reason'))),
+        'with_dated_current_evidence':sum(bool(r.get('evidence_as_of')) for r in rows)}
     destination.mkdir(parents=True,exist_ok=True)
     (destination/'model_coverage.json').write_text(
         json.dumps(summary,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     with (destination/'player_model_coverage.csv').open('w',encoding='utf-8',newline='') as f:
-        fields=['id','name','club','league','index','eur_m','coverage','weighted_minutes','status']
+        fields=['id','name','club','league','index','eur_m','coverage','weighted_minutes',
+                'current_evidence_minutes','evidence_as_of','index_confidence','status','missing_reason']
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore')
         writer.writeheader()
         for row in rows:
@@ -130,9 +137,9 @@ def selftest():
     one=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'beta'},
                {'snapshots':[]})
     assert len(one['snapshots'])==1
-    twice=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'beta'},
+    twice=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'later-run'},
                  one)
-    assert len(twice['snapshots'])==1
+    assert twice==one
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as folder:
         report=publish_coverage({'as_of':today,'census':[

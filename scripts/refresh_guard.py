@@ -18,6 +18,7 @@ from audit_match_consistency import audit as audit_match_consistency
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDERS = {
     'api': ('sync_api.py', 'live.json', 'records', list, 420),
+    'asa': ('sync_asa_mls.py', 'asa_mls.json', 'seasons', dict, 280),
     'pitch': ('sync_pitchapi.py', 'pitchapi.json.gz', 'matches', dict, 1420),
     'lineups': ('sync_lineups.py', 'pitchapi.json.gz', 'matches', dict, 520),
     'free': ('sync_free.py', 'free_sources.json', 'matches', dict, 240),
@@ -80,6 +81,8 @@ def run_provider(provider, registry, report_path):
     command = [sys.executable, str(ROOT/'scripts'/script)]
     if provider=='pitch' and registry:
         command.extend(('--registry',str(registry.resolve())))
+    if provider=='asa' and registry:
+        command.extend(('--site',str(registry.resolve())))
     result, error, snapshot = guarded_update(target, previous, command, ROOT, timeout, field, field_type)
     report = {'provider': provider, 'result': result, 'records': len(snapshot.get(field) or ()),
               'as_of': snapshot.get('lineup_sync_at') if provider=='lineups' else
@@ -96,6 +99,9 @@ def run_provider(provider, registry, report_path):
         report['requests_attempted'] = snapshot.get('requests_used')
     if provider=='lineups':
         report['confirmed_matches'] = (snapshot.get('lineup_refresh_stats') or {}).get('confirmed_matches')
+    if provider=='asa':
+        report['profiles_by_season']={year:len(data.get('players') or {}) for year,data in
+                                      (snapshot.get('seasons') or {}).items()}
     report_path.parent.mkdir(exist_ok=True,parents=True)
     report_path.write_text(json.dumps(report,sort_keys=True)+'\n',encoding='utf-8')
     print(json.dumps(report,sort_keys=True))

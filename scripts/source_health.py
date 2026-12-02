@@ -29,6 +29,7 @@ def inspect(as_of,inputs):
     descriptors={
         'premier_league':('pl_current','retrieved_at',7),
         'pitchapi':('pitchapi','updated_at',4),
+        'asa_mls':('asa_mls','updated_at',8),
         'open_and_community_sources':('free_sources','last_success_at',8),
         'contract_enrichment':('contract_enrichment','last_check',30),
     }
@@ -60,6 +61,10 @@ def inspect(as_of,inputs):
         if key=='premier_league':
             out[name]['players_with_snapshot']=len(obj.get('players') or {})
             out[name]['source_terms']=obj.get('license') or None
+        if key=='asa_mls':
+            out[name]['players_by_season']={season:len(data.get('players') or {})
+                                           for season,data in (obj.get('seasons') or {}).items()}
+            out[name]['source_terms']=(obj.get('provider') or {}).get('licence_url')
     bad=[k for k,v in out.items() if v['status'] not in ('recent',)]
     return {'schema_version':1,'as_of':as_of.date().isoformat(),
       'providers':out,'need_attention':bad,
@@ -82,7 +87,7 @@ def main():
     from sync_pitchapi import read_cache
     now=datetime.now(timezone.utc)
     data={name:read_json(ROOT/'data'/(name+'.json')) for name in
-          ('pl_current','free_sources','contract_enrichment')}
+          ('pl_current','free_sources','contract_enrichment','asa_mls')}
     try:
         data['pitchapi']=read_cache()
     except FileNotFoundError:

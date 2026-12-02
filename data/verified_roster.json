@@ -335,6 +335,350 @@
       "birth": "2008-02-15",
       "source": "https://www.uefa.com/uefaeuropaleague/match/2050183--benfica-vs-az-alkmaar/lineups/",
       "source_as_of": "2026-12-02"
+    },
+    "Son Heung-min": {
+      "player_id": "star-son",
+      "birth": "1992-07-08",
+      "club": "Los Angeles FC",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.mlssoccer.com/players/son-heung-min/",
+      "source_as_of": "2026-12-02"
+    },
+    "Marco Delgado": {
+      "player_id": "roster-0124-20261026",
+      "birth": "1995-05-16",
+      "source": "https://www.mlssoccer.com/players/marky-delgado/",
+      "source_as_of": "2026-12-02"
+    },
+    "David Martínez": {
+      "player_id": "roster-0137-20261026",
+      "birth": "2006-02-07",
+      "source": "https://www.fcm.dk/nyheder/truppen-mod-f-c-koebenhavn-5/",
+      "source_as_of": "2026-11-29",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Forward",
+      "scoutRole": "LW/RW",
+      "displayPosition": "LW/RW",
+      "transfer": {
+        "from_club": "Los Angeles FC",
+        "source": "https://www.fcm.dk/nyheder/fc-midtjylland-henter-david-martinez/",
+        "date": "2026-09-01"
+      }
+    },
+    "Artem Smolyakov": {
+      "player_id": "roster-0136-20261026",
+      "birth": "2003-05-29",
+      "club": "FC Kharkiv",
+      "league": "Ukrainian Premier League",
+      "position": "Defender",
+      "loan": {
+        "parent_club": "Los Angeles FC",
+        "through_month": "2027-06"
+      },
+      "source": "https://www.lafc.com/roster/",
+      "source_as_of": "2026-12-02"
+    },
+    "Matt Evans": {
+      "player_id": "roster-0143-20261026",
+      "birth": "2006-05-25",
+      "club": "FC Wacker Innsbruck",
+      "league": "Austrian 2. Liga",
+      "position": "Midfielder",
+      "loan": {
+        "parent_club": "Los Angeles FC"
+      },
+      "source": "https://www.lafc.com/roster/",
+      "source_as_of": "2026-12-02"
+    },
+    "Adrian Wibowo": {
+      "player_id": "roster-0144-20261026",
+      "birth": "2006-01-17",
+      "club": "FC Wacker Innsbruck",
+      "league": "Austrian 2. Liga",
+      "position": "Forward",
+      "loan": {
+        "parent_club": "Los Angeles FC"
+      },
+      "source": "https://www.lafc.com/roster/",
+      "source_as_of": "2026-12-02"
+    },
+    "CJ dos Santos": {
+      "player_id": "roster-0147-20261026",
+      "birth": "2000-08-24",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Goalkeeper",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Kieran Sargeant": {
+      "player_id": "roster-0150-20261026",
+      "birth": "2003-05-15",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Defender",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Jeppe Tverskov": {
+      "player_id": "roster-0151-20261026",
+      "birth": "1993-03-12",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Midfielder",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Marcus Ingvartsen": {
+      "player_id": "roster-0152-20261026",
+      "birth": "1996-01-04",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Onni Valakari": {
+      "player_id": "roster-0153-20261026",
+      "birth": "1999-08-18",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Midfielder",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Anders Dreyer": {
+      "player_id": "roster-0155-20261026",
+      "birth": "1998-05-02",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Pablo Sisniega": {
+      "player_id": "roster-0157-20261026",
+      "birth": "1995-07-07",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Goalkeeper",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Bryan Zamblé": {
+      "player_id": "roster-0158-20261026",
+      "birth": "2008-02-19",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Pedro Soma": {
+      "player_id": "roster-0159-20261026",
+      "birth": "2006-06-30",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Midfielder",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Osvald Søe": {
+      "player_id": "roster-0160-20261026",
+      "birth": "2005-03-05",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Defender",
+      "source": "https://www.sandiegofc.com/news/san-diego-fc-announces-roster-decisions-to-conclude-2026-season",
+      "source_as_of": "2026-11-20"
+    },
+    "Calegari": {
+      "player_id": "tm-player-686597",
+      "birth": "2002-02-27",
+      "club": "LA Galaxy",
+      "league": "MLS",
+      "position": "Defender",
+      "source": "https://www.lagalaxy.com/news/la-galaxy-announce-2026-roster-decisions",
+      "source_as_of": "2026-11-20"
+    },
+    "Sergi Roberto": {
+      "player_id": "tm-player-85370",
+      "birth": "1992-02-07",
+      "club": "LA Galaxy",
+      "league": "MLS",
+      "position": "Midfielder",
+      "source": "https://www.lagalaxy.com/news/la-galaxy-announce-2026-roster-decisions",
+      "source_as_of": "2026-11-20"
+    },
+    "Nathan Ordaz": {
+      "player_id": "roster-0135-20261026",
+      "birth": "2004-01-12",
+      "club": "D.C. United",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.dcunited.com/news/d-c-united-announces-roster-decisions-ahead-of-the-2027-mls-sprint-season",
+      "source_as_of": "2026-11-24"
+    },
+    "Hirving Lozano": {
+      "player_id": "roster-0156-20261026",
+      "birth": "1995-07-30",
+      "club": "San Diego FC",
+      "league": "MLS",
+      "position": "Forward",
+      "source": "https://www.lagalaxy.com/news/la-galaxy-announce-2026-roster-decisions",
+      "source_as_of": "2026-11-20",
+      "returned_from_loan": "LA Galaxy"
+    },
+    "Elías Ólafsson": {
+      "player_id": "tm-player-464373",
+      "birth": "2000-03-11",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Goalkeeper",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Ovie Ejeheri": {
+      "player_id": "tm-player-586987",
+      "birth": "2003-04-23",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Goalkeeper",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Ousmane Diao": {
+      "player_id": "tm-player-1099668",
+      "birth": "2004-06-08",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Defender",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Martin Erlić": {
+      "player_id": "tm-player-357003",
+      "birth": "1998-01-24",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Defender",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Mads Bech Sørensen": {
+      "player_id": "tm-player-372240",
+      "birth": "1999-01-07",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Defender",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Victor Bak": {
+      "player_id": "tm-player-623772",
+      "birth": "2003-10-03",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Defender",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Pedro Bravo": {
+      "player_id": "tm-player-742518",
+      "birth": "2004-11-26",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Midfielder",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Denil Castillo": {
+      "player_id": "tm-player-941418",
+      "birth": "2004-03-24",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Midfielder",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Sofus Johannesen": {
+      "player_id": "tm-player-1017247",
+      "birth": "2007-05-04",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Midfielder",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Julius Emefile": {
+      "player_id": "tm-player-1261825",
+      "birth": "2007-04-02",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Midfielder",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Mikel Gogorza": {
+      "player_id": "tm-player-937680",
+      "birth": "2006-09-27",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Midfielder",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Gue-sung Cho": {
+      "player_id": "tm-player-652537",
+      "birth": "1998-01-25",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Forward",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Mikael Uhre": {
+      "player_id": "tm-player-264423",
+      "birth": "1994-09-30",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Forward",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Júnior Brumado": {
+      "player_id": "tm-player-524590",
+      "birth": "1999-05-15",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Forward",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Friday Etim": {
+      "player_id": "tm-player-929600",
+      "birth": "2002-05-21",
+      "club": "FC Midtjylland",
+      "league": "Danish Superliga",
+      "position": "Forward",
+      "source": "https://www.fcm.dk/herreholdet/truppen/",
+      "source_as_of": "2026-12-02"
+    },
+    "Amin Boudri": {
+      "player_id": "roster-0141-20261026",
+      "birth": "2004-09-29",
+      "club": "Hammarby IF",
+      "league": "Allsvenskan",
+      "position": "Midfielder",
+      "source": "https://www.hammarbyfotboll.se/spelare/herr/",
+      "source_as_of": "2026-12-02",
+      "transfer": {
+        "from_club": "Los Angeles FC",
+        "date": "2026-07-22",
+        "source": "https://www.lafc.com/news/lafc-transfers-midfielder-amin-boudri-to-hammarby-if"
+      }
     }
   }
 }

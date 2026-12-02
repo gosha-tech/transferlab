@@ -38,13 +38,15 @@ def apply(players,manifest,as_of=None):
         source=str(entry.get('source_url') or '')
         club=str(entry.get('club') or '')
         expiry=str(entry.get('expires_on') or '')
+        month=str(entry.get('expires_month') or '')
         year=str(entry.get('expires_year') or '')
         verified_as_of=str(entry.get('verified_as_of') or '')
         published=str(entry.get('announced_on') or '')
         if (not source.startswith('https://') or
             not club or team_norm(club)!=team_norm(p.get('team')) or
-            bool(expiry)==bool(year) or
-            not re.fullmatch(r'20\d{2}-\d{2}-\d{2}' if expiry else r'20\d{2}',expiry or year)):
+            sum(bool(value) for value in (expiry,month,year))!=1 or
+            not re.fullmatch(r'20\d{2}-\d{2}-\d{2}' if expiry else r'20\d{2}-\d{2}' if month else r'20\d{2}',
+                             expiry or month or year)):
             skipped+=1
             continue
         try:
@@ -57,6 +59,9 @@ def apply(players,manifest,as_of=None):
                     year and int(year)<=today.year):
                 skipped+=1
                 continue
+            if month and today.replace(day=1)>dt.date.fromisoformat(month+'-01'):
+                skipped+=1
+                continue
         except ValueError:
             skipped+=1
             continue
@@ -67,12 +72,16 @@ def apply(players,manifest,as_of=None):
             p['contractUntilCurrent']=expiry
             p.pop('contractThroughYear',None)
         else:
-            p['contractThroughYear']=year
+            p['contractThroughYear']=year or month[:4]
+            if entry.get('term_label') or month:
+                p['contractTermLabel']=entry.get('term_label') or month
         p['contractSource']=source
         p['contractSourceAsOf']=verified_as_of
+        if str(entry.get('term_source_url') or '').startswith('https://'):
+            p['contractTermSource']=entry['term_source_url']
         if published:
             p['contractSourcePublishedOn']=published
-        p['contractPrecision']='day_verified' if expiry else 'year_only'
+        p['contractPrecision']='day_verified' if expiry else 'month_verified' if month else 'year_only'
         verified+=1
     return {'added_current_verified':verified,'rejected_or_unmatched':skipped}
 
@@ -94,5 +103,11 @@ def selftest():
     assert ppl[2]['contractThroughYear']=='2030' and 'contractUntilCurrent' not in ppl[2]
     example['players'][-1]['birth']='2000-01-02'
     assert apply(ppl,example,dt.date(2026,12,2))['rejected_or_unmatched']==2
+    monthly={'players':[{'name':'Another','player_id':'c','club':'AZ Alkmaar',
+             'expires_month':'2027-06','verified_as_of':'2026-12-02','source_url':'https://az.nl/example'}]}
+    three={'id':'c','name':'Another','team':'AZ Alkmaar'}
+    assert apply([dict(three)],monthly,dt.date(2027,7,1))['added_current_verified']==0
+    assert apply([three],monthly,dt.date(2027,6,30))['added_current_verified']==1
+    assert three['contractPrecision']=='month_verified' and 'contractUntilCurrent' not in three
     print('Unique identity + verified current club contract checks PASS')
 if __name__=='__main__':selftest()

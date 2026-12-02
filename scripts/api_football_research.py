@@ -167,10 +167,13 @@ def run(key, site, year, output, report_path):
                 report['status'] = 'matched_observations' if observations else 'no_matched_observations'
                 report['coverage'] = coverage(root, observations, report['season'])
                 if observations:
+                    proofs={str(p['id']):registry_fingerprint([p])
+                            for p in root['players'] if str(p['id']) in observations}
                     output.write_bytes(encode({
                         'schema_version': 1, 'source': SOURCE, 'as_of': report['as_of'],
                         'season': report['season'], 'site_sha256': sha256(site.read_bytes()).hexdigest(),
                         'registry_sha256': registry_fingerprint(root['players']),
+                        'player_identity_sha256': proofs,
                         'players': observations,
                     }))
                 report['after'] = client.status()

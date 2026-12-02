@@ -17,7 +17,7 @@ CALENDAR={'MLS','Brasileirão','Argentine Primera División','Eliteserien',
           'Allsvenskan','J1 League','K League 1'}
 CURRENT_STATS_SOURCES = {
     'api_football_authenticated', 'externally_verified_competition_total',
-    'pitchapi_partial', 'pl_catalogue', 'pl_catalogue_plus_pitch',
+    'pitchapi_partial', 'pl_catalogue', 'pl_catalogue_plus_pitch', 'asa_mls',
 }
 CURRENT_STATS_MAX_AGE_DAYS = 45
 

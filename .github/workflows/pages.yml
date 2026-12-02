@@ -91,6 +91,9 @@ jobs:
           FOOTBALL_DATA_ORG_KEY: ${{ secrets.FOOTBALL_DATA_ORG_KEY }}
           SPORTSDB_BATCH: '48'
         run: python scripts/refresh_guard.py --provider free --report "$RUNNER_TEMP/refresh/free.json"
+      - name: Refresh attributed Major League Soccer observations
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python scripts/refresh_guard.py --provider asa --registry "$RUNNER_TEMP/registry-before.html" --report "$RUNNER_TEMP/refresh/asa.json"
       - name: Refresh current EPL stats from free licensed CSV
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-current]')
         run: python scripts/refresh_guard.py --provider pl --report "$RUNNER_TEMP/refresh/pl.json"
@@ -241,6 +244,7 @@ jobs:
           test "$latest" = "$(git rev-parse HEAD)"
           git add -u -- data
           if [ -f data/pitchapi.json.gz ]; then git add -- data/pitchapi.json.gz; fi
+          if [ -f data/valuation_forecast_snapshots.json.gz ]; then git add -- data/valuation_forecast_snapshots.json.gz; fi
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "Publish validated TransferLab data and dated model forecasts [skip ci]"

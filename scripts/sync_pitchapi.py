@@ -9,8 +9,6 @@ separate display rights have been verified.
 """
 from __future__ import annotations
 import datetime as dt
-import gzip
-import io
 import json
 import os
 import pathlib
@@ -25,6 +23,7 @@ from email.utils import parsedate_to_datetime
 from api_football import NoRedirect
 from ingest_priority import load_queue,prioritized_tasks,should_retry
 from player_competitions import ADDITIONAL_DOMESTIC
+from snapshot_storage import read_snapshot, write_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'pitchapi.json'
@@ -255,25 +254,11 @@ def parse_groups(groups):
             data[key]=round(v,3) if v%1 else int(v)
     return data
 def read_cache(path=None):
-    path = OUT if path is None else path
-    compressed = path.with_suffix(path.suffix+'.gz')
-    if compressed.exists():
-        with gzip.open(compressed,'rt',encoding='utf-8') as stream:
-            return json.load(stream)
-    return json.loads(path.read_text(encoding='utf-8'))
+    return read_snapshot(OUT if path is None else path)
 
 
 def write_cache(payload, path=None):
-    path = OUT if path is None else path
-    path = path.with_suffix(path.suffix+'.gz')
-    path.parent.mkdir(exist_ok=True,parents=True)
-    staging = path.with_suffix('.tmp')
-    with staging.open('wb') as destination:
-        with gzip.GzipFile(filename='',fileobj=destination,mode='wb',mtime=0,compresslevel=6) as compressed:
-            with io.TextIOWrapper(compressed,encoding='utf-8',newline='\n') as stream:
-                json.dump(payload,stream,ensure_ascii=False,separators=(',',':'),allow_nan=False)
-                stream.write('\n')
-    staging.replace(path)
+    write_snapshot(payload,OUT if path is None else path)
 
 
 def get(path,key,params=None,quota=None):
