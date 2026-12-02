@@ -149,6 +149,11 @@ def main():
         pid=foden[0]['id']
         loaded=d['liveTournamentStats']['2026/27'][pid]
         assert {t['id'] for t in loaded}=={2,39,45,'tsdb-5999','eng-community-shield'},loaded
+        combined=d['liveIndexStats']['2026/27'][pid]
+        assert combined['source']=='verified_multi_source_partial' and combined['source_url'] is None,combined
+        assert set(combined['sourceNames'])=={t['source'] for t in loaded},combined
+        assert combined['as_of']==max(str(t.get('last_match_date') or t.get('as_of') or '')[:10]
+                                     for t in loaded),combined
         shield=next(x for x in loaded if x['id']=='eng-community-shield')
         assert shield['stats']['matches']==1 and shield['stats']['goals']==0
         assert shield['stats']['assists']==0 and shield['source']=='official_club_match_report'

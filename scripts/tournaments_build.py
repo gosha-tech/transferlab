@@ -583,10 +583,29 @@ def embed(html):
             community=all(x.get('source')=='thesportsdb_sample' for x in events)
             premier=all(x.get('source')=='pl_catalogue' for x in events)
             pitchonly=all(x.get('source')=='pitchapi_partial' for x in events)
-            collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),'source':'transfermarkt_historical' if archival else ('thesportsdb_partial' if community else ('pl_catalogue' if premier else ('pitchapi_partial' if pitchonly else 'verified_multi_source_partial'))),
-                              'partial':True,
-                              'as_of':historical.get('as_of') if archival else (free.get('last_success_at') if community else (pl.get('published_at') if premier else (pitch.get('updated_at') if pitchonly else snapshot.get('updated_at')))),
-                              'source_url':'https://github.com/dcaribou/transfermarkt-datasets' if archival else ('https://www.thesportsdb.com/' if community else ('https://github.com/oladeeayo/pl-catalogue' if premier else ('https://pitchapi.dev/' if pitchonly else 'https://www.api-football.com/documentation-v3')))})
+            if archival:
+                source,stamp,url=('transfermarkt_historical',historical.get('as_of'),
+                                  'https://github.com/dcaribou/transfermarkt-datasets')
+            elif community:
+                source,stamp,url='thesportsdb_partial',free.get('last_success_at'),'https://www.thesportsdb.com/'
+            elif premier:
+                source,stamp,url='pl_catalogue',pl.get('published_at'),'https://github.com/oladeeayo/pl-catalogue'
+            elif pitchonly:
+                source,stamp,url='pitchapi_partial',pitch.get('updated_at'),'https://pitchapi.dev/'
+            else:
+                # Each contributing tournament keeps its provider and date.
+                # A merged total has no single provider URL.
+                dates=[]
+                for event in events:
+                    try:
+                        dates.append(dt.date.fromisoformat(
+                            str(event.get('last_match_date') or event.get('as_of') or '')[:10]))
+                    except ValueError:
+                        continue
+                source,stamp,url='verified_multi_source_partial',max(dates).isoformat() if dates else None,None
+            collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),
+                              'source':source,'sourceNames':sorted({x['source'] for x in events if x.get('source')}),
+                              'partial':True,'as_of':stamp,'source_url':url})
             index_stats.setdefault(season,{})[pid]=collected
     root['liveIndexStats']=index_stats
     uefa_path=ROOT/'data'/'uefa_coefficients_2026.json'
