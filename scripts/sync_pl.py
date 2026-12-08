@@ -142,11 +142,25 @@ def download_csv(url):
         raw=resp.read(4_000_000)
         if resp.read(1):raise ValueError('Data exceeds download limit')
     return list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))))
+
+
+def export_time(value):
+    if not re.match(r'^20\d\d-\d\d-\d\dT',value or ''):
+        raise ValueError('PL manifest has no timestamp')
+    parsed=dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)
+
+
 def sync():
     manifest=download_json(BASE+'manifest.json')
     as_of=manifest.get('exported_at') or ''
-    # Manifest age must be visible — a daily download is not a daily player update.
-    if not re.match(r'^20\d\d-\d\d-\d\dT',as_of):raise ValueError('PL manifest has no timestamp')
+    observed=export_time(as_of)
+    now=dt.datetime.now(dt.timezone.utc)
+    previous=json.loads(DEST.read_text(encoding='utf-8')) if DEST.exists() else {}
+    previous_observed=previous.get('published_at')
+    if (previous_observed and observed<export_time(previous_observed) or
+            not -dt.timedelta(minutes=5)<=now-observed<=dt.timedelta(days=7)):
+        raise RuntimeError('PL provider export is stale, older than cache, or future dated')
     rows=download_csv(BASE+'players.csv')
     players=read_players()
     result,skipped=parse(rows,players,as_of)
@@ -160,16 +174,23 @@ def sync():
         print('Player-fixture export unavailable: reported starts only',
               type(exc).__name__)
     if len(result)<200:raise RuntimeError('Only '+str(len(result))+' player IDs matched; refusing to overwrite last good snapshot')
-    obj={'source':SOURCE,'license':'non-commercial, attribution required','published_at':as_of,
+    match_count=len(result)
+    older=previous.get('players') or {}
+    for pid,row in older.items():
+        if row.get('season')=='2026/27' and pid not in result:
+            # Retain the player's earlier season totals with their original date.
+            result[pid]=row
+    obj={'source':SOURCE,'license':'non-commercial, attribution required','published_at':observed.isoformat(),
          'retrieved_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-         'matched_players':len(result),'excluded_unmatched_rows':skipped,
+         'matched_players':match_count,'excluded_unmatched_rows':skipped,
+         'export_advanced':previous_observed is None or observed>export_time(previous_observed),
          'appearance_coverage':fixture_coverage,'competition':'Premier League',
          'season':'2026/27','players':result}
     DEST.parent.mkdir(exist_ok=True,parents=True)
     tmp=DEST.with_suffix('.tmp')
     tmp.write_text(json.dumps(obj,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     tmp.replace(DEST)
-    print('Current PL 2026/27:',len(result),'verified matches; provider export',as_of)
+    print('Current PL 2026/27:',match_count,'verified matches; provider export',as_of)
 def selftest():
     people=[{'id':'209244','name':'Phil Foden','web':'Foden','team':'Manchester City','league':'Premier League'},
             {'id':'3','name':'Different Name','league':'Premier League'}]

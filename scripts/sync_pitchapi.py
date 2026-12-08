@@ -211,11 +211,24 @@ def parse_groups(groups):
             except (ValueError,TypeError):continue
             data[key]=round(v,3) if v%1 else int(v)
     return data
+
+
+class RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+OPENER = urllib.request.build_opener(RefuseRedirect())
+
+
 def get(path,key,params=None):
     uri=API+path+(('?'+urllib.parse.urlencode(params)) if params else '')
     req=urllib.request.Request(uri,headers={'X-API-KEY':key,'Accept':'application/json',
                                             'User-Agent':'TransferLab/6.1 (GitHub Pages)'})
-    with urllib.request.urlopen(req,timeout=30) as response:obj=json.load(response)
+    with OPENER.open(req,timeout=30) as response:
+        if response.headers.get('X-Cache','').strip().upper()=='STALE':
+            raise ValueError('PitchAPI returned an explicitly stale response')
+        obj=json.load(response)
     if not isinstance(obj,dict) or obj.get('error'):raise RuntimeError('Unexpected PitchAPI response')
     return obj.get('data')
 def discover(catalogue):
@@ -256,7 +269,7 @@ def safe_fullname_match(fullname,roster):
     return matches[0] if len(matches)==1 else None
 
 def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
-                         can_request_details,lookup=None):
+                         can_request_details,lookup=None,request=get):
     """Only confirmed team + unique person; never infer missing stats."""
     processed=[]
     details_called=0
@@ -280,12 +293,13 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
         if current is None:
             full=detail_cache.get(pid)
             if full is None and can_request_details():
+                details_called+=1
                 try:
-                    full=get('/players/'+pid,api_key)
-                    details_called+=1
+                    full=request('/players/'+pid,api_key)
+                    if isinstance(full,dict):
+                        detail_cache[pid]=full
                 except (OSError,ValueError,RuntimeError):
-                    full={}
-                detail_cache[pid]=full if isinstance(full,dict) else {}
+                    full=None
             if isinstance(full,dict):
                 current=indexed_fullname_match(full.get('name'),lookup)
         if current is None:
@@ -298,6 +312,17 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,api_key,
         processed.append({'player_id':sid,'pitch_id':pid,'team':team,
                           'stats':metrics})
     return processed,details_called
+
+
+def merge_player_rows(previous, observed):
+    players={str(row['player_id']):row for row in previous if row.get('player_id')}
+    for row in observed:
+        pid=str(row['player_id'])
+        old=players.get(pid,{})
+        if old and any(old.get(key)!=row.get(key) for key in ('pitch_id','team')):
+            continue
+        players[pid]={**old,**row,'stats':{**(old.get('stats') or {}),**row['stats']}}
+    return list(players.values())
 
 def read_roster():
     from zipfile import ZipFile
@@ -335,30 +360,54 @@ def sync():
     details=dict(prior.get('player_details') or {})
     roster=read_roster()
     lookup=build_roster_lookup(roster)
-    leagues=discover(get('/leagues',key))
-    if not leagues:
-        raise RuntimeError('No provider-supported target seasons found; keeping cache')
-    # Fair-use guard, not a billed API quota. Incrementally backfill all 3
-    # seasons across every league while revisiting newer games daily.
-    budget=max(50,min(int(os.getenv('PITCHAPI_REQUEST_BUDGET','2400')),5000))
-    detail_budget=max(0,min(int(os.getenv('PITCHAPI_DETAIL_BUDGET','350')),1000))
+    budget=max(1,min(int(os.getenv('PITCHAPI_REQUEST_BUDGET','640')),5000))
+    detail_budget=max(0,min(int(os.getenv('PITCHAPI_DETAIL_BUDGET','120')),1000))
     max_report_size=max(50,min(int(os.getenv('PITCHAPI_MAX_CACHE_MATCHES','50000')),100000))
-    requests=1
+    pause=max(.18,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18'))))
+    requests=0
     detail_requests=0
     fetched=0
     checked=0
     errors=[]
+    denied=False
+    now_utc=dt.datetime.now(dt.timezone.utc)
+    season_year=now_utc.year-(now_utc.month<7)
+    current_reports=0
+    current_changed=0
+    current_leagues=set()
+    latest_current_match=None
+
+    def request(path, api_key, params=None):
+        nonlocal requests,denied
+        for attempt in range(2):
+            if denied or requests>=budget:
+                raise RuntimeError('PitchAPI request budget or access exhausted')
+            requests+=1
+            try:
+                return get(path,api_key,params)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401,403,429):
+                    denied=True
+                if exc.code not in (502,503,504) or attempt or requests>=budget:
+                    raise
+            except (OSError,TimeoutError):
+                if attempt or requests>=budget:
+                    raise
+            time.sleep(2)
+
+    leagues=discover(request('/leagues',key))
+    if not leagues:
+        raise RuntimeError('No provider-supported target seasons found; keeping cache')
     # Fetch every league-season match index; one API call per supported season.
     tasks=[]
     initial_cursor=int(prior.get('league_cursor') or 0)
     order=leagues[initial_cursor%len(leagues):]+leagues[:initial_cursor%len(leagues)]
     for canonical,league_id,season in order:
-        if requests>=budget:
+        if requests>=budget or denied:
             break
         try:
-            data=get('/leagues/'+urllib.parse.quote(league_id)+'/matches',key,
-                     {'season':season})
-            requests+=1
+            data=request('/leagues/'+urllib.parse.quote(league_id)+'/matches',key,
+                         {'season':season})
             if not isinstance(data,dict):
                 errors.append(canonical+' '+season+': unexpected league response')
                 continue
@@ -367,13 +416,22 @@ def sync():
                 errors.append(canonical+' '+season+': match list missing')
                 continue
             pending=[]
-            now_utc=dt.datetime.now(dt.timezone.utc)
+            is_current=(season==str(now_utc.year) or season==f'{season_year}/{season_year+1}')
+            recent=[]
             for m in matches:
                 if not isinstance(m,dict) or m.get('status')!='finished':
                     continue
                 mid=str(m.get('id') or '')
                 if not re.fullmatch(r'm_[A-Za-z0-9]{6}',mid):
                     continue
+                try:
+                    played=dt.date.fromisoformat(str(m.get('date') or '')[:10])
+                except ValueError:
+                    continue
+                if played>now_utc.date():
+                    continue
+                if is_current and played>=now_utc.date()-dt.timedelta(days=28):
+                    recent.append(m)
                 previous=cached.get(mid) or {}
                 if not previous:
                     pending.append(m)
@@ -383,13 +441,18 @@ def sync():
                 # a full re-download of every cached current-season game.
                 if should_retry(previous,season,len(roster),now_utc):
                     pending.append(m)
+            # Reconfirm a recent actual player report even on a day with no new fixtures.
+            if recent:
+                latest=max(recent,key=lambda m:str(m['date']))
+                if latest not in pending:
+                    pending.append(latest)
             # Uncached matches first, then older empty results requiring review.
             pending.sort(key=lambda m:(
                 str(m.get('id')) not in cached,
                 str(m.get('date') or ''),str(m.get('id'))),reverse=True)
             tasks.append({'canonical':canonical,'league_id':league_id,
                           'season':season,'pending':pending,'cursor':0,
-                          'indexed_matches':len(matches)})
+                          'indexed_matches':len(matches),'is_current':is_current})
         except urllib.error.HTTPError as exc:
             errors.append(canonical+' '+season+': HTTP '+str(exc.code))
             if exc.code in (401,403):
@@ -404,9 +467,7 @@ def sync():
           sum(int(t.get('indexed_matches') or 0) for t in active),
           'indexed fixtures; player evidence gaps',
           sum(missing_by_league.values()))
-    denied=False
-    pause=max(.08,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18'))))
-    while active and requests<budget and len(cached)<max_report_size and not denied:
+    while active and requests<budget and not denied:
         next_active=[]
         for task in active:
             if requests>=budget or denied:
@@ -416,6 +477,10 @@ def sync():
             match=task['pending'][task['cursor']]
             task['cursor']+=1
             mid=str(match['id'])
+            if mid not in cached and len(cached)>=max_report_size:
+                if task['cursor']<len(task['pending']):
+                    next_active.append(task)
+                continue
             home=match.get('home_team') or {}
             away=match.get('away_team') or {}
             teams={str(x.get('id')):x.get('name') for x in (home,away)
@@ -423,29 +488,45 @@ def sync():
             if len(teams)!=2:
                 continue
             try:
-                rows=get('/matches/'+mid+'/players',key)
-                requests+=1
+                rows=request('/matches/'+mid+'/players',key)
                 checked+=1
                 if not isinstance(rows,list):
                     errors.append(task['canonical']+': invalid player stat payload')
                     continue
                 def detail_allowed():
-                    return requests+detail_requests<budget and detail_requests<detail_budget
-                processed,spent=aggregate_match_rows(rows,teams,roster,known,
-                                                       details,key,detail_allowed,lookup)
-                requests+=spent
-                detail_requests+=spent
-                cached[mid]={'id':mid,'date':match.get('date'),
-                             'season':canonical_season(task['season']),
-                             'league':task['canonical'],
-                             'league_id':task['league_id'],
-                             'competition_id':LEAGUE_IDS.get(task['canonical']),
-                             'home_team_name':home.get('name'),
-                             'away_team_name':away.get('name'),
-                             'players':processed,'source':'PitchAPI',
-                             'roster_profiles':len(roster),
-                             'checked_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}
-                fetched+=1
+                    return not denied and requests<budget and detail_requests<detail_budget
+
+                def detail_request(path, api_key):
+                    nonlocal detail_requests
+                    detail_requests+=1
+                    return request(path,api_key)
+
+                processed,_=aggregate_match_rows(rows,teams,roster,known,details,key,
+                                                 detail_allowed,lookup,detail_request)
+                previous=cached.get(mid) or {}
+                old_rows=previous.get('players') or []
+                if not processed:
+                    if not old_rows:
+                        cached[mid]={**previous,'id':mid,'date':match['date'],
+                                     'season':canonical_season(task['season']),
+                                     'league':task['canonical'],'players':[],
+                                     'roster_profiles':len(roster),
+                                     'checked_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}
+                else:
+                    merged=merge_player_rows(old_rows,processed)
+                    cached[mid]={**previous,'id':mid,'date':match['date'],
+                                 'season':canonical_season(task['season']),
+                                 'league':task['canonical'],'league_id':task['league_id'],
+                                 'competition_id':LEAGUE_IDS.get(task['canonical']),
+                                 'home_team_name':home.get('name'),'away_team_name':away.get('name'),
+                                 'players':merged,'source':'PitchAPI','roster_profiles':len(roster),
+                                 'checked_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}
+                    fetched+=1
+                    if task['is_current'] and any((row['stats'].get('minutes') or 0)>0 for row in processed):
+                        current_reports+=1
+                        current_changed+=merged!=old_rows
+                        current_leagues.add(task['canonical'])
+                        latest_current_match=max(latest_current_match or '',str(match['date'])[:10])
             except urllib.error.HTTPError as exc:
                 errors.append(task['canonical']+': HTTP '+str(exc.code))
                 if exc.code in (401,403,429):
@@ -464,8 +545,16 @@ def sync():
         for row in m.get('players') or []:
             if row.get('player_id'):
                 coverage[str(m.get('season'))].add(str(row['player_id']))
+    if not fetched:
+        raise RuntimeError('No verified PitchAPI player reports; keeping cache. '+', '.join(errors[:4]))
+    observed_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     payload={'provider':'PitchAPI','source':'https://pitchapi.dev/',
-             'updated_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
+             'updated_at':observed_at if current_reports else prior.get('updated_at'),
+             'sync_attempted_at':observed_at,'current_reports_verified':current_reports,
+             'current_reports_changed':current_changed,'current_competitions_verified':sorted(current_leagues),
+             'latest_current_match':latest_current_match,
+             'latest_verified_match':max(latest_current_match or '',prior.get('latest_verified_match') or '') or None,
+             'request_access_stopped':denied,
              'key_configured':True,'requests_used':requests,'matches_fetched':fetched,
              'leagues_available':len(leagues),'league_cursor':initial_cursor+1,
              'match_stats_checked':checked,'matches':cached,
@@ -536,6 +625,46 @@ def test():
                           'stat':{'value':90}}}}]}],
       {'s_1':'New Club'},roster,{}, {},'',lambda:False,lookup)
     assert not ambiguous and extra==0
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    today=dt.datetime.now(dt.timezone.utc).date()
+    year=today.year-(today.month<7)
+    season=f'{year}/{year+1}'
+    match={'id':'m_ABC123','date':today.isoformat(),'status':'finished',
+           'home_team':{'id':'home','name':'Manchester City'},
+           'away_team':{'id':'away','name':'Away Club'}}
+    sample={'player':{'id':'p_a12345','name':'Phil Foden'},'team_id':'home',
+            'stats':[{'stats':{'minutes':{'key':'minutes_played','stat':{'value':90}}}}]}
+    prior={**mapped[0],'team':'Manchester City','stats':{'minutes':90,'goals':1,'starts':1}}
+    with TemporaryDirectory() as folder:
+        dest=pathlib.Path(folder)/'pitchapi.json'
+        dest.write_text(json.dumps({'matches':{match['id']:{'players':[prior]}}}),encoding='utf-8')
+        with (patch(__name__+'.OUT',dest),
+              patch(__name__+'.read_roster',return_value=roster),
+              patch(__name__+'.get',side_effect=[
+                  {'leagues':[{'id':'l_ABC123','name':'Premier League','seasons':[season]}]},
+                  {'matches':[match]},[sample],
+              ]) as fetch,
+              patch.dict(os.environ,{'PITCHAPI_KEY':'self-test','PITCHAPI_REQUEST_BUDGET':'3'}),
+              patch.object(time,'sleep')):
+            sync()
+            assert fetch.call_count==3
+            cached=json.loads(dest.read_bytes())
+            assert cached['current_reports_verified']==1 and cached['current_reports_changed']==0
+            assert cached['matches'][match['id']]['players'][0]['stats']['starts']==1
+            original=dest.read_bytes()
+            fetch.side_effect=[
+                {'leagues':[{'id':'l_ABC123','name':'Premier League','seasons':[season]}]},
+                {'matches':[match]},[],
+            ]
+            try:
+                sync()
+            except RuntimeError as exc:
+                assert str(exc).startswith('No verified PitchAPI player reports')
+            else:
+                raise AssertionError('Empty reports were accepted')
+            assert dest.read_bytes()==original
     print('PitchAPI unique club/player matches, three seasons, typed metrics PASS')
 if __name__=='__main__':
     import argparse
