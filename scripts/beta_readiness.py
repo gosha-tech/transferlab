@@ -111,7 +111,7 @@ def assess(root,market_report,history,as_of,*,cohort_ids=None):
     ids=[str(p.get('id')) for p in players]
     priority=priority_coverage(root,cohort_ids=cohort_ids)
     del priority['cohort_player_ids']
-    back=backtest(root.get('verifiedTransfersByPlayer') or {})
+    back=backtest(root.get('verifiedTransfersByPlayer') or {},root.get('marketHistory5Y') or {})
     verification=(root.get('gemsVerification') or {}).get('coverage') or {}
     ready_gems=int(verification.get('all_three_data_checks') or 0)
     # Only same-day browser-verified discoveries count as actual bargains.

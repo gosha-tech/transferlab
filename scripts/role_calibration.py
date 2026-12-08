@@ -7,6 +7,18 @@ size and measured advanced-metric denominators cannot support an elite grade.
 The calibration parameters are experimental and require out-of-sample tests.
 """
 def inject_role_calibration(html):
+    core="if(key==='goals'||key==='xg'||key==='finishing'||key==='creation'||key==='clean')required+=w;"
+    if html.count(core)!=1:
+        raise RuntimeError('Unique role evidence check not found')
+    html=html.replace(core, """const roleEvidence=role==='CB'?key==='defense':
+        role==='GK'?key==='clean':['goals','xg','finishing','creation'].includes(key);
+      const sufficientRoleMinutes=role==='CB'?sample>=180:role==='GK'?sample>=450:true;
+      if(roleEvidence&&sufficientRoleMinutes)required+=w;""",1)
+    clean_scale="FORMULA_DRAFT.normalization_reference_per90[key]||1"
+    if html.count(clean_scale)!=1:
+        raise RuntimeError('Unique goalkeeper rate normalization not found')
+    html=html.replace(clean_scale,
+        "FORMULA_DRAFT.normalization_reference_per90[key==='clean'?'clean_sheets':key]||1",1)
     start="  function projectedIndex(p,_unused){"
     if html.count(start)!=1:
         raise RuntimeError('Unique projectedIndex not found')
@@ -145,7 +157,7 @@ def inject_role_calibration(html):
     new="""const calibrated=peerNormalizedIndex(p,actual,adjusted);
        const confidence=indexEvidenceConfidence(p,actual,calibrated);
        return {...actual,rawScore:actual.score,score:confidence.score,
-         exact:confidence.provisional?false:actual.exact,
+         exact:confidence.provisional||actual.role==='GK'?false:actual.exact,
          indexConfidence:confidence,roleCalibration:calibrated,"""
     if html.count(old)!=1:
         raise RuntimeError('Unique projectedIndex return marker not found')

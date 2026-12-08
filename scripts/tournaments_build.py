@@ -752,13 +752,13 @@ def embed(html):
             for field in ('matches','starts','minutes','goals','assists','xg','xa','npxg',
                           'shots','shots_on_target','key_passes','passes','tackles',
                           'interceptions','dribbles','recoveries','clearances','blocks',
-                          'progressive_passes','progressive_carries','yellow_cards','red_cards'):
+                          'progressive_passes','progressive_carries','clean_sheets','yellow_cards','red_cards'):
                 valid=[item['stats'][field] for item in events
                        if item.get('stats',{}).get(field) is not None
                        and not (field in ('xg','xa','npxg','shots','shots_on_target',
                                          'key_passes','passes','tackles','interceptions',
                                          'dribbles','recoveries','clearances','blocks',
-                                         'progressive_passes','progressive_carries')
+                                         'progressive_passes','progressive_carries','clean_sheets')
                                 and item.get('advanced_partial_source'))]
                 if valid:collected[field]=sum(valid)
             # An advanced metric covers only the minutes of matches that

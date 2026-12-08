@@ -18,7 +18,7 @@ MATCH_COVERAGE_METRICS=('minutes','goals','assists')
 INDEX_ADVANCED_METRICS=(
     'xg','xa','npxg','shots','shots_on_target','key_passes','passes','tackles',
     'interceptions','dribbles','recoveries','clearances','blocks',
-    'progressive_passes','progressive_carries',
+    'progressive_passes','progressive_carries','clean_sheets',
 )
 FINISHING_METRICS=('goals','xg','minutes')
 

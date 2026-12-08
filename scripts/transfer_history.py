@@ -53,7 +53,9 @@ def before_transfer(history,pid,deal_date,from_club,max_age_days=45):
             winner={'as_of':captured,'eur_m':round(float(amount),2),
                 'model_version':str(snapshot.get('model_version') or 'undated-model'),
                 'model_commit':str(snapshot.get('model_commit') or ''),
-                'rating_index':prediction.get('index')}
+                'rating_index':prediction.get('index'),
+                'role':prediction.get('role'),'league':prediction.get('league'),
+                'age':prediction.get('age')}
     return winner
 
 def attach(players,transfers,history,profiles,now=None):
@@ -95,11 +97,15 @@ def attach(players,transfers,history,profiles,now=None):
             not source.startswith('https://') or not official.startswith('https://') or
             item.get('status')!='completed'):
             rejected+=1;continue
-        previous=before_transfer(history,player['id'],event_day,from_club)
+        announced=day(item.get('announcement_date'))
+        cutoff=min(event_day,announced) if announced else event_day
+        previous=before_transfer(history,player['id'],cutoff,from_club)
         results.setdefault(str(player['id']),[]).append({
             'event_id':str(item.get('id') or ''),
             'date':event_day,'from_club':from_club,'to_club':to_club,
             'reported_fee_eur_m':round(float(fee),2),
+            'deal_kind':str(item.get('deal_kind') or ''),
+            'announcement_date':announced,
             'fee_status':str(item.get('fee_status') or 'reported'),
             'fee_qualifier':str(item.get('fee_qualifier') or ''),
             'fee_source':source,'official_source':official,

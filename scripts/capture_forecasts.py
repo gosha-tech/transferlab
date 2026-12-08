@@ -49,7 +49,7 @@ def record(value,archive):
         clean[str(pid)]={'eur_m':round(float(amount),2),
             'index':entry.get('index'),
             'club':str(entry['club'])}
-        for field in ('coverage','evidence_as_of','index_confidence'):
+        for field in ('coverage','evidence_as_of','index_confidence','role','league','age'):
             if entry.get(field) is not None:
                 clean[str(pid)][field]=entry[field]
     if len(clean)<300:raise RuntimeError('Too few validated forecasts')
