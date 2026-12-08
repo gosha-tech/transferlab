@@ -15,7 +15,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 
 from audit_coverage import load_site
-from beta_readiness import priority_coverage
+from beta_readiness import priority_coverage, read_priority_cohort
 from player_competitions import norm
 from source_health import parse_day
 
@@ -186,7 +186,7 @@ def coverage(observations, root):
                 if (season==CURRENT and row['basics_complete_for_observed_appearances'] and
                     row['values'].get('minutes',0)>=180):
                     qualified.add(pid)
-    priority = priority_coverage(root)
+    priority = priority_coverage(root, cohort_ids=read_priority_cohort())
     extra = sorted(qualified.intersection(priority['missing_player_ids']))
     return {
         'roster_players':len(root['players']),'matched_players_with_appearances':len(observations),

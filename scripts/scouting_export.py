@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 
 from audit_coverage import load_site
 from audit_player_stats import categorize
-from beta_readiness import priority_coverage
+from beta_readiness import priority_coverage, read_priority_cohort
 from source_health import parse_day, read_json
 from sync_pitchapi import norm
 from transfer_history import load as load_transfer_snapshot
@@ -308,7 +308,7 @@ def census(root, records, as_of):
             'dated_archival_market': record['archival_market_observation'],
             'both_valuation_inputs': record['model_valuation'] and record['independent_market_value'],
         }.items() if value)
-    priority = priority_coverage(root)
+    priority = priority_coverage(root, cohort_ids=read_priority_cohort())
     names_and_birthdays = Counter((norm(p['name']), p['birth_date'])
                                  for p in records if p['birth_date'])
     return {

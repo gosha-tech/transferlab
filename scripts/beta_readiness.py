@@ -19,6 +19,7 @@ from gem_history import load as load_gem_snapshots
 ROOT=Path(__file__).resolve().parents[1]
 SITE=ROOT/'_site'
 HISTORY=ROOT/'data'/'beta_health_history.json'
+COHORT=ROOT/'data'/'priority_cohort.json'
 CALENDAR={'MLS','Brasileirão','Argentine Primera División','Eliteserien',
           'Allsvenskan','J1 League','K League 1'}
 ARCHIVAL={'transfermarkt_historical','historical_appearances',
@@ -41,7 +42,19 @@ def fresh_current_row(p,stats):
     try:return int(stats['matches'])>0 and float(stats['minutes'])>0
     except (ValueError,TypeError):return False
 
-def priority_coverage(root,target=1000):
+def read_priority_cohort():
+    if not COHORT.is_file():
+        return None
+    data=json.loads(COHORT.read_text(encoding='utf-8'))
+    ids=data.get('player_ids')
+    if (data.get('schema_version')!=1 or not isinstance(ids,list) or
+            any(not isinstance(pid,str) or not pid for pid in ids) or
+            len(ids)!=1000 or len(set(ids))!=1000):
+        raise ValueError('Invalid fixed priority cohort')
+    return ids
+
+
+def priority_coverage(root,target=1000,*,cohort_ids=None):
     pool=root.get('liveIndexStats') or {}
     ranked=[]
     for p in root.get('players') or []:
@@ -58,8 +71,16 @@ def priority_coverage(root,target=1000):
         try:mins=max(0,float(minutes or 0))
         except (ValueError,TypeError):mins=0
         ranked.append((mins,pid,p,present))
-    ranked.sort(key=lambda x:(-x[0],x[1]))
-    cohort=ranked[:target]
+    method='Top 1000 by observed minutes of most recently completed season, all leagues'
+    if cohort_ids is None:
+        ranked.sort(key=lambda x:(-x[0],x[1]))
+        cohort=ranked[:target]
+    else:
+        by_id={row[1]:row for row in ranked}
+        if len(cohort_ids)!=target or len(set(cohort_ids))!=target or not set(cohort_ids)<=by_id.keys():
+            raise ValueError('Fixed priority cohort does not match the built player registry')
+        cohort=[by_id[pid] for pid in cohort_ids]
+        method='Fixed cohort selected on 2026-12-08 by prior-season observed minutes across all leagues'
     verified=[r for r in cohort if fresh_current_row(r[2],r[3])]
     missing=[{'id':r[1],'name':r[2].get('name'),'league':r[2].get('league'),
               'previous_season_minutes':round(r[0]),
@@ -72,7 +93,8 @@ def priority_coverage(root,target=1000):
         'current_verified_pct':pct,'missing_count':len(missing),
         'missing_by_league':missing_by_league,
         'missing_player_ids':[x['id'] for x in missing],
-        'method':'Top 1000 by observed minutes of most recently completed season, all leagues',
+        'method':method,
+        'cohort_player_ids':[row[1] for row in cohort],
         'missing_examples':missing[:25]}
 
 def count_consecutive_days(history,today):
@@ -84,10 +106,11 @@ def count_consecutive_days(history,today):
         if n>=365:break
     return n
 
-def assess(root,market_report,history,as_of):
+def assess(root,market_report,history,as_of,*,cohort_ids=None):
     players=root.get('players') or []
     ids=[str(p.get('id')) for p in players]
-    priority=priority_coverage(root)
+    priority=priority_coverage(root,cohort_ids=cohort_ids)
+    del priority['cohort_player_ids']
     back=backtest(root.get('verifiedTransfersByPlayer') or {})
     verification=(root.get('gemsVerification') or {}).get('coverage') or {}
     ready_gems=int(verification.get('all_three_data_checks') or 0)
@@ -211,6 +234,10 @@ def selftest():
     assert priority_coverage(rows)['current_verified_pct']==90
     assert priority_coverage(rows)['missing_by_league']['Premier League']==100
     assert len(priority_coverage(rows)['missing_player_ids'])==100
+    sample_ids=priority_coverage(rows,10)['cohort_player_ids']
+    rows['liveIndexStats']['2025/26']['0']['minutes']=9000
+    assert priority_coverage(rows,10)['current_verified']==1
+    assert priority_coverage(rows,10,cohort_ids=sample_ids)['current_verified']==0
     print('Beta readiness gates and priority coverage tests PASS')
 
 def main():
@@ -220,7 +247,7 @@ def main():
     market=json.loads(market_path.read_text(encoding='utf-8')) if market_path.exists() else {}
     try:history=json.loads(HISTORY.read_text(encoding='utf-8')).get('days') or []
     except (OSError,ValueError,AttributeError):history=[]
-    report=assess(root,market,history,today)
+    report=assess(root,market,history,today,cohort_ids=read_priority_cohort())
     player_report_path=SITE/'data'/'player_data_gaps.json'
     if player_report_path.exists():
         try:
