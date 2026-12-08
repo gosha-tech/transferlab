@@ -266,14 +266,19 @@ def sportmonks_checks(key, today):
 def football_checks(key, today):
     if not key:
         return {'status':'secret_missing'}
-    client = ApiFootball(key,budget=3)
+    client = ApiFootball(key,budget=4)
     report = {}
     try:
         report['account'] = client.status()
         if not report['account']['active']:
             return {**report,'status':'inactive_subscription'}
-        tests = year_tests(client, range(today.year,today.year-3,-1), league=235)
-        report.update({'status':'authenticated','league':'Russian Premier League','season_tests':tests})
+        # Reproduce the production workflow's first query. A working account
+        # and access to an older Russian season do not establish this access.
+        scheduled = year_tests(client, (today.year,), league=39)[today.year]
+        report['scheduled_query'] = {'competition_id':39,'season':today.year,**scheduled}
+        report.update({'status':'authenticated','league':'Russian Premier League'})
+        if scheduled['result'] in ('available','empty','season_restricted'):
+            report['season_tests'] = year_tests(client, range(today.year,today.year-3,-1), league=235)
     except ApiError as error:
         report.update({'status':error.reason,'http':error.http_status})
     report['billable_attempts'] = client.attempts
