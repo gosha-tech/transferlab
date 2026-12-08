@@ -10,9 +10,11 @@ python scripts/scouting_export.py --output _scouting --summary _site/data/scouti
 The report counts every player in the build. The current field counts measure how
 many unique players have each observation in their current season. The counts by
 season use the whole roster as the denominator for each field. Use the role and
-league groups to see the applicable roster sizes. The Beta priority count ranks
-by the preceding complete season and keeps the existing release criteria. The
-separate current competition count includes players below the model's minutes
+league groups to see the applicable roster sizes. The Beta priority count uses
+the [fixed player IDs](../data/priority_cohort.json) selected on 8 December 2026
+by observed minutes in the preceding completed season across all leagues.
+Ties used the permanent TransferLab ID. Every refresh measures the same cohort.
+The current competition count also includes players below the model's minutes
 threshold when the same tournament supplies all four basic fields.
 Identical normalized names and dates of birth are counted for identity review.
 Existing IDs remain stable for favorites, profile links, and historical records.
@@ -91,6 +93,12 @@ The Pages workflow is set for 04:00 UTC daily (07:00 Moscow time) on GitHub's
 default branch. PR #13 has a separate explicit preview and staging workflow.
 The preview records before-and-after coverage and runs the browser checks.
 Its staging step can save the validated PitchAPI cache to the PR branch.
+
+The fixed cohort initially had 621 of 1,000 profiles with the basic current
+statistics. After the match and minutes audit tightened those checks, the
+same saved source snapshot yielded 580 of 1,000. The candidate retained all
+10,557 IDs and found no games-and-minutes contradictions across its 39,085
+sourced competition rows. These counts describe the staged data validation.
 
 The daily build refreshes the authorized providers, reconciles club evidence
 and recalculates the index, monetary model and Hidden Gems. Each provider has
