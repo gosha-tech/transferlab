@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "as_of": "2026-12-08T20:41:00.765244+00:00",
+  "season": "2026/27",
+  "status": "partial",
+  "verified_current_sources": [
+    "pitchapi",
+    "premier_league"
+  ],
+  "providers": {
+    "pitchapi": {
+      "snapshot_as_of": "2026-12-08T20:37:24+00:00",
+      "recent_match_as_of": "2026-12-08",
+      "verified_match_reports": 173,
+      "changed_match_reports": 171,
+      "current_competitions": [
+        "2. Bundesliga",
+        "Allsvenskan",
+        "Bundesliga",
+        "Croatian HNL",
+        "Ekstraklasa",
+        "Eliteserien",
+        "Eredivisie",
+        "La Liga",
+        "Liga MX",
+        "Ligue 1",
+        "Ligue 2",
+        "MLS",
+        "Premier League",
+        "Primeira Liga",
+        "Saudi Pro League",
+        "Segunda División",
+        "Serie A",
+        "Süper Lig",
+        "UEFA Champions League",
+        "UEFA Conference League",
+        "UEFA Europa League"
+      ],
+      "reported_errors": 0,
+      "backfill_incomplete": true,
+      "step_outcome": "success",
+      "verified_current_retrieval": true
+    },
+    "premier_league": {
+      "snapshot_as_of": "2026-12-07T11:16:48+00:00",
+      "retrieved_at": "2026-12-08T20:37:25+00:00",
+      "matched_players": 665,
+      "source_export_advanced": true,
+      "step_outcome": "success",
+      "verified_current_retrieval": true
+    },
+    "api_football": {
+      "snapshot_as_of": null,
+      "updated_competitions": null,
+      "coverage": "awaiting_api_key",
+      "reported_errors": 0,
+      "step_outcome": "failure",
+      "verified_current_retrieval": false
+    }
+  },
+  "auxiliary_steps": {
+    "fixtures": "success",
+    "photos": "success",
+    "contracts": "success",
+    "lineups": "success"
+  }
+}
