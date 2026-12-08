@@ -85,7 +85,7 @@ def inject_competition_exposure(html):
     const opponent=ROOT.opponentStrengthByPlayer?.[String(player?.id)]||null;
     const observed=Number(opponent?.minutes||0);
     const strength=Number(opponent?.average_uefa_coefficient);
-    const coverage=Math.min(1,Math.max(0,observed/450));
+    const coverage=Math.min(1,Math.max(0,observed/ROOT.opponentStrengthFullWeightMinutes));
     const opponentDelta=opponent&&observed>0&&Number.isFinite(strength)?
       Math.max(-2,Math.min(2.5,((strength-75)/75)*2.4*coverage)):0;
     return {score:Math.round(clamp(adjusted+opponentDelta,1,setting.ceiling)),
@@ -107,15 +107,22 @@ def inject_competition_exposure(html):
         ' · '+label('коэффициент уровня ','competition factor ')+
         competitionEvidence.factor.toFixed(3));
     const opponent=competitionEvidence?.opponentEvidence;
-    if(opponent?.matches>0&&Number.isFinite(competitionEvidence.opponentDelta))
-      facts.push(label('Сила соперников в подтверждённых матчах ЛЧ/ЛЕ: ',
+    if(opponent?.matches>0&&Number.isFinite(competitionEvidence.opponentDelta)){
+      const dates=opponent.first_match_date&&opponent.last_match_date?
+        ' · '+(opponent.first_match_date===opponent.last_match_date?
+          opponent.first_match_date:opponent.first_match_date+' — '+opponent.last_match_date):'';
+      facts.push(label('Сила соперников в подтверждённых матчах УЕФА: ',
                        'Verified UEFA opponent strength: ')+
         opponent.average_uefa_coefficient.toFixed(1)+
         label(' баллов УЕФА · ', ' UEFA coefficient points · ')+
-        opponent.matches+label(' матч(ей), поправка ',
-                               ' matches, index adjustment ')+
+        opponent.matches+label(' матч(ей), ',' matches, ')+
+        opponent.minutes+label(' мин. учтено',' minutes counted')+
+        ' ('+ROOT.opponentStrengthFullWeightMinutes+
+        label(' мин. для полного веса)',' min for full weight)')+dates+
+        label(' · поправка ',' · index adjustment ')+
         (competitionEvidence.opponentDelta>0?'+':'')+
         competitionEvidence.opponentDelta.toFixed(2));
+    }
 """
     return html.replace(meta,extra+meta,1)
 

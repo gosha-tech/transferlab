@@ -10,6 +10,8 @@ import datetime as dt
 import os,re,time,urllib.error
 from sync_pitchapi import get,quota_wait,quota_wait_active,read_cache,write_cache
 
+CONFIRMED_STARTS_SOURCE='PitchAPI confirmed starting XI'
+
 def enrich_from_lineup(match,lineup):
     if not isinstance(lineup,dict):return 0
     home,away=lineup.get('home') or {},lineup.get('away') or {}
@@ -25,7 +27,7 @@ def enrich_from_lineup(match,lineup):
         pid=row.get('pitch_id')
         if not pid or not isinstance(row.get('stats'),dict):continue
         row['stats']['starts']=1 if pid in starters else 0
-        row['starts_source']='PitchAPI confirmed starting XI'
+        row['starts_source']=CONFIRMED_STARTS_SOURCE
         count+=1
     if count:
         match['lineup_confirmed']=True

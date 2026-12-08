@@ -189,6 +189,9 @@ def team_norm(v):
        'tottenhamhotspur':'tottenham',
        'borussiadortmund':'dortmund'}.get(v,v)
     return v
+def fixture_team_names(match):
+    return {team_norm(match.get(key)) for key in ('home_team_name','away_team_name')} - {''}
+
 def aliases(name):
     name=str(name or '').replace('.',' ').replace('-',' ')
     words=[norm(x) for x in name.split() if x]
