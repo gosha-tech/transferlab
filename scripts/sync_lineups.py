@@ -65,6 +65,9 @@ def sync():
         print('No PITCHAPI_KEY: leaving saved starts unchanged')
         return
     cache=json.loads(OUT.read_text(encoding='utf-8'))
+    if (cache.get('request_access_stopped') and os.getenv('REFRESH_STARTED_AT') and
+            str(cache.get('sync_attempted_at') or '').replace('+00:00','Z')>=os.environ['REFRESH_STARTED_AT']):
+        raise RuntimeError('Skipping lineups after a provider access or quota rejection in this run')
     now=dt.datetime.now(dt.timezone.utc)
     budget=max(1,min(int(os.getenv('PITCHAPI_LINEUP_BUDGET','550')),2500))
     checked=confirmed=matched=0

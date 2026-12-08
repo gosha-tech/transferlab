@@ -27,7 +27,7 @@ def parse_day(s):
 def inspect(as_of,inputs):
     out={}
     descriptors={
-        'premier_league':('pl_current','retrieved_at',7),
+        'premier_league':('pl_current','published_at',7),
         'pitchapi':('pitchapi','updated_at',4),
         'open_and_community_sources':('free_sources','last_success_at',8),
         'contract_enrichment':('contract_enrichment','last_check',30),
@@ -35,7 +35,7 @@ def inspect(as_of,inputs):
     for name,(key,field,limit) in descriptors.items():
         obj=inputs.get(key) or {}
         observed=parse_day(obj.get(field))
-        if not observed:
+        if not observed and key!='pl_current':
             for alternate in ('last_sync','as_of','generated_at','published_at','last_updated'):
                 observed=parse_day(obj.get(alternate))
                 if observed:break
@@ -48,6 +48,8 @@ def inspect(as_of,inputs):
             out[name]['players_by_season']=obj.get('season_player_coverage') or {}
             out[name]['backfill_incomplete']=bool(obj.get('backfill_incomplete'))
             out[name]['errors_reported']=len(obj.get('errors') or [])
+            out[name]['latest_verified_match']=obj.get('latest_verified_match')
+            out[name]['current_reports_verified']=obj.get('current_reports_verified')
             out[name]['status']=(
                 'provider_not_configured' if obj.get('key_configured') is False else status)
         if key=='free_sources':
@@ -60,6 +62,7 @@ def inspect(as_of,inputs):
         if key=='premier_league':
             out[name]['players_with_snapshot']=len(obj.get('players') or {})
             out[name]['source_terms']=obj.get('license') or None
+            out[name]['retrieved_at']=obj.get('retrieved_at')
     bad=[k for k,v in out.items() if v['status'] not in ('recent',)]
     return {'schema_version':1,'as_of':as_of.date().isoformat(),
       'providers':out,'need_attention':bad,
@@ -68,7 +71,8 @@ def inspect(as_of,inputs):
 
 def selftest():
     now=datetime(2026,11,22,tzinfo=timezone.utc)
-    x={'pl_current':{'retrieved_at':'2026-11-20T12:00:00Z','players':{'p':{}}},
+    x={'pl_current':{'published_at':'2026-11-20T12:00:00Z',
+                     'retrieved_at':'2026-11-21T12:00:00Z','players':{'p':{}}},
        'pitchapi':{'updated_at':'2026-11-01','key_configured':True,
                    'matches':{'m':{}},'backfill_incomplete':True}}
     r=inspect(now,x)
@@ -76,6 +80,8 @@ def selftest():
     assert r['providers']['pitchapi']['status']=='stale'
     assert r['providers']['pitchapi']['matches_cached']==1
     assert 'pitchapi' in r['need_attention']
+    x['pl_current']['published_at']='2026-10-20T12:00:00Z'
+    assert inspect(now,x)['providers']['premier_league']['status']=='stale'
     print('Source freshness and provenance health check PASS')
 
 def main():

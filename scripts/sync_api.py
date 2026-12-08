@@ -10,15 +10,11 @@ import datetime as dt
 import json
 import os
 import pathlib
-import sys
-import time
-import urllib.error
-import urllib.parse
-import urllib.request
+
+from api_football import ApiError, ApiFootball
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DEST=ROOT/'data'/'live.json'
-API='https://v3.football.api-sports.io'
 # id/name pairs are validated against the league object in each returned record.
 COMPETITIONS=[
  (39,'АПЛ','Premier League'),(2,'Лига чемпионов','UEFA Champions League'),
@@ -46,9 +42,10 @@ def extract_record(item,cid,year):
     output=[]
     for st in item.get('statistics') or []:
         lg=st.get('league') or {}
-        if number(lg.get('id'))!=cid:continue
+        if number(lg.get('id'))!=cid or number(lg.get('season'))!=year:continue
         team=st.get('team') or {}
         tid=number(team.get('id'))
+        if tid is None:continue
         g=st.get('games') or {}
         goals=st.get('goals') or {}
         shots=st.get('shots') or {}
@@ -84,91 +81,142 @@ def extract_record(item,cid,year):
                      'red_cards':number(cards.get('red'))}
         })
     return output
-LAST_REQUEST_TIME=0.0
-def get_api(path,params,key):
-    global LAST_REQUEST_TIME
-    # Free API-Football has a 10 requests/minute limit. Avoid bursts and 429s.
-    interval=float(os.getenv('API_REQUEST_INTERVAL_SECONDS','6.5'))
-    remaining=interval-(time.monotonic()-LAST_REQUEST_TIME)
-    if LAST_REQUEST_TIME and remaining>0:time.sleep(remaining)
-    LAST_REQUEST_TIME=time.monotonic()
-    url=API+path+'?'+urllib.parse.urlencode(params)
-    req=urllib.request.Request(url,headers={'x-apisports-key':key,'Accept':'application/json','User-Agent':'TransferLab/5.1'})
-    with urllib.request.urlopen(req,timeout=35) as resp:
-        result=json.load(resp)
-    if result.get('errors'):
-        raise RuntimeError('API-Football returned an error for '+path+' (check key, quota, and subscription)')
-    if not isinstance(result.get('response'),list):raise RuntimeError('Unexpected API response: '+path)
-    return result
-def sync(key,year,request_limit=85,max_pages=3,sleep=0.15):
-    current={}
-    if DEST.exists():
-        try:current=json.loads(DEST.read_text(encoding='utf-8'))
-        except (json.JSONDecodeError,UnicodeDecodeError):current={}
+STOP_REASONS = {
+    'season_restricted', 'subscription_restricted', 'rate_limited',
+    'budget_exhausted', 'credential_rejected', 'credential_or_access_rejected',
+    'redirect_refused',
+}
+
+
+def merge_record(previous, observed):
+    merged = {**previous, **{k: v for k, v in observed.items() if v is not None and v != ''}}
+    merged['games'] = {**(previous.get('games') or {}),
+                       **{k: v for k, v in observed['games'].items() if v is not None}}
+    return merged
+
+
+def sync(client, year, max_pages=3, dest=DEST):
+    status = client.status()
+    if not status['active']:
+        raise ApiError('inactive_subscription')
+    if not client.remaining:
+        raise ApiError('budget_exhausted')
+    if status['plan'] in ('Free','Unspecified'):
+        max_pages = min(3, max_pages)
+    current = json.loads(dest.read_text(encoding='utf-8')) if dest.exists() else {}
     all_records={(r.get('api_id'),r.get('competition_id'),r.get('season_year'),r.get('team_id')):r
                  for r in current.get('records',[]) if isinstance(r,dict)}
     coverage={(c.get('id'),c.get('year')):c for c in current.get('coverage',[]) if isinstance(c,dict)}
-    requests=0;errors=[];had_success=False
+    errors = []
+    updated = []
+    now = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     for cid,label,_ in COMPETITIONS:
-        if requests>=request_limit:break
-        total=None;read_pages=0;new_for_comp={}
+        if not client.remaining:break
+        total = read_pages = 0
+        new_for_comp = {}
+        stop = False
         for pg in range(1,max_pages+1):
-            if requests>=request_limit:break
+            if not client.remaining:break
             try:
-                response=get_api('/players',{'league':cid,'season':year,'page':pg},key)
-            except (OSError,RuntimeError,ValueError) as exc:
-                errors.append(str(cid)+': '+type(exc).__name__)
+                response = client.request('/players', {'league':cid,'season':year,'page':pg})
+                paging = response.get('paging') or {}
+                total = number(paging.get('total'))
+                if number(paging.get('current')) != pg or total is None or total < pg:
+                    raise ApiError('invalid_page')
+                rows = [r for item in response['response'] if isinstance(item,dict)
+                        for r in extract_record(item,cid,year)
+                        if any(v is not None for v in r['games'].values())]
+                if not rows:
+                    raise ApiError('no_matching_player_statistics')
+            except ApiError as error:
+                errors.append({'competition_id':cid,'page':pg,'reason':error.reason})
+                stop = error.reason in STOP_REASONS
                 break
-            requests+=1;read_pages+=1;had_success=True
-            paging=response.get('paging') or {}
-            total=number(paging.get('total')) or 1
-            for item in response['response']:
-                for r in extract_record(item,cid,year):
-                    new_for_comp[(r['api_id'],cid,year,r['team_id'])]=r
+            read_pages += 1
+            for row in rows:
+                record_key = (row['api_id'],cid,year,row['team_id'])
+                new_for_comp[record_key] = merge_record(all_records.get(record_key,{}),row)
             if pg>=total:break
-            if sleep:time.sleep(sleep)
-        if read_pages:
-            # Replace data only for this competition/season when a full response succeeded.
-            # Keep older known data if a later daily run hits the quota and returns nothing.
+        if new_for_comp:
             all_records.update(new_for_comp)
-            coverage[(cid,year)]={'id':cid,'name':label,'year':year,
-                                   'loaded_pages':read_pages,'total_pages':total,
-                                   'complete':total is not None and read_pages>=total,
-                                   'players_seen':len(new_for_comp)}
-    if not had_success:
-        raise RuntimeError('No competition was retrieved; preserving the previous good snapshot')
-    now=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+            updated.append(cid)
+            last_load = {'loaded_pages':read_pages,'total_pages':total,
+                         'complete':read_pages>=total,'players_seen':len(new_for_comp),
+                         'observed_at':now}
+            previous = coverage.get((cid,year),{})
+            # The new retrieval can be partial even when the saved dataset is complete.
+            best = (previous if previous.get('complete') and not last_load['complete']
+                    or int(previous.get('loaded_pages') or 0)>read_pages else last_load)
+            coverage[(cid,year)] = {**best,'id':cid,'name':label,'year':year,
+                                    'last_retrieval':last_load}
+        if stop:break
+    if not updated:
+        raise ApiError(errors[0]['reason'] if errors else 'no_matching_player_statistics')
+    complete = len(updated)==len(COMPETITIONS) and all(
+        coverage[(cid,year)]['last_retrieval']['complete'] for cid in updated)
     payload={'schema_version':1,'updated_at':now,'provider':'API-Football',
-             'status':'partial','season_year':year,'requests_used':requests,
+             'status':'full' if complete else 'partial','season_year':year,'requests_used':client.attempts,
+             'updated_competitions':updated,
              'coverage':sorted(coverage.values(),key=lambda r:(r['year'],r['id'])),
              'records':sorted(all_records.values(),key=lambda r:(r['season_year'],r['competition_id'],r['api_id'],r.get('team_id') or 0)),
              'errors':errors,'note':'Statistics reflect only fetched competitions, pages and available API metrics; not a full all-competitions season.'}
-    DEST.parent.mkdir(exist_ok=True,parents=True)
-    staging=DEST.with_suffix('.tmp')
+    dest.parent.mkdir(exist_ok=True,parents=True)
+    staging=dest.with_suffix('.tmp')
     staging.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    staging.replace(DEST)
+    staging.replace(dest)
     print('Updated',len(payload['records']),'competition-player-team records;',
-          requests,'requests;',len(errors),'competition failures')
+          client.attempts,'attempted requests;',len(errors),'competition failures')
 def selftest():
     row={'player':{'id':42,'name':'Example Player','firstname':'Example','lastname':'Player'},
-         'statistics':[{'team':{'id':5,'name':'Example FC'},'league':{'id':2,'name':'Champions League'},
+         'statistics':[{'team':{'id':5,'name':'Example FC'},'league':{'id':2,'season':2026,'name':'Champions League'},
                         'games':{'appearences':2,'lineups':1,'minutes':110,'position':'Attacker'},
                         'goals':{'total':1,'assists':0},'shots':{'total':3}}]}
     got=extract_record(row,2,2026)
     assert len(got)==1 and got[0]['games']['assists']==0 and got[0]['games']['minutes']==110
     assert extract_record(row,39,2026)==[]
+    assert extract_record(row,2,2025)==[]
     assert season_key(39,2026)=='2026/27' and season_key(253,2026)=='2026'
+    from tempfile import TemporaryDirectory
+    from unittest.mock import Mock, patch
+
+    with TemporaryDirectory() as tmp, patch(__name__+'.COMPETITIONS',[(2,'UCL','UCL')]):
+        dest=pathlib.Path(tmp)/'live.json'
+        old = {**got[0],'games':{**got[0]['games'],'passes':44}}
+        dest.write_text(json.dumps({'records':[old]}),encoding='utf-8')
+        initial = dest.read_bytes()
+        client=Mock(remaining=3, attempts=1)
+        client.status.return_value={'active':True,'plan':'Free'}
+        for error in ('season_restricted','rate_limited'):
+            client.request.side_effect=ApiError(error)
+            client.request.reset_mock()
+            try:
+                sync(client,2026,dest=dest)
+            except ApiError as failure:
+                assert failure.reason==error
+            else:
+                raise AssertionError('An inaccessible provider was accepted')
+            assert dest.read_bytes()==initial and client.request.call_count==1
+        client.request.side_effect=None
+        client.request.return_value={'paging':{'current':1,'total':1},'response':[row]}
+        sync(client,2026,dest=dest)
+        saved=json.loads(dest.read_text(encoding='utf-8'))
+        assert saved['records'][0]['games']['passes']==44
+        assert saved['updated_competitions']==[2]
     print('API schema tests OK')
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--self-test',action='store_true')
-    parser.add_argument('--year',type=int,default=dt.datetime.now(dt.timezone.utc).year)
+    today = dt.datetime.now(dt.timezone.utc).date()
+    parser.add_argument('--year',type=int,default=today.year-(today.month<7))
     args=parser.parse_args()
     if args.self_test:return selftest()
     key=os.getenv('API_FOOTBALL_KEY','').strip()
     if not key:
-        print('API_FOOTBALL_KEY not set. No update performed; archived stats remain.')
-        return
-    sync(key,args.year,request_limit=int(os.getenv('API_REQUEST_BUDGET','85')),
-         max_pages=int(os.getenv('API_MAX_PAGES','3')))
+        parser.exit(2,'API-Football: secret_missing. Saved dataset retained.\n')
+    client=ApiFootball(key, budget=int(os.getenv('API_REQUEST_BUDGET','35')),
+                      interval=float(os.getenv('API_REQUEST_INTERVAL_SECONDS','6.5')))
+    try:
+        sync(client,args.year,max_pages=max(1,int(os.getenv('API_MAX_PAGES','3'))))
+    except ApiError as error:
+        parser.exit(2,f'API-Football: {error.reason}, {client.attempts} billable attempts. Saved dataset retained.\n')
 if __name__=='__main__':main()
