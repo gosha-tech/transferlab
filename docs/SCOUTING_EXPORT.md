@@ -87,6 +87,28 @@ sources. The site hash in the supplement must match the build used for the
 export. Tracked-shot xG and npxG come from the 11footy shot model. Their rates
 use the minutes of appearances where those observations were measured.
 
+## Statistical Twins
+
+The player profile compares domestic league observations over a selected
+season. It requires 450 measured minutes for each player and a shared
+source, role and set of at least six metrics. Individual metric rates
+require at least 180 minutes of their own observations. The nearest
+profiles use the root mean square of percentile differences, scaled from
+0 to 10. The display shows the source, comparison population, rates and
+percentiles. The league and estimated budget filters narrow the candidate
+list while keeping the comparison scale fixed.
+
+The transfer mode uses the selected player's current verified club and role.
+It shows how many players at that club meet the observation threshold,
+then lists profiles at other verified clubs within the selected TransferLab
+value limit. The comparison describes statistical fit and a model budget.
+
+The market comparison in Hidden Gems uses fresh rights-reviewed prices,
+verified club evidence and at least 450 minutes. Its position, league,
+age and direction filters apply to the same comparison population.
+Each row includes both values, the difference in euros and percentage
+of the market value, and the source dates.
+
 ## Refreshing data
 
 The Pages workflow is set for 04:00 UTC daily (07:00 Moscow time) on GitHub's

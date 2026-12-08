@@ -33,6 +33,25 @@ GEMS_SECTION = """<section id="viewGems" class="hidden" aria-labelledby="gemsHea
     <div class="gems-head-mark">✦</div>
   </div>
   <p class="gems-beta-link"><a href="beta.html">Проверка качества данных и готовность TransferLab к Beta</a></p>
+  <details id="gemsValueComparison" class="profile-source-details valuation-panel">
+    <summary>Рынок и оценка TransferLab</summary>
+    <div class="gems-controls">
+      <label>Разница<select id="gemsValueDirection">
+        <option value="all">Все оценки</option>
+        <option value="under">Модель выше рынка · Undervalued</option>
+        <option value="over">Модель ниже рынка · Overvalued</option>
+      </select></label>
+      <label>Позиция<select id="gemsValuePosition">
+        <option value="all">Все позиции</option><option value="Goalkeeper">Вратари</option>
+        <option value="Defender">Защитники</option><option value="Midfielder">Полузащитники</option>
+        <option value="Forward">Нападающие</option>
+      </select></label>
+      <label>Чемпионат<select id="gemsValueLeague"><option value="all">Все лиги</option></select></label>
+      <label>Возраст до <input id="gemsValueAge" type="number" min="16" max="60" value="45"></label>
+    </div>
+    <p class="gems-info" id="gemsValueInfo" role="status"></p>
+    <div id="gemsValueRows" class="valuation-rows"></div>
+  </details>
   <div class="gems-controls" aria-label="Фильтры Hidden Gems">
     <label>Возраст до <output id="gemsAgeLabel">23</output> лет
       <input id="gemsAge" type="range" min="16" max="35" value="23"></label>
@@ -71,6 +90,25 @@ BRIDGE = r"""  // Hidden Gems uses the exact same performance model and player o
   window.TransferLabGemsBridge = {
     verification(){return ROOT.gemsVerification||null;},
     outcomeReport(){return ROOT.gemHistoryReport||null;},
+    valuations(){
+      const asOf=ROOT.siteBuiltAtUTC, date=Date.parse(asOf);
+      const markets=ROOT.hiddenGemsMarket||{};
+      const rows=[];
+      for(const p of players){
+        const id=String(p.id), market=markets[id];
+        if(!market||!Number.isFinite(market.value_eur)||market.value_eur<=0)continue;
+        const sourceDate=Date.parse(market.as_of), proof=ROOT.gemsCurrentStatEvidence?.[id];
+        if(!Number.isFinite(date-sourceDate)||date-sourceDate<0||date-sourceDate>45*86400000||
+           !proof?.club_as_of||!Number.isFinite(proof.minutes)||proof.minutes<450)continue;
+        const model=pricedPlayer(p), age=derivedAge(p);
+        if(model.index?.proxy||!Number.isFinite(model.estimate)||model.estimate<=0||!Number.isFinite(age))continue;
+        const estimate=model.estimate*1000000;
+        const gap=estimate-market.value_eur;
+        rows.push({id,name:p.name,league:p.league,club:p.team,position:p.pos,age,market,estimate,gap,
+          gap_pct:gap/market.value_eur*100,model_date:String(asOf).slice(0,10),provisional:!model.index.exact});
+      }
+      return {rows,leagues:[...new Set(players.map(p=>p.league).filter(Boolean))].sort()};
+    },
     list(){
       const market=ROOT.hiddenGemsMarket||{};
       return players.map(p=>{

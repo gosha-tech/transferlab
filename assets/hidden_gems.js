@@ -432,6 +432,62 @@
     byId('gemsScoutTab').addEventListener('click',()=>{activeTab='scouted';render();});
     byId('gemsSuccessTab').addEventListener('click',()=>{activeTab='success';render();});
     byId('gemsMore').addEventListener('click',()=>{shown+=30;render(false);});
+    initValuationComparison();
+  }
+  function initValuationComparison(){
+    const panel=byId('gemsValueComparison');
+    if(!panel||!bridge.valuations)return;
+    let comparison=null;
+    const league=byId('gemsValueLeague');
+    const euro=new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+    const pct=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1,signDisplay:'exceptZero'});
+    function showComparison(){
+      if(!comparison){
+        comparison=bridge.valuations();
+        for(const name of comparison.leagues)league.add(new Option(name,name));
+      }
+      const direction=byId('gemsValueDirection').value, position=byId('gemsValuePosition').value;
+      const maximumAge=Number(byId('gemsValueAge').value||45);
+      const rows=comparison.rows.filter(p=>(league.value==='all'||p.league===league.value)&&
+        (position==='all'||p.position===position)&&p.age<=maximumAge&&
+        (direction==='all'||(direction==='under'?p.gap>0:p.gap<0)))
+        .sort((a,b)=>Math.abs(b.gap_pct)-Math.abs(a.gap_pct)||a.id.localeCompare(b.id));
+      const info=byId('gemsValueInfo');
+      info.textContent=rows.length?('Сравнимых оценок по фильтрам — '+rows.length+
+        '. Разница рассчитана относительно рыночной цены.'):
+        ('Сравнимых оценок по фильтрам — 0. Для сравнения нужны свежая рыночная цена, клуб и минимум 450 подтверждённых минут.');
+      const output=byId('gemsValueRows');
+      output.replaceChildren();
+      for(const p of rows.slice(0,100)){
+        const card=document.createElement('article');
+        const player=document.createElement('button');
+        player.type='button';
+        player.textContent=p.name+' · '+p.club+' · '+p.age;
+        player.addEventListener('click',()=>bridge.openPlayer(p.id));
+        const values=document.createElement('p');
+        values.textContent='Рынок '+euro.format(p.market.value_eur)+' · TransferLab '+euro.format(p.estimate)+
+          ' · '+(p.gap>0?'+':'')+euro.format(p.gap)+' ('+pct.format(p.gap_pct)+'%)';
+        const evidence=document.createElement('small');
+        evidence.textContent=p.market.source+' · '+p.market.as_of+' · модель '+p.model_date+
+          (p.provisional?' · предварительная оценка':'');
+        if(/^https:\/\//.test(p.market.source_url)){
+          const link=document.createElement('a');
+          link.href=p.market.source_url;link.textContent='Источник';link.target='_blank';link.rel='noopener noreferrer';
+          evidence.append(' · ',link);
+        }
+        card.append(player,values,evidence);
+        output.append(card);
+      }
+    }
+    panel.addEventListener('toggle',()=>{
+      if(panel.open){
+        showComparison();
+        window.TransferLabTraffic?.tool('valuation_comparison');
+      }
+    });
+    for(const id of ['gemsValueDirection','gemsValuePosition','gemsValueAge','gemsValueLeague']){
+      byId(id).addEventListener('change',showComparison);
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',init);
   else init();

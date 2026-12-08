@@ -19,6 +19,7 @@ from verified_club_fixtures import inject as attach_verified_fixtures
 from verified_current_contracts import apply as attach_current_contracts
 from transfer_history import attach as attach_verified_transfers,load as load_transfer_file
 from transfer_ui import inject_transfer_ui
+from statistical_twins import inject_statistical_twins
 from opponent_strength import FULL_WEIGHT_MINUTES, evaluate as evaluate_opponents
 from profile_consistency import reconcile as reconcile_positions
 from commons_photos import reviewed_photos
@@ -1775,6 +1776,7 @@ def embed(html):
     html=inject_competition_exposure(html)
     html=inject_role_calibration(html)
     html=inject_transfer_ui(html)
+    html=inject_statistical_twins(html)
     return html
 
 if __name__=='__main__':
