@@ -48,6 +48,7 @@ SECTION = """<section id="viewAccount" class="hidden tl-account" aria-labelledby
         <button id="tlHistoryClear" type="button" class="tl-account-quiet">Очистить</button>
       </div>
       <p id="tlHistoryInfo" class="tl-account-caption">История ещё пуста.</p>
+      <button id="tlTrafficSettings" class="tl-account-quiet" type="button" hidden>Настройки статистики посещений</button>
       <div id="tlHistoryItems" class="tl-history-items" aria-live="polite"></div>
     </div>
   </div>
@@ -132,7 +133,8 @@ def public_config():
     token = os.getenv("TRANSFERLAB_CLOUDFLARE_WEB_ANALYTICS_TOKEN", "").strip()
     if token and not re.fullmatch(r"[a-fA-F0-9]{32}", token):
         raise RuntimeError("Cloudflare Web Analytics token must be 32 hexadecimal characters")
-    return {"supabaseUrl": url, "supabasePublishableKey": key,
+    traffic_enabled = os.getenv("TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED", "").strip().lower() == "true"
+    return {"supabaseUrl": url, "supabasePublishableKey": key, "trafficEnabled": bool(url and key and traffic_enabled),
             "analyticsEnabled": bool(token)}, token
 
 def inject(source: str, config: dict | None = None, token: str = "") -> str:
@@ -168,7 +170,8 @@ def inject(source: str, config: dict | None = None, token: str = "") -> str:
         f'<script>window.TransferLabAccountConfig={config_js};</script>\n'
         + analytics + "</head>", 1)
     source = source.replace(
-        "</body>", '<script src="assets/account.js" defer></script>\n</body>', 1)
+        "</body>", '<script src="assets/account.js" defer></script>\n'
+                   '<script src="assets/site_analytics.js" defer></script>\n</body>', 1)
     return source
 
 def main():
@@ -179,7 +182,7 @@ def main():
     path.write_text(html, encoding="utf-8")
     print("Account/history interface embedded. Supabase configured:",bool(config["supabaseUrl"]),
           "; Cloudflare analytics configured:",bool(token))
-    print("No visitor measurements or registrations occur until provider setup.")
+    print("First-party traffic counts require visitor consent.")
 
 if __name__ == "__main__":
     main()

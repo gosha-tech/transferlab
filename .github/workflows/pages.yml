@@ -190,6 +190,7 @@ jobs:
           TRANSFERLAB_SUPABASE_URL: ${{ vars.TRANSFERLAB_SUPABASE_URL }}
           TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY: ${{ vars.TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY }}
           TRANSFERLAB_CLOUDFLARE_WEB_ANALYTICS_TOKEN: ${{ vars.TRANSFERLAB_CLOUDFLARE_WEB_ANALYTICS_TOKEN }}
+          TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED: ${{ vars.TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED }}
         run: |
           python scripts/prepare.py
           python scripts/catalog_expansion.py --embed _site/index.html
@@ -202,7 +203,7 @@ jobs:
           python scripts/account_build.py _site/index.html
           python scripts/forecast_backtest.py _site/index.html
           mkdir -p _site/assets _site/data
-          cp assets/site.css assets/site.js assets/hidden_gems.css assets/hidden_gems.js assets/account.css assets/account.js assets/feedback.css assets/feedback.js _site/assets/
+          cp assets/site.css assets/site.js assets/hidden_gems.css assets/hidden_gems.js assets/account.css assets/account.js assets/site_analytics.js assets/feedback.css assets/feedback.js _site/assets/
           cp assets/bughunt.html _site/bughunt.html
           cp data/live.json data/free_sources.json _site/data/
           if [ -f data/refresh_status.json ]; then cp data/refresh_status.json _site/data/; fi
@@ -252,6 +253,7 @@ jobs:
           node --check _site/assets/site.js
           node --check _site/assets/hidden_gems.js
           node --check _site/assets/account.js
+          node --check _site/assets/site_analytics.js
           node --check _site/assets/feedback.js
           test -f _site/bughunt.html
           python -m py_compile scripts/account_build.py scripts/test_account_build.py scripts/hidden_gems.py scripts/test_hidden_gems.py scripts/catalog_expansion.py scripts/gems_verification.py scripts/gem_history.py scripts/capture_gems.py

@@ -103,7 +103,7 @@ jobs:
       - name: Check current-season player profiles in Chromium
         run: |
           mkdir -p _site/assets
-          cp assets/site.js assets/site.css assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css assets/feedback.js assets/feedback.css _site/assets/
+          cp assets/site.js assets/site.css assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css assets/site_analytics.js assets/feedback.js assets/feedback.css _site/assets/
           python -m pip install --quiet playwright==1.56.0
           python scripts/smoke.py
       - name: JavaScript syntax
