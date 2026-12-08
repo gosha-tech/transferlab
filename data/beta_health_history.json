@@ -42,6 +42,20 @@
       "model_verified": false,
       "priority_coverage_pct": 62.3,
       "commit": "cf65586685b8"
+    },
+    {
+      "date": "2026-12-02",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 62.3,
+      "commit": "79469e3bce68"
+    },
+    {
+      "date": "2026-12-08",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 65.7,
+      "commit": "850574be844f"
     }
   ]
 }

@@ -26,9 +26,15 @@ permissions:
   id-token: write
 
 concurrency:
-  group: transferlab-pages-v2-${{ github.event_name == 'pull_request' && github.head_ref || 'main' }}
+  group: transferlab-pages-${{ github.event_name == 'pull_request' && github.head_ref || 'main' }}
   # Finish the active refresh before another build can store snapshots.
   cancel-in-progress: false
+
+env:
+  DAILY_REFRESH: >-
+    ${{ github.ref == 'refs/heads/main' &&
+        (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+         github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-daily]')) }}
 
 jobs:
   provider-check:
@@ -95,9 +101,10 @@ jobs:
           python -m py_compile scripts/sync_api.py scripts/sync_free.py scripts/sync_pl.py scripts/commons_photos.py scripts/sync_pitchapi.py scripts/sync_lineups.py scripts/sync_contracts.py scripts/roster_freshness.py scripts/player_competitions.py scripts/tournaments_build.py scripts/enrich_profiles.py scripts/import_historical_appearances.py scripts/import_historical_starts.py scripts/import_market_history.py scripts/audit_coverage.py scripts/verify_current_sync.py
       - name: Record the last valid player registry and starting coverage
         if: >-
-          github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+          env.DAILY_REFRESH == 'true' ||
           (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[refresh-'))
         run: |
+          echo "REFRESH_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           python scripts/refresh_guard.py --self-test
           python scripts/build_cached_site.py
           mkdir -p "$RUNNER_TEMP/refresh"
@@ -106,7 +113,7 @@ jobs:
       - name: Refresh approved API-Football data on main
         if: >-
           github.ref == 'refs/heads/main' && vars.API_FOOTBALL_PUBLIC_REFRESH == 'true' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+          env.DAILY_REFRESH == 'true'
         continue-on-error: true
         env:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
@@ -116,7 +123,7 @@ jobs:
           python scripts/refresh_guard.py --provider api --report "$RUNNER_TEMP/refresh/api.json"
       - name: Fetch free up-to-date matches and available player profiles
         # Only daily / manual to avoid consuming free API rate limits during code releases.
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-free]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-free]')
         # Does not require API-Football key. On upstream outages keep last saved data.
         continue-on-error: true
         env:
@@ -124,56 +131,55 @@ jobs:
           SPORTSDB_BATCH: '48'
         run: python scripts/refresh_guard.py --provider free --report "$RUNNER_TEMP/refresh/free.json"
       - name: Refresh attributed Major League Soccer observations
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: env.DAILY_REFRESH == 'true'
         run: python scripts/refresh_guard.py --provider asa --registry "$RUNNER_TEMP/registry-before.html" --report "$RUNNER_TEMP/refresh/asa.json"
       - name: Refresh current EPL stats from free licensed CSV
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-current]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-current]')
         run: python scripts/refresh_guard.py --provider pl --report "$RUNNER_TEMP/refresh/pl.json"
       - name: Load verified archival multi-league player expansion
         run: python scripts/catalog_expansion.py --download
       - name: Find licensed Wikimedia Commons portraits by verified player identity
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-photos]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-photos]')
         env:
           WIKIMEDIA_BATCH: '240'
         run: python scripts/refresh_guard.py --provider photos --report "$RUNNER_TEMP/refresh/photos.json"
       # Import all supported leagues, persist snapshots before HTML tests and
       # continue incomplete seasons during the next scheduled daily run.
-      - name: Refresh PitchAPI player match analytics for 2025/26–2026/27
+      - name: Refresh PitchAPI player match analytics for the last three seasons
         # Never block site publication indefinitely when provider backfill
         # is slow/unavailable. Keep the last verified snapshot if it fails.
         timeout-minutes: 38
         continue-on-error: true
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-pitch]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-pitch]')
         env:
           PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
-          PITCHAPI_REQUEST_BUDGET: ${{ vars.PITCHAPI_REQUEST_BUDGET || '2400' }}
-          PITCHAPI_DETAIL_BUDGET: ${{ vars.PITCHAPI_DETAIL_BUDGET || '350' }}
+          PITCHAPI_REQUEST_BUDGET: ${{ vars.PITCHAPI_REQUEST_BUDGET || '640' }}
+          PITCHAPI_DETAIL_BUDGET: ${{ vars.PITCHAPI_DETAIL_BUDGET || '120' }}
           PITCHAPI_PAUSE: '0.18'
           PITCHAPI_REQUIRED: '1'
         run: python scripts/refresh_guard.py --provider pitch --registry "$RUNNER_TEMP/registry-before.html" --report "$RUNNER_TEMP/refresh/pitch.json"
       # Never infer an exact day from a year-only API field.
       - name: Enrich verified contract years from secondary public provider
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-contracts]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-contracts]')
         continue-on-error: true
         env:
           SPORTSDB_CONTRACT_BATCH: ${{ vars.SPORTSDB_CONTRACT_BATCH || '100' }}
           SPORTSDB_CONTRACT_PAUSE: '0.9'
         run: python scripts/refresh_guard.py --provider contracts --report "$RUNNER_TEMP/refresh/contracts.json"
       - name: Add confirmed starting XI counts, including past seasons
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-lineups]') || contains(github.event.head_commit.message, '[refresh-pitch]')
+        if: env.DAILY_REFRESH == 'true' || contains(github.event.head_commit.message, '[refresh-lineups]') || contains(github.event.head_commit.message, '[refresh-pitch]')
         env:
           PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
           PITCHAPI_REQUIRED: '1'
           # First full season starts backfill; subsequent runs skip verified lineups.
-          PITCHAPI_LINEUP_BUDGET: ${{ vars.PITCHAPI_LINEUP_BUDGET || '1100' }}
+          PITCHAPI_LINEUP_BUDGET: ${{ vars.PITCHAPI_LINEUP_BUDGET || '100' }}
           PITCHAPI_PAUSE: '0.18'
         run: python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
-      - name: Report current-season source freshness
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[refresh-pitch]')
+      - name: Verify fresh player evidence and keep the last valid publication on full failure
+        if: env.DAILY_REFRESH == 'true'
         run: |
-          if ! python scripts/verify_current_sync.py; then
-            echo '::warning::PitchAPI added no recent verified results. The last valid observations retain their source dates.'
-          fi
+          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --output "$RUNNER_TEMP/refresh/refresh_status.json"
+          cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
       - name: Import observed five-year player market values (archived, non-live)
         run: python scripts/import_market_history.py --download
       - name: Backfill archival player starts by tournament
@@ -199,6 +205,7 @@ jobs:
           cp assets/site.css assets/site.js assets/hidden_gems.css assets/hidden_gems.js assets/account.css assets/account.js assets/feedback.css assets/feedback.js _site/assets/
           cp assets/bughunt.html _site/bughunt.html
           cp data/live.json data/free_sources.json _site/data/
+          if [ -f data/refresh_status.json ]; then cp data/refresh_status.json _site/data/; fi
           if [ -f data/pl_current.json ]; then cp data/pl_current.json _site/data/; fi
           if [ -f data/commons_photos.json ]; then cp data/commons_photos.json _site/data/; fi
       - name: Verify the candidate roster and match totals
@@ -275,6 +282,7 @@ jobs:
           latest=$(git ls-remote origin refs/heads/main | cut -f1)
           test "$latest" = "$(git rev-parse HEAD)"
           git add -u -- data
+          if [ -f data/refresh_status.json ]; then git add -- data/refresh_status.json; fi
           if [ -f data/pitchapi.json.gz ]; then git add -- data/pitchapi.json.gz; fi
           if [ -f data/valuation_forecast_snapshots.json.gz ]; then git add -- data/valuation_forecast_snapshots.json.gz; fi
           if ! git diff --cached --quiet; then
@@ -305,6 +313,7 @@ jobs:
           path: smoke_screenshots/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: _site
 

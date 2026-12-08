@@ -269,12 +269,14 @@ def get(path,key,params=None,quota=None):
     req=urllib.request.Request(uri,headers={'X-API-KEY':key,'Accept':'application/json',
                                             'User-Agent':'TransferLab/6.1 (GitHub Pages)'})
     with PITCH_OPENER.open(req,timeout=30) as response:
-        obj=json.load(response)
         if quota is not None:
             for field in ('limit','remaining','reset'):
                 raw=response.headers.get('X-Quota-'+field) or ''
                 if re.fullmatch(r'[0-9]{1,13}',raw):
                     quota[field]=int(raw)
+        if response.headers.get('X-Cache','').strip().upper()=='STALE':
+            raise ValueError('PitchAPI returned an explicitly stale response')
+        obj=json.load(response)
     if not isinstance(obj,dict) or obj.get('error'):raise RuntimeError('Unexpected PitchAPI response')
     return obj.get('data')
 
@@ -495,6 +497,10 @@ def sync(roster=None):
     fetched=0
     checked=0
     changed_seasons=Counter()
+    current_reports=0
+    current_changed=0
+    current_competitions=set()
+    latest_current_match=None
     quota={}
     cutoff=dt.datetime.now(dt.timezone.utc)
     if quota_wait_active(prior,cutoff):
@@ -503,14 +509,28 @@ def sync(roster=None):
     retry_at=None
     errors=[]
     pause=max(.08,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18'))))
+    split_year=cutoff.year-(cutoff.month<7)
+    current_seasons={str(cutoff.year),f'{split_year}/{split_year+1}'}
 
     def fetch(path, params=None):
         nonlocal requests
-        requests+=1
+        def request():
+            nonlocal requests
+            requests+=1
+            try:
+                return get(path,key,params,quota=quota)
+            finally:
+                time.sleep(pause)
         try:
-            return get(path,key,params,quota=quota)
-        finally:
-            time.sleep(pause)
+            return request()
+        except urllib.error.HTTPError as error:
+            if error.code not in (502,503,504) or not available():
+                raise
+        except OSError:
+            if not available():
+                raise
+        time.sleep(2)
+        return request()
 
     def available():
         return requests<budget and quota.get('remaining',1)>0
@@ -530,8 +550,7 @@ def sync(roster=None):
             return None
 
     try:
-        leagues=[task for task in discover(fetch('/leagues'))
-                 if task[2][:4] in ('2025','2026')]
+        leagues=discover(fetch('/leagues'))
     except urllib.error.HTTPError as error:
         if error.code!=429:
             raise
@@ -564,6 +583,7 @@ def sync(roster=None):
                 errors.append(canonical+' '+season+': match list missing')
                 continue
             pending=[]
+            recent=[]
             for m in matches:
                 if not isinstance(m,dict) or m.get('status')!='finished':
                     continue
@@ -571,10 +591,13 @@ def sync(roster=None):
                 if not re.fullmatch(r'm_[A-Za-z0-9]{6}',mid):
                     continue
                 try:
-                    if dt.date.fromisoformat(str(m.get('date') or '')[:10])>cutoff.date():
+                    played=dt.date.fromisoformat(str(m.get('date') or '')[:10])
+                    if played>cutoff.date():
                         continue
                 except ValueError:
                     continue
+                if season in current_seasons and played>=cutoff.date()-dt.timedelta(days=28):
+                    recent.append(m)
                 previous=cached.get(mid) or {}
                 if not previous:
                     pending.append(m)
@@ -584,6 +607,10 @@ def sync(roster=None):
                 # a full re-download of every cached current-season game.
                 if should_retry(previous,season,len(roster),cutoff):
                     pending.append(m)
+            if recent:
+                latest=max(recent,key=lambda m:str(m['date']))
+                if latest not in pending:
+                    pending.append(latest)
             # Uncached matches first, then older empty results requiring review.
             pending.sort(key=lambda m:(
                 str(m.get('id')) not in cached,
@@ -641,6 +668,12 @@ def sync(roster=None):
                 if retained!=confirmed:
                     fetched+=1
                     changed_seasons[canonical_season(task['season'])]+=1
+                if (task['season'] in current_seasons and
+                    any((row.get('stats',{}).get('minutes') or 0)>0 for row in processed)):
+                    current_reports+=1
+                    current_changed+=retained!=confirmed
+                    current_competitions.add(task['canonical'])
+                    latest_current_match=max(latest_current_match or '',str(match['date'])[:10])
                 cached[mid]={**previous,'id':mid,'date':match.get('date'),
                              'season':canonical_season(task['season']),
                              'league':task['canonical'],
@@ -676,6 +709,11 @@ def sync(roster=None):
                                     tzinfo=dt.timezone.utc).isoformat(timespec='seconds')
     payload={'provider':'PitchAPI','source':'https://pitchapi.dev/',
              'updated_at':attempted_at if fetched else prior.get('updated_at'),
+             'current_retrieval_at':attempted_at if current_reports else None,
+             'current_reports_verified':current_reports,'current_reports_changed':current_changed,
+             'current_competitions_verified':sorted(current_competitions),
+             'latest_current_match':latest_current_match,
+             'latest_verified_match':max(latest_current_match or '',prior.get('latest_verified_match') or '') or None,
              'last_attempt_at':attempted_at,
              'key_configured':True,'requests_used':requests,'matches_fetched':fetched,
              'matches_changed_by_season':dict(changed_seasons),'provider_quota':quota,

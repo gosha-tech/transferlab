@@ -27,7 +27,7 @@ def parse_day(s):
 def inspect(as_of,inputs):
     out={}
     descriptors={
-        'premier_league':('pl_current','retrieved_at',7),
+        'premier_league':('pl_current','published_at',7),
         'pitchapi':('pitchapi','updated_at',4),
         'asa_mls':('asa_mls','updated_at',8),
         'open_and_community_sources':('free_sources','last_success_at',8),
@@ -36,7 +36,7 @@ def inspect(as_of,inputs):
     for name,(key,field,limit) in descriptors.items():
         obj=inputs.get(key) or {}
         observed=parse_day(obj.get(field))
-        if not observed:
+        if not observed and key!='pl_current':
             for alternate in ('last_sync','as_of','generated_at','published_at','last_updated'):
                 observed=parse_day(obj.get(alternate))
                 if observed:break
@@ -61,6 +61,7 @@ def inspect(as_of,inputs):
         if key=='premier_league':
             out[name]['players_with_snapshot']=len(obj.get('players') or {})
             out[name]['source_terms']=obj.get('license') or None
+            out[name]['retrieved_at']=obj.get('retrieved_at')
         if key=='asa_mls':
             out[name]['players_by_season']={season:len(data.get('players') or {})
                                            for season,data in (obj.get('seasons') or {}).items()}
@@ -73,7 +74,8 @@ def inspect(as_of,inputs):
 
 def selftest():
     now=datetime(2026,11,22,tzinfo=timezone.utc)
-    x={'pl_current':{'retrieved_at':'2026-11-20T12:00:00Z','players':{'p':{}}},
+    x={'pl_current':{'published_at':'2026-11-20T12:00:00Z',
+                     'retrieved_at':'2026-11-21T12:00:00Z','players':{'p':{}}},
        'pitchapi':{'updated_at':'2026-11-01','key_configured':True,
                    'matches':{'m':{}},'backfill_incomplete':True}}
     r=inspect(now,x)

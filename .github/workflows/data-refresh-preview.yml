@@ -72,6 +72,7 @@ jobs:
           PITCHAPI_LINEUP_BUDGET: '240'
           PITCHAPI_PAUSE: '0.18'
         run: |
+          python scripts/merge_published_pitch_snapshot.py . > "$RUNNER_TEMP/refresh/published-pitch.json"
           python scripts/refresh_guard.py --provider pitch --registry "$RUNNER_TEMP/registry-before.html" --report "$RUNNER_TEMP/refresh/pitch.json"
           python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
       - name: Validate the candidate and calculate its site and valuations
@@ -98,8 +99,10 @@ jobs:
           work=Path(os.environ['RUNNER_TEMP'])/'refresh'
           pitch=json.loads((work/'pitch.json').read_bytes())
           lineups=json.loads((work/'lineups.json').read_bytes())
+          published=json.loads((work/'published-pitch.json').read_bytes())
           if (pitch['result']=='updated' and sum(pitch['matches_changed_by_season'].values())>0
-              or lineups['result']=='updated' and (lineups.get('confirmed_matches') or 0)>0):
+              or lineups['result']=='updated' and (lineups.get('confirmed_matches') or 0)>0
+              or published.get('changed_player_reports',0)>0):
               with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as outputs:
                   outputs.write('stage=true\n')
           PY
