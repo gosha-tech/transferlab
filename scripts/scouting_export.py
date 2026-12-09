@@ -260,6 +260,9 @@ def has_dated_basics(rows, as_of, *, recent_only=False, complete_only=False,
         provenance = row['provenance']
         if provenance['source'] not in SOURCES or not has_aligned_basics(row):
             continue
+        snapshot_day = parse_day(provenance['as_of'])
+        if snapshot_day is not None and snapshot_day.date() > as_of.date():
+            continue
         day = parse_day(provenance['last_match_date'] or provenance['as_of'])
         if day is not None and day.date() <= as_of.date():
             return True

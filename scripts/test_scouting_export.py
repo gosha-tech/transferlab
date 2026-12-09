@@ -42,6 +42,8 @@ def main():
     assert not has_dated_basics([data], now)
     future = dict(complete, source_as_of='2026-12-03')
     assert not has_dated_basics([observed_row(future, '2025/26', now)], now)
+    future_snapshot = dict(future, last_match_date='2026-12-01')
+    assert not has_dated_basics([observed_row(future_snapshot, '2025/26', now)], now)
     stale = observed_row(dict(complete, source='pitchapi_partial'), '2026/27', now)
     recent = observed_row(dict(complete, source='pitchapi_partial', source_as_of='2026-12-01'),
                           '2026/27', now)
