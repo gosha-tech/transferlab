@@ -434,6 +434,7 @@ def census(root, records, as_of):
         },
         'season_fields_by_competition': competition_samples,
         'pitch_corrected_fixtures': root.get('pitchCompetitionCorrections', {}),
+        'pitch_match_minutes_coverage': root.get('pitchAPIMinutesCoverage', {}),
         'pitch_rejected_start_flags': root.get('pitchRejectedStartFlags', 0),
         'overlapping_competition_rows_reconciled': root.get('crossSourceCompetitionOverlaps', {}),
         'metric_definitions': METRIC_DEFINITIONS,

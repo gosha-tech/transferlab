@@ -342,6 +342,7 @@ def normalize_snapshot(snapshot):
     matches = {}
     corrections = defaultdict(int)
     season_players = defaultdict(set)
+    minutes_coverage = defaultdict(Counter)
     catalogue = {(row['name'], row['season']) for row in snapshot.get('catalogue_seasons') or []
                  if isinstance(row, dict) and row.get('name') and row.get('season')}
     for key, match in (snapshot.get('matches') or {}).items():
@@ -366,9 +367,18 @@ def normalize_snapshot(snapshot):
             match = dict(match, players=verified)
         matches[key] = match
         if match.get('season'):
+            identified = [row for row in verified if isinstance(row, dict) and row.get('player_id')]
+            if identified:
+                coverage = minutes_coverage[match['season']]
+                coverage['identified_player_rows'] += len(identified)
+                coverage['rows_without_minutes'] += sum(
+                    (row.get('stats') or {}).get('minutes') is None for row in identified)
+                coverage['fixtures_without_any_minutes'] += all(
+                    (row.get('stats') or {}).get('minutes') is None for row in identified)
             season_players[match['season']].update(row['player_id'] for row in match.get('players') or []
                                                   if isinstance(row, dict) and row.get('player_id'))
     return dict(snapshot, matches=matches, competition_corrections=dict(corrections),
+                minutes_coverage={season: dict(counts) for season, counts in sorted(minutes_coverage.items())},
                 season_player_coverage={season:len(ids) for season,ids in sorted(season_players.items())},
                 catalogue_seasons=[{'name': name, 'season': season} for name, season in sorted(catalogue)])
 

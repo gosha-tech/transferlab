@@ -875,6 +875,7 @@ def embed(html):
         default=None)
     root['pitchAPIKeyConfigured']=pitch.get('key_configured',False)
     root['pitchAPISeasonCoverage']=pitch.get('season_player_coverage') or {}
+    root['pitchAPIMinutesCoverage'] = pitch.get('minutes_coverage') or {}
     root['pitchAPIBackfillIncomplete']=pitch.get('backfill_incomplete',True)
     root['pitchAPIErrors']=pitch.get('errors') or []
     root['liveUpdatedAt']=snapshot.get('updated_at')
