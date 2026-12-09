@@ -51,8 +51,11 @@ def current_stat_evidence(root, as_of):
         rows = (root.get('liveTournamentStats', {}).get(season) or {}).get(pid) or ()
         measured = {}
         for row in rows:
-            day = valid_date(row.get('last_match_date') or row.get('source_as_of') or row.get('as_of'))
+            snapshot_date = row.get('source_as_of') or row.get('as_of')
+            snapshot_day = valid_date(snapshot_date)
+            day = valid_date(row.get('last_match_date') or snapshot_date)
             if (row.get('source') not in CURRENT_STATS_SOURCES or not day
+                    or (snapshot_day is not None and snapshot_day > as_of)
                     or not 0 <= (as_of-day).days <= CURRENT_STATS_MAX_AGE_DAYS):
                 continue
             stats = row.get('stats') or {}

@@ -19,6 +19,7 @@ class HiddenGemsTests(unittest.TestCase):
                'stats': {'minutes': 450, 'matches': 5}}
         rows = [row, dict(row, source_as_of='2026-11-20', stats={'minutes': 90, 'matches': 1}),
                 dict(row, last_match_date='2026-11-23'),
+                dict(row, source_as_of='2026-11-23', last_match_date='2026-11-21'),
                 dict(row, source_as_of='2026-11-21', last_match_date='2026-09-01')]
         root = {'players': [{'id': 'p'}], 'liveTournamentStats': {'2026/27': {'p': rows}}}
         expected = {'minutes': 450, 'as_of': '2026-11-12', 'club_as_of': None}
