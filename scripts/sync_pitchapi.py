@@ -323,11 +323,22 @@ def provider_competition(league):
     return next((canonical for canonical, names in TARGETS.items()
                  if name in {norm(value) for value in names}), None)
 
-REJECTED_PLAYER_LINKS = {('p_0G2VWO', 'tm-player-328429')}
+# Confirmed namesakes. See the club and competition sources in SCOUTING_EXPORT.md.
+REJECTED_PLAYER_LINKS = {
+    ('p_0G2VWO', 'tm-player-328429'),  # Sampdoria / Falkirk Liam Henderson
+    ('p_3bQEqV', 'seed-0160'),  # New England / Bayern Luis Díaz
+    ('p_1BdwT6', 'star-suarez'),  # Sporting / Inter Miami Luis Suárez
+    ('p_3hmSjr', '475168'),  # Charlotte / Radomiak / Gwangju João Pedro
+    ('p_1aBPpx', '475168'),  # Atlético de San Luis / Hull João Pedro
+    ('p_2EmepI', '475168'),  # Al-Taawoun João Pedro
+    ('p_29uBW5', '475168'),  # Kyoto João Pedro
+    ('p_0ymh8S', '475168'),  # Casa Pia João Pedro
+    ('p_3MNk5l', '475168'),  # Grêmio João Pedro
+}
 
 
 def normalize_snapshot(snapshot):
-    """Correct known country collisions without overwriting the source cache."""
+    """Correct verified league and player links without changing the source cache."""
     matches = {}
     corrections = defaultdict(int)
     season_players = defaultdict(set)
@@ -412,7 +423,8 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,
         if not re.fullmatch(r'p_[A-Za-z0-9]{6}',pid) or not team:
             continue
         club=team_norm(team)
-        current=lookup['by_id'].get(str(known.get(pid))) if known.get(pid) else None
+        known_id=str(known.get(pid) or '')
+        current=None if (pid,known_id) in REJECTED_PLAYER_LINKS else lookup['by_id'].get(known_id)
         if current is None:
             current=lookup['by_club'].get((club,norm(player.get('name'))))
         # The match provider sometimes includes a complete legal name.
@@ -503,7 +515,8 @@ def sync(roster=None):
     except FileNotFoundError:
         prior={}
     cached=dict(prior.get('matches') or {})
-    known=dict(prior.get('pitch_id_matches') or {})
+    known={pid:sid for pid,sid in (prior.get('pitch_id_matches') or {}).items()
+           if (pid,sid) not in REJECTED_PLAYER_LINKS}
     details=dict(prior.get('player_details') or {})
     if roster is None:
         roster=read_roster()
@@ -850,6 +863,24 @@ def test():
                           'stat':{'value':90}}}}]}],
       {'s_1':'New Club'},roster,{}, {},lambda _:None,lookup)
     assert not ambiguous
+    # Historical bad links must neither inflate published totals nor block a
+    # later exact-club match to the right roster profile.
+    miami={'id':'star-suarez','name':'Luis Suárez','team':'Inter Miami CF'}
+    sporting={'id':'sporting-example','name':'Luis Suárez','team':'Sporting CP'}
+    stats={'minutes':90,'goals':1}
+    good={'pitch_id':'p_4RWkPh','player_id':miami['id'],'team':miami['team'],'stats':stats}
+    bad={'pitch_id':'p_1BdwT6','player_id':miami['id'],'team':sporting['team'],'stats':stats}
+    match={'league':'Primeira Liga','season':'2026/27','players':[good,bad]}
+    corrected=normalize_snapshot({'matches':{'m_a12345':match}})
+    assert corrected['matches']['m_a12345']['players']==[good]
+    assert match['players']==[good,bad]
+    row={'player':{'id':bad['pitch_id'],'name':miami['name']},'team_id':'t_sporting',
+         'stats':[{'stats':{'minutes':{'key':'minutes_played','stat':{'value':90}}}}]}
+    clubs={'t_sporting':sporting['team']}
+    cached_link={bad['pitch_id']:miami['id']}
+    assert not aggregate_match_rows([row],clubs,[miami],cached_link,{},lambda _:None)
+    matched=aggregate_match_rows([row],clubs,[miami,sporting],cached_link,{},lambda _:None)
+    assert matched[0]['player_id']==sporting['id']
     incoming=[{'player_id':'10','pitch_id':'p_a12345','team':'Man City',
                'stats':{'minutes':87,'xg':0}}]
     confirmed=[{**incoming[0],'team':'Manchester City','stats':{'minutes':90,'starts':1,'goals':0}}]

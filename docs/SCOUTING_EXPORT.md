@@ -25,6 +25,29 @@ The profile census counts dated club and role evidence from the latest 45 days
 separately from older sourced observations. The role may describe a broad
 position from a club roster or the most common position in recent matches.
 
+Confirmed namesake links are excluded from match aggregation and the club
+checks used for contract matching. The raw observations remain available for
+review. Shared names and multiple provider IDs alone are insufficient to
+remove a link. The verified exclusions currently cover:
+
+- Liam Henderson of Falkirk and the midfielder who played for Empoli and
+  Sampdoria. [Falkirk squad](https://falkirkfc.co.uk/squad/) ·
+  [Sampdoria profile](https://www.sampdoria.it/player/202627-liam-henderson/)
+- Luis Díaz of Bayern and the Costa Rican winger registered by New England.
+  [Bayern profile](https://fcbayern.com/en/teams/first-team/luis-diaz) ·
+  [New England announcement](https://www.revolutionsoccer.net/news/revolution-sign-costa-rican-winger-luis-diaz-on-free-transfer)
+- Luis Suárez of Inter Miami and the Colombian forward registered by Sporting.
+  [Inter Miami profile](https://www.intermiamicf.com/players/luis-suarez/) ·
+  [Sporting profile](https://backoffice.sporting.pt/pt/futebol/equipa-principal/plantel/luis-javier-suarez-charris)
+- João Pedro of Chelsea and namesakes in other clubs.
+  [Chelsea biography](https://www.chelseafc.com/en/news/article/everything-you-need-to-know-about-joao-pedro) ·
+  [Charlotte announcement](https://www.charlottefootballclub.com/news/charlotte-fc-transfers-joao-pedro-to-radomiak-radom) ·
+  [Atlético de San Luis profile](https://www.atleticodesanluis.mx/jugadores/detalle/433) ·
+  [Al Wasl announcement](https://www.alwaslsc.ae/en-gb/news-details/AlWasl-Signs-Forward-Joao-Pedro) ·
+  [J.League profile](https://www.jleague.jp/en/player/1650730/) ·
+  [Liga Portugal registration](https://www.ligaportugal.pt/news/28214/inscricoes-oficiais-liga-portugal-betclic-%28atualizacao-28-de-agosto%29) ·
+  [Grêmio profile](https://gremio.net/futebol/perfil/603)
+
 `two_season_evidence` reports the catalog and fixed priority cohort separately.
 For each player it uses the current and preceding season keys for their league
 calendar. Each season needs a dated observation from a recognized source with

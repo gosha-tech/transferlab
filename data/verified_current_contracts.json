@@ -690,6 +690,17 @@
       "announced_on": "2026-09-01",
       "verified_as_of": "2026-11-29",
       "source_url": "https://www.fcm.dk/nyheder/fc-midtjylland-henter-david-martinez/"
+    },
+    {
+      "player_id": "tm-player-328429",
+      "name": "Liam Henderson",
+      "birth": "1996-08-23",
+      "club": "Falkirk FC",
+      "expires_year": 2029,
+      "term_label": "2028/29",
+      "announced_on": "2026-11-11",
+      "verified_as_of": "2026-12-09",
+      "source_url": "https://falkirkfc.co.uk/liam-henderson-signs-contract-extension-2/"
     }
   ]
 }
