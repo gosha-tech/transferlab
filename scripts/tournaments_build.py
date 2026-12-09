@@ -884,6 +884,11 @@ def embed(html):
     root['historicalCoveragePlayers']=historical.get('covered_players',0)
     root['historicalStartsCoverage']=starts_cache.get('matched_player_seasons',0)
     root['liveCompetitionCatalog']=[{'id':cid,'name':name} for cid,name in COMPETITIONS]
+    root['profileDomesticFallbackIds'] = {league: str(PITCH_COMPETITION_IDS[league]) for league in (
+        'Premier League', 'La Liga', 'Bundesliga', 'Serie A', 'Ligue 1', 'Primeira Liga',
+        'Belgian Pro League', 'Süper Lig', 'Saudi Pro League', 'MLS', 'Brasileirão',
+        'Greek Super League', 'Danish Superliga', 'Scottish Premiership', 'Russian Premier League',
+    )}
     add_choices(root)
     # Every *verified* official cup appearance automatically makes that cup
     # selectable, without listing unrelated leagues. This also works for new
@@ -1319,9 +1324,7 @@ def embed(html):
     const rows=state.competition==='all'?all.filter(x=>!(x.source==='official_club_match_report' && Number(x.stats?.matches)===0)):all.filter(x=>String(x.id)===state.competition);
     if(rows.length)return tournamentSum(rows);
     if(state.competition!=='all'){
-      const home={'Premier League':'39','La Liga':'140','Bundesliga':'78',
-        'Serie A':'135','Ligue 1':'61','Primeira Liga':'94','Belgian Pro League':'144',
-        'Süper Lig':'203','Saudi Pro League':'307','MLS':'253','Brasileirão':'br-league'}[p.league];
+      const home=ROOT.profileDomesticFallbackIds?.[p.league];
       if(home===state.competition && season!=='2026/27' && season!=='2026')
         return statsBySeason[season]?.[p.id]||null;
       return null;
@@ -1463,10 +1466,8 @@ def embed(html):
       if(!allNames.has(key) && (!current || x.source!=='historical_appearances'))allNames.set(key,localizeComp(x.id,x.name,ru));
     }
     if(!current && !allNames.size && statsBySeason[state.season]?.[p.id]){
-      const leagues={'Premier League':'39','La Liga':'140','Bundesliga':'78',
-        'Serie A':'135','Ligue 1':'61','Primeira Liga':'94','Belgian Pro League':'144',
-        'Süper Lig':'203','Saudi Pro League':'307','MLS':'253','Brasileirão':'br-league'};
-      if(leagues[p.league])allNames.set(leagues[p.league],p.league);
+      const home=ROOT.profileDomesticFallbackIds?.[p.league];
+      if(home)allNames.set(home,p.league);
     }
     select.innerHTML='<option value="all">'+(ru?'Все загруженные турниры':'All available competitions')+'</option>'+
       [...allNames].map(([id,name])=>'<option value="'+esc(id)+'">'+esc(name)+'</option>').join('');
