@@ -1251,7 +1251,7 @@ def embed(html):
       result[key]=vals.length?vals.reduce((sum,val)=>sum+Number(val),0):null;
     }
     const playedRows=rows.filter(hasTournamentParticipation);
-    for(const metric of ['goals','assists']){
+    for(const metric of ['minutes','goals','assists']){
       // A known subtotal cannot stand in for an all-competition total.
       if(playedRows.some(row=>row.stats?.[metric]==null))
         result[metric]=null;
@@ -1483,7 +1483,7 @@ def embed(html):
       const notes=[];
       if(state.competition==='all'){
         const played=items.filter(hasTournamentParticipation);
-        for(const metric of ['goals','assists']){
+        for(const metric of ['minutes','goals','assists']){
           if(!played.some(row=>row.stats?.[metric]!=null))continue;
           const missing=[...new Set(played.filter(row=>row.stats?.[metric]==null)
             .map(row=>localizeComp(row.id,row.name,ru)))];
@@ -1519,7 +1519,7 @@ def embed(html):
         if(!counts || !Number.isInteger(matches))continue;
         for(const [metric,label] of Object.entries(labels)){
           const observed=counts[metric];
-          if(Number.isInteger(observed) && observed>0 && observed<matches)
+          if(Number.isInteger(observed) && observed>=0 && observed<matches)
             notes.push(label+' ('+name+') · '+observed+'/'+matches+' '+(ru?'учтённых матчей':'recorded matches'));
         }
       }
