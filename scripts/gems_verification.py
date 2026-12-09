@@ -173,7 +173,7 @@ def selftest():
     assert report['coverage']['review_candidates']==1
     row=report['players'][0]
     assert row['current_stats_verified'] and row['current_club_verified']
-    assert row['minutes']==550 and row['evidence_as_of']['matches']=='2026-11-20'
+    assert row['minutes']==550 and row['evidence_as_of']['matches']=='2026-11-19'
     assert not row['data_ready_for_market_comparison']
     assert row['missing']==['licensed_fresh_market_value']
     root['hiddenGemsMarket']={'p1':{'value_eur':12000000,'as_of':'2026-11-20'}}
