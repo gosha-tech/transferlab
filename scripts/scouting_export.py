@@ -14,6 +14,8 @@ from tempfile import TemporaryDirectory
 from audit_coverage import load_site
 from audit_player_stats import categorize
 from beta_readiness import priority_coverage, read_priority_cohort
+from catalog_expansion import LEAGUES
+from player_competitions import archive_competition_id
 from source_health import parse_day, read_json
 from sync_pitchapi import norm
 from transfer_history import load as load_transfer_snapshot
@@ -307,6 +309,11 @@ def census(root, records, as_of):
         for league in ('Greek Super League', 'Belgian Pro League', 'Danish Superliga',
                        'Scottish Premiership', 'Russian Premier League', 'Ukrainian Premier League')
     }
+    domestic_ids = {league: 'tm-' + code for code, league in LEAGUES.items()
+                    if league in league_evidence}
+    for groups in league_evidence.values():
+        for counts in groups.values():
+            counts.update({'current_domestic_dated_basics': 0, 'previous_domestic_dated_basics': 0})
     def recent(value):
         day=parse_day(value)
         return day is not None and 0<=(as_of.date()-day.date()).days<=45
@@ -348,11 +355,17 @@ def census(root, records, as_of):
         }.items() if present]
         evidence['catalog'].update(observed_evidence)
         if league in league_evidence:
-            league_evidence[league]['catalog'].update(observed_evidence)
+            domestic_id = domestic_ids[league]
+            domestic_evidence = [key for key, rows in (
+                ('current_domestic_dated_basics', current_source_rows),
+                ('previous_domestic_dated_basics', previous_rows),
+            ) if has_dated_basics((row for row in rows
+                                   if archive_competition_id(row['competition_id']) == domestic_id), as_of)]
+            league_evidence[league]['catalog'].update(observed_evidence + domestic_evidence)
         if record['player_id'] in priority_ids:
             evidence['fixed_priority'].update(observed_evidence)
             if league in league_evidence:
-                league_evidence[league]['fixed_priority'].update(observed_evidence)
+                league_evidence[league]['fixed_priority'].update(observed_evidence + domestic_evidence)
         observed = {key for row in current_source_rows
                     for key in row['values']
                     if key != 'matches' or row['reported_appearance_count_consistent']}
