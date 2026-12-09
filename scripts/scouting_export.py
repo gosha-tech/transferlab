@@ -115,6 +115,7 @@ def observed_row(row, season, as_of):
     values = {key: stat[key] for key in FIELDS if measured(stat.get(key)) and stat[key] >= 0}
     matches = values.get('matches')
     minutes = values.get('minutes')
+    basic_match_coverage = row.get('basic_metric_match_coverage')
     starts = values.get('starts', stat.get('starts_min'))
     inconsistent = matches is not None and (
         (measured(starts) and starts > matches) or (minutes is not None and minutes > 130*matches))
@@ -162,8 +163,11 @@ def observed_row(row, season, as_of):
     return {
         'competition_id': str(row['id']), 'competition': row.get('name'),
         'provenance': provenance, 'freshness': freshness, 'values': values, 'advanced': advanced,
-        'season_total_complete': (not inconsistent and row.get('is_complete') is True
-                                  and all(key in values for key in BASIC)),
+        'basic_metric_match_coverage': basic_match_coverage,
+        'season_total_complete': (row.get('is_complete') is True and has_aligned_basics({
+            'values': values, 'reported_appearance_count_consistent': not inconsistent,
+            'basic_metric_match_coverage': basic_match_coverage,
+        })),
         'reported_appearance_count_consistent': None if matches is None else not inconsistent,
         'starts_lower_bound': stat.get('starts_min'),
     }
@@ -234,14 +238,22 @@ def export_players(root, forecasts, as_of):
 
 def has_aligned_basics(row):
     values = row['values']
+    coverage = row.get('basic_metric_match_coverage')
     return (row['reported_appearance_count_consistent']
             and all(key in values for key in BASIC)
-            and values['matches'] > 0 and values['minutes'] > 0)
+            and values['matches'] > 0 and values['minutes'] > 0
+            and (coverage is None or all(coverage.get(key) == values['matches']
+                                         for key in BASIC if key != 'matches')))
 
 
-def has_dated_basics(rows, as_of, *, recent_only=False):
+def has_dated_basics(rows, as_of, *, recent_only=False, complete_only=False,
+                     explicit_match_coverage=False):
     for row in rows:
         if recent_only and row['freshness'] != 'recent':
+            continue
+        if complete_only and not row['season_total_complete']:
+            continue
+        if explicit_match_coverage and row.get('basic_metric_match_coverage') is None:
             continue
         provenance = row['provenance']
         if provenance['source'] not in SOURCES or not has_aligned_basics(row):
@@ -275,9 +287,12 @@ def census(root, records, as_of):
     cohort = read_priority_cohort()
     priority_ids = set(cohort or ())
     evidence = {group: Counter(dict.fromkeys((
-        'players', 'current_dated_basics', 'previous_dated_basics',
+        'players', 'current_dated_basics', 'previous_dated_basics', 'previous_dated_complete_totals',
+        'previous_dated_complete_totals_with_recent_current_stats_and_club',
         'both_seasons_dated_basics', 'recent_current_club',
         'both_seasons_dated_basics_and_recent_current_club', 'current_recent_basics',
+        'current_recent_basics_with_explicit_match_coverage',
+        'current_recent_explicit_coverage_with_previous_basics_and_recent_club',
         'current_recent_basics_and_previous_dated_basics_and_recent_current_club'), 0))
         for group in ('catalog', 'fixed_priority')}
     def recent(value):
@@ -291,14 +306,24 @@ def census(root, records, as_of):
         one_aligned_competition = any(has_aligned_basics(row) for row in current_source_rows)
         current_basics = has_dated_basics(current_source_rows, as_of)
         recent_basics = has_dated_basics(current_source_rows, as_of, recent_only=True)
-        previous_basics = has_dated_basics(record['seasons'][PREVIOUS_SEASON[record['current_season']]], as_of)
+        recent_explicit = has_dated_basics(current_source_rows, as_of, recent_only=True,
+                                          explicit_match_coverage=True)
+        previous_rows = record['seasons'][PREVIOUS_SEASON[record['current_season']]]
+        previous_basics = has_dated_basics(previous_rows, as_of)
+        previous_complete = has_dated_basics(previous_rows, as_of, complete_only=True)
         club = record['club']
         recent_club = bool(club['name'] and club['source'] and recent(club['as_of']))
         observed_evidence = [key for key, present in {
             'players': True,
             'current_dated_basics': current_basics,
             'current_recent_basics': recent_basics,
+            'current_recent_basics_with_explicit_match_coverage': recent_explicit,
+            'current_recent_explicit_coverage_with_previous_basics_and_recent_club': (
+                recent_explicit and previous_basics and recent_club),
             'previous_dated_basics': previous_basics,
+            'previous_dated_complete_totals': previous_complete,
+            'previous_dated_complete_totals_with_recent_current_stats_and_club': (
+                previous_complete and recent_basics and recent_club),
             'both_seasons_dated_basics': current_basics and previous_basics,
             'recent_current_club': recent_club,
             'both_seasons_dated_basics_and_recent_current_club': current_basics and previous_basics and recent_club,

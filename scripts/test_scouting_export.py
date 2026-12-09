@@ -31,6 +31,11 @@ def main():
     assert data['advanced']['shots']['per90'] == 0 and data['advanced']['xa']['per90'] is None
     complete = dict(example, stats=dict(example['stats'], assists=0))
     assert has_dated_basics([observed_row(complete, '2025/26', now)], now)
+    assert not has_dated_basics([observed_row(complete, '2025/26', now)], now, complete_only=True)
+    provider_total = dict(complete, is_complete=True)
+    assert has_dated_basics([observed_row(provider_total, '2025/26', now)], now, complete_only=True)
+    inconsistent_total = dict(provider_total, stats=dict(provider_total['stats'], matches=1))
+    assert not has_dated_basics([observed_row(inconsistent_total, '2025/26', now)], now, complete_only=True)
     assert not has_dated_basics([data], now)
     future = dict(complete, source_as_of='2026-12-03')
     assert not has_dated_basics([observed_row(future, '2025/26', now)], now)
@@ -41,6 +46,15 @@ def main():
     assert has_dated_basics([stale, recent_partial], now)
     assert not has_dated_basics([stale, recent_partial], now, recent_only=True)
     assert has_dated_basics([recent], now, recent_only=True)
+    full_sample = dict(provider_total, basic_metric_match_coverage={'minutes': 16, 'goals': 16, 'assists': 16})
+    split_sample = dict(full_sample, basic_metric_match_coverage={'minutes': 16, 'goals': 16, 'assists': 15})
+    assert has_dated_basics([observed_row(full_sample, '2025/26', now)], now, complete_only=True)
+    split_row = observed_row(split_sample, '2025/26', now)
+    assert split_row['values']['assists'] == 0 and split_row['basic_metric_match_coverage']['assists'] == 15
+    assert not split_row['season_total_complete'] and not has_dated_basics([split_row], now)
+    assert has_dated_basics([observed_row(full_sample, '2025/26', now)], now, explicit_match_coverage=True)
+    assert not has_dated_basics([split_row], now, explicit_match_coverage=True)
+    assert not has_dated_basics([recent], now, recent_only=True, explicit_match_coverage=True)
     assert observed_row(
         {'id': 39, 'source': 'pl_catalogue', 'as_of': '2026-11-06', 'is_complete': True,
          'stats': {'starts': 12, 'minutes': 1040}}, '2026/27', now
@@ -59,6 +73,14 @@ def main():
     assert evidence['catalog']['players'] == len(players)
     assert evidence['fixed_priority']['players'] == 1000
     for group in evidence.values():
+        assert group['current_recent_basics_with_explicit_match_coverage'] <= group['current_recent_basics']
+        assert group['current_recent_explicit_coverage_with_previous_basics_and_recent_club'] <= min(
+            group['current_recent_basics_with_explicit_match_coverage'],
+            group['current_recent_basics_and_previous_dated_basics_and_recent_current_club'])
+        assert group['previous_dated_complete_totals'] <= group['previous_dated_basics']
+        assert group['previous_dated_complete_totals_with_recent_current_stats_and_club'] <= min(
+            group['previous_dated_complete_totals'],
+            group['current_recent_basics_and_previous_dated_basics_and_recent_current_club'])
         assert group['current_recent_basics'] <= group['current_dated_basics']
         assert group['current_recent_basics_and_previous_dated_basics_and_recent_current_club'] <= min(
             group['current_recent_basics'], group['both_seasons_dated_basics_and_recent_current_club'])

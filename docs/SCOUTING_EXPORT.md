@@ -33,6 +33,16 @@ competition row. The preceding season may use archival observations. The
 report also counts the intersection with current club evidence dated within
 45 days of the build. These are coverage counts for observations, which can
 include partial seasons.
+When the source reports match coverage for individual basic metrics, aligned
+basics require minutes, goals and assists to cover every counted appearance.
+The exported row preserves partial observations and their match counts in
+`basic_metric_match_coverage` when available.
+The report separately counts recent current rows with explicit match coverage
+for all basic metrics. The combined count also requires dated basic observations
+from the preceding season and recent current club evidence.
+`previous_dated_complete_totals` requires one dated competition row marked
+complete by its provider through the snapshot date. The corresponding combined
+count also requires fresh current statistics and recent current club evidence.
 The report also counts players whose current basic statistics meet the source's
 freshness window. The same recent competition row must supply all four basic
 fields. The combined count also requires dated basic statistics in the preceding
