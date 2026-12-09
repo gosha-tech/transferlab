@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-08T20:41:00.765244+00:00",
+  "as_of": "2026-12-09T05:30:35.703065+00:00",
   "season": "2026/27",
   "status": "partial",
   "verified_current_sources": [
@@ -9,10 +9,10 @@
   ],
   "providers": {
     "pitchapi": {
-      "snapshot_as_of": "2026-12-08T20:37:24+00:00",
+      "snapshot_as_of": "2026-12-09T05:27:43+00:00",
       "recent_match_as_of": "2026-12-08",
-      "verified_match_reports": 173,
-      "changed_match_reports": 171,
+      "verified_match_reports": 30,
+      "changed_match_reports": 8,
       "current_competitions": [
         "2. Bundesliga",
         "Allsvenskan",
@@ -37,13 +37,13 @@
         "UEFA Europa League"
       ],
       "reported_errors": 0,
-      "backfill_incomplete": true,
+      "backfill_incomplete": false,
       "step_outcome": "success",
       "verified_current_retrieval": true
     },
     "premier_league": {
-      "snapshot_as_of": "2026-12-07T11:16:48+00:00",
-      "retrieved_at": "2026-12-08T20:37:25+00:00",
+      "snapshot_as_of": "2026-12-08T21:46:06+00:00",
+      "retrieved_at": "2026-12-09T05:27:45+00:00",
       "matched_players": 665,
       "source_export_advanced": true,
       "step_outcome": "success",
