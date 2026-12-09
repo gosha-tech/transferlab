@@ -162,6 +162,15 @@ COUNTRY_COMPETITIONS = {
     'ligaprofesional': {'argentina': 'Argentine Primera División',
                         'ar': 'Argentine Primera División'},
     'jleague': {'japan': 'J1 League', 'jp': 'J1 League'},
+    'serieb': {'italy': 'Serie B', 'it': 'Serie B'},
+    'superleague': {'switzerland': 'Swiss Super League', 'ch': 'Swiss Super League'},
+}
+
+# The authenticated catalogue can omit country and supply these provider codes.
+PROVIDER_COUNTRY_CODES = {
+    'arg': 'ar', 'aus': 'au', 'aut': 'at', 'bel': 'be', 'bra': 'br',
+    'cze': 'cz', 'den': 'dk', 'fra': 'fr', 'ger': 'de', 'gre': 'gr',
+    'ita': 'it', 'jpn': 'jp', 'rou': 'ro', 'rus': 'ru', 'srb': 'rs', 'sui': 'ch',
 }
 def norm(v):
     text=unicodedata.normalize('NFKD',str(v or '').casefold())
@@ -306,9 +315,11 @@ def provider_competition(league):
     if name in COUNTRY_COMPETITIONS:
         country = league.get('country')
         values = (country.get('name'), country.get('code')) if isinstance(country, dict) else (country,)
+        countries = {norm(value) for value in (*values, league.get('country_code'))}
         scoped = COUNTRY_COMPETITIONS[name]
-        return next((scoped[norm(value)] for value in (*values, league.get('country_code'))
-                     if norm(value) in scoped), None)
+        matches = {scoped[code] for raw in countries
+                   if (code := PROVIDER_COUNTRY_CODES.get(raw, raw)) in scoped}
+        return next(iter(matches)) if len(matches) == 1 else None
     return next((canonical for canonical, names in TARGETS.items()
                  if name in {norm(value) for value in names}), None)
 
@@ -770,6 +781,25 @@ def test():
     ]
     for name, country, expected in cases:
         assert provider_competition({'name': name, 'country': country}) == expected
+    for name, code, expected in (
+        ('First Division A', 'BEL', 'Belgian Pro League'),
+        ('Superligaen', 'DEN', 'Danish Superliga'),
+        ('Super League 1', 'GRE', 'Greek Super League'),
+        ('1. Liga', 'CZE', 'Czech First League'),
+        ('1. liga', 'SVK', None),
+        ('Serie A', 'BRA', 'Brasileirão'),
+        ('Serie B', 'ITA', 'Serie B'),
+        ('Serie B', 'BRA', None),
+        ('Super League', 'SUI', 'Swiss Super League'),
+        ('Super League', 'CHN', None),
+        ('Super Liga', 'SRB', 'Serbian SuperLiga'),
+        ('Liga I', 'ROU', 'Romanian SuperLiga'),
+        ('A-League', 'AUS', 'A-League Men'),
+        ('Liga Profesional', 'ARG', 'Argentine Primera División'),
+        ('J. League', 'JPN', 'J1 League'),
+    ):
+        assert provider_competition({'name': name, 'country_code': code}) == expected
+    assert provider_competition({'name':'Serie A','country':'Italy','country_code':'BRA'}) is None
     sample = {'matches': {
         'm_TEST01': {'league_id': 'l_2Mh0jT', 'league': 'Premier League', 'season': '2026/27', 'competition_id': 39},
         'm_TEST02': {'league_id': 'l_3zsMpo', 'league': 'Bundesliga', 'season': '2026/27', 'competition_id': 78},
