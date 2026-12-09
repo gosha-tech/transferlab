@@ -293,6 +293,8 @@ def census(root, records, as_of):
         'both_seasons_dated_basics_and_recent_current_club', 'current_recent_basics',
         'current_recent_basics_with_explicit_match_coverage',
         'current_recent_explicit_coverage_with_previous_basics_and_recent_club',
+        'previous_dated_basics_with_explicit_match_coverage',
+        'both_seasons_explicit_match_coverage_with_recent_current_stats_and_club',
         'current_recent_basics_and_previous_dated_basics_and_recent_current_club'), 0))
         for group in ('catalog', 'fixed_priority')}
     def recent(value):
@@ -310,6 +312,7 @@ def census(root, records, as_of):
                                           explicit_match_coverage=True)
         previous_rows = record['seasons'][PREVIOUS_SEASON[record['current_season']]]
         previous_basics = has_dated_basics(previous_rows, as_of)
+        previous_explicit = has_dated_basics(previous_rows, as_of, explicit_match_coverage=True)
         previous_complete = has_dated_basics(previous_rows, as_of, complete_only=True)
         club = record['club']
         recent_club = bool(club['name'] and club['source'] and recent(club['as_of']))
@@ -321,6 +324,9 @@ def census(root, records, as_of):
             'current_recent_explicit_coverage_with_previous_basics_and_recent_club': (
                 recent_explicit and previous_basics and recent_club),
             'previous_dated_basics': previous_basics,
+            'previous_dated_basics_with_explicit_match_coverage': previous_explicit,
+            'both_seasons_explicit_match_coverage_with_recent_current_stats_and_club': (
+                recent_explicit and previous_explicit and recent_club),
             'previous_dated_complete_totals': previous_complete,
             'previous_dated_complete_totals_with_recent_current_stats_and_club': (
                 previous_complete and recent_basics and recent_club),

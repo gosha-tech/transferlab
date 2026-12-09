@@ -40,6 +40,9 @@ The exported row preserves partial observations and their match counts in
 The report separately counts recent current rows with explicit match coverage
 for all basic metrics. The combined count also requires dated basic observations
 from the preceding season and recent current club evidence.
+The report also counts explicit match coverage in the preceding season and
+the profiles that meet this requirement in both seasons, with fresh current
+statistics and recent current club evidence.
 `previous_dated_complete_totals` requires one dated competition row marked
 complete by its provider through the snapshot date. The corresponding combined
 count also requires fresh current statistics and recent current club evidence.

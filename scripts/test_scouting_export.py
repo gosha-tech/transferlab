@@ -73,6 +73,10 @@ def main():
     assert evidence['catalog']['players'] == len(players)
     assert evidence['fixed_priority']['players'] == 1000
     for group in evidence.values():
+        assert group['previous_dated_basics_with_explicit_match_coverage'] <= group['previous_dated_basics']
+        assert group['both_seasons_explicit_match_coverage_with_recent_current_stats_and_club'] <= min(
+            group['previous_dated_basics_with_explicit_match_coverage'],
+            group['current_recent_explicit_coverage_with_previous_basics_and_recent_club'])
         assert group['current_recent_basics_with_explicit_match_coverage'] <= group['current_recent_basics']
         assert group['current_recent_explicit_coverage_with_previous_basics_and_recent_club'] <= min(
             group['current_recent_basics_with_explicit_match_coverage'],
