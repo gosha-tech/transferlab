@@ -323,6 +323,9 @@ def provider_competition(league):
     return next((canonical for canonical, names in TARGETS.items()
                  if name in {norm(value) for value in names}), None)
 
+REJECTED_PLAYER_LINKS = {('p_0G2VWO', 'tm-player-328429')}
+
+
 def normalize_snapshot(snapshot):
     """Correct known country collisions without overwriting the source cache."""
     matches = {}
@@ -345,6 +348,11 @@ def normalize_snapshot(snapshot):
             match = dict(match, league=corrected, competition_id=LEAGUE_IDS[corrected])
             if match.get('season'):
                 catalogue.add((corrected, match['season']))
+        players = match.get('players') or []
+        verified = [row for row in players if not isinstance(row, dict) or
+                    (row.get('pitch_id'), row.get('player_id')) not in REJECTED_PLAYER_LINKS]
+        if len(verified) != len(players):
+            match = dict(match, players=verified)
         matches[key] = match
         if match.get('season'):
             season_players[match['season']].update(row['player_id'] for row in match.get('players') or []
@@ -424,6 +432,8 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,
         if current is None:
             continue
         sid=str(current['id'])
+        if (pid, sid) in REJECTED_PLAYER_LINKS:
+            continue
         metrics=parse_groups(entry.get('stats'))
         if not metrics:
             continue
