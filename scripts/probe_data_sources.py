@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 from api_football import ApiError, ApiFootball, NoRedirect, year_tests
-from sync_pitchapi import discover
+from sync_pitchapi import discover, provider_competition
 
 OPENER = urllib.request.build_opener(NoRedirect())
 CHECK_LEAGUES = {
@@ -63,6 +63,32 @@ def data(result):
     return result.get('data') if isinstance(result, dict) else None
 
 
+def pitch_catalogue_evidence(catalogue):
+    """Retain only public competition identity fields from the authenticated catalogue."""
+    def label(value):
+        return value[:100] if isinstance(value, str) else None
+
+    evidence = []
+    for league in catalogue.get('leagues') or ():
+        if not isinstance(league, dict) or not re.fullmatch(r'l_[A-Za-z0-9]{6}', str(league.get('id') or '')):
+            continue
+        country = league.get('country')
+        if isinstance(country, dict):
+            country = {field: label(country.get(field))
+                       for field in ('name', 'code', 'alpha2', 'alpha3', 'iso_code')}
+        else:
+            country = label(country)
+        evidence.append({
+            'league_id': league['id'], 'name': label(league.get('name')),
+            'country': country, 'country_code': label(league.get('country_code')),
+            'current_season': label(league.get('current_season')),
+            'seasons': [item for item in league.get('seasons') or ()
+                        if isinstance(item, str) and re.fullmatch(r'20\d{2}(?:/20\d{2})?', item)],
+            'site_competition': provider_competition(league),
+        })
+    return evidence
+
+
 def check_pitch(key):
     if not key:
         return {'status': 'secret_missing'}
@@ -77,6 +103,7 @@ def check_pitch(key):
     report = {'catalogue': status, 'provider_competitions': len(items.get('leagues') or ()),
               'mapped_competition_seasons': dict(sorted(season_counts.items())),
               'unmapped_check_leagues': sorted(CHECK_LEAGUES-{name for name, _, _ in tasks}),
+              'catalogue_identity': pitch_catalogue_evidence(items),
               'league_checks': [], 'status': 'available'}
     sample = None
     for name, league_id, season in tasks:
