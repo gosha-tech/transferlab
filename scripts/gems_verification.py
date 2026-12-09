@@ -50,9 +50,8 @@ def current_stat_evidence(root, as_of):
         season = '2026' if player.get('league') in CALENDAR else '2026/27'
         rows = (root.get('liveTournamentStats', {}).get(season) or {}).get(pid) or ()
         measured = {}
-        last_day = None
         for row in rows:
-            day = valid_date(row.get('last_match_date') or row.get('as_of'))
+            day = valid_date(row.get('last_match_date') or row.get('source_as_of') or row.get('as_of'))
             if (row.get('source') not in CURRENT_STATS_SOURCES or not day
                     or not 0 <= (as_of-day).days <= CURRENT_STATS_MAX_AGE_DAYS):
                 continue
@@ -63,12 +62,12 @@ def current_stat_evidence(root, as_of):
             if not competition or not minutes or not matches or minutes > 130*matches:
                 continue
             key = str(competition)
-            measured[key] = max(minutes, measured.get(key, 0))
-            last_day = max(day, last_day) if last_day else day
+            observation = (minutes, day)
+            measured[key] = max(observation, measured.get(key, observation))
         if measured:
             club_day = current_club_date(player, as_of)
-            result[pid] = {'minutes': round(sum(measured.values()), 3),
-                           'as_of': last_day.isoformat(),
+            result[pid] = {'minutes': round(sum(minutes for minutes, _ in measured.values()), 3),
+                           'as_of': max(day for _, day in measured.values()).isoformat(),
                            'club_as_of': club_day.isoformat() if club_day else None}
     return result
 

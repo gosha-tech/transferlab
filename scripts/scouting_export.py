@@ -239,8 +239,10 @@ def has_aligned_basics(row):
             and values['matches'] > 0 and values['minutes'] > 0)
 
 
-def has_dated_basics(rows, as_of):
+def has_dated_basics(rows, as_of, *, recent_only=False):
     for row in rows:
+        if recent_only and row['freshness'] != 'recent':
+            continue
         provenance = row['provenance']
         if provenance['source'] not in SOURCES or not has_aligned_basics(row):
             continue
@@ -262,17 +264,21 @@ def census(root, records, as_of):
     profile_fields = Counter(dict.fromkeys(
         ('position', 'verified_position', 'position_verified_last_45_days', 'club_with_source',
          'club_verified_last_45_days', 'verified_loan', 'verified_loan_return',
-         'verified_permanent_transfer', 'current_contract', 'archival_contract',
-         'licensed_photo', 'dated_model_valuation', 'rights_reviewed_independent_market',
+         'verified_permanent_transfer', 'current_contract', 'current_contract_dated_source',
+         'current_contract_source_last_45_days', 'archival_contract',
+         'licensed_photo', 'dated_model_valuation', 'dated_model_valuation_with_index',
+         'dated_model_valuation_with_recent_evidence_at_forecast', 'rights_reviewed_independent_market',
          'dated_archival_market',
          'both_valuation_inputs'), 0))
+    priority_profile_fields = profile_fields.copy()
     current_player_freshness = Counter(dict.fromkeys(('recent', 'stale', 'unknown', 'missing'), 0))
     cohort = read_priority_cohort()
     priority_ids = set(cohort or ())
     evidence = {group: Counter(dict.fromkeys((
         'players', 'current_dated_basics', 'previous_dated_basics',
         'both_seasons_dated_basics', 'recent_current_club',
-        'both_seasons_dated_basics_and_recent_current_club'), 0))
+        'both_seasons_dated_basics_and_recent_current_club', 'current_recent_basics',
+        'current_recent_basics_and_previous_dated_basics_and_recent_current_club'), 0))
         for group in ('catalog', 'fixed_priority')}
     def recent(value):
         day=parse_day(value)
@@ -284,16 +290,20 @@ def census(root, records, as_of):
         current_source_rows = [r for r in current if r['freshness'] != 'historical']
         one_aligned_competition = any(has_aligned_basics(row) for row in current_source_rows)
         current_basics = has_dated_basics(current_source_rows, as_of)
+        recent_basics = has_dated_basics(current_source_rows, as_of, recent_only=True)
         previous_basics = has_dated_basics(record['seasons'][PREVIOUS_SEASON[record['current_season']]], as_of)
         club = record['club']
         recent_club = bool(club['name'] and club['source'] and recent(club['as_of']))
         observed_evidence = [key for key, present in {
             'players': True,
             'current_dated_basics': current_basics,
+            'current_recent_basics': recent_basics,
             'previous_dated_basics': previous_basics,
             'both_seasons_dated_basics': current_basics and previous_basics,
             'recent_current_club': recent_club,
             'both_seasons_dated_basics_and_recent_current_club': current_basics and previous_basics and recent_club,
+            'current_recent_basics_and_previous_dated_basics_and_recent_current_club': (
+                recent_basics and previous_basics and recent_club),
         }.items() if present]
         evidence['catalog'].update(observed_evidence)
         if record['player_id'] in priority_ids:
@@ -328,7 +338,15 @@ def census(root, records, as_of):
                     bucket=competition_samples[season][competition]
                     bucket['profiles_with_observations']+=1
                     bucket.update(fields)
-        profile_fields.update(key for key, value in {
+        contract = record['contract']
+        contract_day = parse_day(contract['current_as_of'])
+        dated_contract = (contract['current_until'] and contract['current_source']
+                          and contract_day is not None and contract_day.date() <= as_of.date())
+        forecast = record['model_valuation'] or {}
+        forecast_day = parse_day(forecast.get('as_of'))
+        forecast_evidence_day = parse_day(forecast.get('evidence_as_of'))
+        forecast_index = forecast.get('index')
+        observed_profile_fields = [key for key, value in {
             'position': record['position'], 'club_with_source': record['club']['source'],
             'club_verified_last_45_days': record['club']['source'] and recent(record['club']['as_of']),
             'verified_position': record['position_verified'] and record['position_source'],
@@ -337,13 +355,22 @@ def census(root, records, as_of):
             'verified_loan': (record['registration_evidence'] or {}).get('status')=='on_loan',
             'verified_loan_return': (record['registration_evidence'] or {}).get('status')=='returned_from_loan',
             'verified_permanent_transfer': (record['registration_evidence'] or {}).get('status')=='permanent_transfer',
-            'current_contract': record['contract']['current_until'],
-            'archival_contract': record['contract']['archive_until'],
+            'current_contract': contract['current_until'],
+            'current_contract_dated_source': dated_contract,
+            'current_contract_source_last_45_days': dated_contract and recent(contract['current_as_of']),
+            'archival_contract': contract['archive_until'],
             'licensed_photo': record['photo'], 'dated_model_valuation': record['model_valuation'],
+            'dated_model_valuation_with_index': measured(forecast_index) and 0 <= forecast_index <= 100,
+            'dated_model_valuation_with_recent_evidence_at_forecast': (
+                forecast_day and forecast_evidence_day
+                and 0 <= (forecast_day.date() - forecast_evidence_day.date()).days <= 45),
             'rights_reviewed_independent_market': record['independent_market_value'],
             'dated_archival_market': record['archival_market_observation'],
             'both_valuation_inputs': record['model_valuation'] and record['independent_market_value'],
-        }.items() if value)
+        }.items() if value]
+        profile_fields.update(observed_profile_fields)
+        if record['player_id'] in priority_ids:
+            priority_profile_fields.update(observed_profile_fields)
     priority = priority_coverage(root, cohort_ids=cohort)
     names_and_birthdays = Counter((norm(p['name']), p['birth_date'])
                                  for p in records if p['birth_date'])
@@ -363,6 +390,7 @@ def census(root, records, as_of):
         'current_player_freshness': dict(current_player_freshness),
         'all_roster_players_by_season_and_field': dict(seasons),
         'profile_fields': dict(profile_fields),
+        'priority_profile_fields': dict(priority_profile_fields) if cohort is not None else None,
         'current_by_position': dict(positions), 'current_by_league': dict(leagues),
         'season_fields_by_profile_league': {
             league: {'profiles': leagues[league]['players'], 'seasons': seasons}

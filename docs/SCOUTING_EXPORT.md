@@ -33,6 +33,19 @@ competition row. The preceding season may use archival observations. The
 report also counts the intersection with current club evidence dated within
 45 days of the build. These are coverage counts for observations, which can
 include partial seasons.
+The report also counts players whose current basic statistics meet the source's
+freshness window. The same recent competition row must supply all four basic
+fields. The combined count also requires dated basic statistics in the preceding
+season and recent evidence of the current club.
+
+`profile_fields` counts coverage across the catalog. `priority_profile_fields`
+uses the same definitions for the fixed cohort, including sourced positions,
+contract terms, licensed photos, independent market values and dated archival
+observations. Its denominator is the fixed cohort size in `two_season_evidence`.
+The contract census separates recorded current terms from terms backed by a
+dated current source. It also counts source observations dated within 45 days
+of the build. This window measures the age of the evidence, independently of
+the announced expiry date or the precision of the term.
 
 CI publishes the aggregate report as the **scouting-coverage** artifact. Local
 records are for research on the worker machine. Check each provider's terms and

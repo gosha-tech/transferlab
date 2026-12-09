@@ -31,6 +31,22 @@ competition, club tier and contract evidence. The runtime audit groups
 coverage and observed results by each of those inputs. Age, club and league
 group averages reflect different player populations.
 
+The scouting coverage report counts saved valuations with a recorded index
+from 0 to 100 and those with evidence dated within 45 days before or on the
+forecast date. It reports both counts for the fixed priority cohort and the
+full catalog. These counts describe archived forecasts and their recorded
+inputs. The runtime audit measures the model on a new build.
+The capture takes the latest date among the competition observations that
+contribute to its current minutes total. A smaller duplicate observation cannot
+advance that date. The last match date takes precedence over snapshot dates.
+Capture accepts a calendar date only if it is on or before the forecast date.
+Missing, invalid and future evidence dates remain blank in the coverage export
+and are omitted from new archive entries.
+The capture summary reports index and valuation availability, including profiles
+with an index and no valuation. `fixed_priority` repeats the same measures and
+missing reasons for the fixed cohort. It is empty when the complete cohort is
+unavailable in the capture.
+
 The archival market prior affected 772 valuations on the pre-fix audit.
 Its median weight was 74.5%. The median absolute shift from the unblended
 amount was €8.407m, with a shift of at least €10m for 321 profiles.

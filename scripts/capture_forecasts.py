@@ -16,6 +16,7 @@ import pathlib
 import re
 import shutil
 import threading
+from beta_readiness import read_priority_cohort
 from snapshot_storage import read_snapshot, write_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -24,6 +25,18 @@ SITE=ROOT/'_site'
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args):pass
+
+
+def validated_evidence_day(value, forecast_day):
+    if not isinstance(value, str) or not isinstance(forecast_day, str):
+        return None
+    try:
+        observed = dt.date.fromisoformat(value)
+        forecast = dt.date.fromisoformat(forecast_day)
+    except ValueError:
+        return None
+    return value if observed.isoformat() == value and observed <= forecast else None
+
 
 def record(value,archive):
     day=str(value.get('as_of') or '')
@@ -49,7 +62,10 @@ def record(value,archive):
         clean[str(pid)]={'eur_m':round(float(amount),2),
             'index':entry.get('index'),
             'club':str(entry['club'])}
-        for field in ('coverage','evidence_as_of','index_confidence','role','league','age'):
+        evidence_day = validated_evidence_day(entry.get('evidence_as_of'), day)
+        if evidence_day is not None:
+            clean[str(pid)]['evidence_as_of'] = evidence_day
+        for field in ('coverage','index_confidence','role','league','age'):
             if entry.get(field) is not None:
                 clean[str(pid)][field]=entry[field]
     if len(clean)<300:raise RuntimeError('Too few validated forecasts')
@@ -91,12 +107,34 @@ def capture():
           'days,',len(saved['snapshots'][-1]['forecasts']),'player quotes; version',
           saved['snapshots'][-1]['model_version'])
 
+def coverage_totals(rows, evidence_days):
+    return {
+        'players':len(rows), 'with_index':sum(r.get('index') is not None for r in rows),
+        'with_valuation':sum(r.get('eur_m') is not None for r in rows),
+        'missing_index':sum(r.get('index') is None for r in rows),
+        'missing_valuation':sum(r.get('eur_m') is None for r in rows),
+        'index_without_valuation':sum(r.get('index') is not None and r.get('eur_m') is None for r in rows),
+        'statuses':dict(Counter(r['status'] for r in rows)),
+        'missing_reasons':dict(Counter(r['missing_reason'] for r in rows if r.get('missing_reason'))),
+        'with_dated_current_evidence':sum(day is not None for day in evidence_days),
+    }
+
+
 def publish_coverage(result, destination=SITE/'data'):
     """Publish a full census, including profiles without defensible estimates."""
     rows=result.get('census') or []
     if not rows or len({str(r['id']) for r in rows})!=len(rows):
         raise RuntimeError('Model census missing or contains duplicate player IDs')
-    counts=Counter(r['status'] for r in rows)
+    forecast_day = result.get('as_of')
+    evidence_days = [validated_evidence_day(row.get('evidence_as_of'), forecast_day) for row in rows]
+    cohort = read_priority_cohort()
+    priority = None
+    if cohort is not None:
+        priority_ids = set(cohort)
+        priority_rows = [row for row in rows if str(row['id']) in priority_ids]
+        priority_days = [day for row, day in zip(rows, evidence_days) if str(row['id']) in priority_ids]
+        if len(priority_rows) == len(cohort):
+            priority = coverage_totals(priority_rows, priority_days)
     leagues=defaultdict(lambda: {'players':0,'with_index':0,'with_valuation':0})
     for r in rows:
         group=leagues[r.get('league') or 'Unknown']
@@ -104,13 +142,8 @@ def publish_coverage(result, destination=SITE/'data'):
         group['with_index']+=int(r.get('index') is not None)
         group['with_valuation']+=int(r.get('eur_m') is not None)
     summary={'as_of':result.get('as_of'),'model_version':result.get('model_version'),
-        'players':len(rows),'with_index':sum(r.get('index') is not None for r in rows),
-        'with_valuation':sum(r.get('eur_m') is not None for r in rows),
-        'missing_index':sum(r.get('index') is None for r in rows),
-        'missing_valuation':sum(r.get('eur_m') is None for r in rows),
-        'statuses':dict(counts),'leagues':dict(sorted(leagues.items())),
-        'missing_reasons':dict(Counter(r['missing_reason'] for r in rows if r.get('missing_reason'))),
-        'with_dated_current_evidence':sum(bool(r.get('evidence_as_of')) for r in rows)}
+        **coverage_totals(rows, evidence_days), 'fixed_priority':priority,
+        'leagues':dict(sorted(leagues.items()))}
     destination.mkdir(parents=True,exist_ok=True)
     (destination/'model_coverage.json').write_text(
         json.dumps(summary,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
@@ -119,9 +152,10 @@ def publish_coverage(result, destination=SITE/'data'):
                 'current_evidence_minutes','evidence_as_of','index_confidence','status','missing_reason']
         writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore')
         writer.writeheader()
-        for row in rows:
+        for row, evidence_day in zip(rows, evidence_days):
             # Spreadsheet-safe text fields from external provider records.
             safe=dict(row)
+            safe['evidence_as_of'] = evidence_day
             for k in ('id','name','club','league'):
                 v=str(safe.get(k) or '')
                 safe[k]="'"+v if v.startswith(('=','+','-','@','\t','\r','\n')) else v
@@ -131,24 +165,47 @@ def publish_coverage(result, destination=SITE/'data'):
     return summary
 
 def selftest():
-    today=dt.datetime.now(dt.timezone.utc).date().isoformat()
+    now=dt.datetime.now(dt.timezone.utc).date()
+    today=now.isoformat()
+    tomorrow=(now+dt.timedelta(days=1)).isoformat()
     rows={str(i):{'eur_m':30+i*.01,'club':'West Ham United','index':70}
           for i in range(350)}
+    rows['0']['evidence_as_of']=today
+    rows['1']['evidence_as_of']=tomorrow
+    rows['2']['evidence_as_of']='2026-02-30'
     one=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'beta'},
                {'snapshots':[]})
     assert len(one['snapshots'])==1
+    saved=one['snapshots'][0]['forecasts']
+    assert saved['0']['evidence_as_of']==today
+    assert all('evidence_as_of' not in saved[pid] for pid in ('1','2','3'))
     twice=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'later-run'},
                  one)
     assert twice==one
     from tempfile import TemporaryDirectory
+    from unittest.mock import patch
     with TemporaryDirectory() as folder:
-        report=publish_coverage({'as_of':today,'census':[
-            {'id':'1','name':'A','league':'L','index':75,'eur_m':12,'status':'model'},
+        census={'as_of':today,'census':[
+            {'id':'1','name':'A','league':'L','index':75,'eur_m':12,'status':'model','evidence_as_of':today},
             {'id':'2','name':'B','league':'L','index':None,'eur_m':None,
-             'status':'insufficient_evidence'}]},pathlib.Path(folder))
-        assert report['players']==2 and report['with_index']==1
+             'status':'insufficient_evidence','evidence_as_of':tomorrow},
+            {'id':'3','league':'L','index':0,'eur_m':None,'status':'index_only',
+             'missing_reason':'valuation_inputs_incomplete'}]}
+        with patch(f'{__name__}.read_priority_cohort', return_value=['2','3']):
+            report=publish_coverage(census,pathlib.Path(folder))
+        assert report['players']==3 and report['with_index']==2
         assert report['with_valuation']==1
-        assert report['leagues']['L']['players']==2
+        assert report['leagues']['L']['players']==3
+        assert report['with_dated_current_evidence']==1
+        assert report['fixed_priority']['players']==2
+        assert report['fixed_priority']['missing_index']==1
+        assert report['fixed_priority']['missing_valuation']==2
+        assert report['fixed_priority']['index_without_valuation']==1
+        assert report['fixed_priority']['missing_reasons']=={'valuation_inputs_incomplete':1}
+        with (pathlib.Path(folder)/'player_model_coverage.csv').open(encoding='utf-8',newline='') as f:
+            assert [row['evidence_as_of'] for row in csv.DictReader(f)]==[today,'','']
+        with patch(f'{__name__}.read_priority_cohort', return_value=['2','missing']):
+            assert publish_coverage(census,pathlib.Path(folder))['fixed_priority'] is None
     print('Dated model forecast capture: no invented historical values PASS')
 
 if __name__=='__main__':

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from audit_coverage import load_site
+from beta_readiness import read_priority_cohort
 from scouting_export import (ROOT, census, export_players, has_dated_basics, latest_forecasts, observed_row,
                              write_dataset)
 from source_health import parse_day
@@ -33,6 +34,13 @@ def main():
     assert not has_dated_basics([data], now)
     future = dict(complete, source_as_of='2026-12-03')
     assert not has_dated_basics([observed_row(future, '2025/26', now)], now)
+    stale = observed_row(dict(complete, source='pitchapi_partial'), '2026/27', now)
+    recent = observed_row(dict(complete, source='pitchapi_partial', source_as_of='2026-12-01'),
+                          '2026/27', now)
+    recent_partial = dict(recent, values=data['values'])
+    assert has_dated_basics([stale, recent_partial], now)
+    assert not has_dated_basics([stale, recent_partial], now, recent_only=True)
+    assert has_dated_basics([recent], now, recent_only=True)
     assert observed_row(
         {'id': 39, 'source': 'pl_catalogue', 'as_of': '2026-11-06', 'is_complete': True,
          'stats': {'starts': 12, 'minutes': 1040}}, '2026/27', now
@@ -51,6 +59,9 @@ def main():
     assert evidence['catalog']['players'] == len(players)
     assert evidence['fixed_priority']['players'] == 1000
     for group in evidence.values():
+        assert group['current_recent_basics'] <= group['current_dated_basics']
+        assert group['current_recent_basics_and_previous_dated_basics_and_recent_current_club'] <= min(
+            group['current_recent_basics'], group['both_seasons_dated_basics_and_recent_current_club'])
         assert group['both_seasons_dated_basics_and_recent_current_club'] <= min(
             group['both_seasons_dated_basics'], group['recent_current_club'])
         assert group['both_seasons_dated_basics'] <= min(
@@ -58,6 +69,35 @@ def main():
     assert sum(report['current_status'].values()) == len(players)
     assert sum(report['current_player_freshness'].values()) == len(players)
     assert report['profile_fields']['rights_reviewed_independent_market'] == len(root['hiddenGemsMarket'])
+    priority_fields = report['priority_profile_fields']
+    assert priority_fields.keys() == report['profile_fields'].keys()
+    assert all(count <= min(1000, report['profile_fields'][key])
+               for key, count in priority_fields.items())
+    priority_ids = set(read_priority_cohort())
+    priority_players = [p for p in players if p['player_id'] in priority_ids]
+    for fields, population in ((report['profile_fields'], players),
+                               (priority_fields, priority_players)):
+        saved = [p['model_valuation'] for p in population if p['model_valuation']]
+        assert fields['dated_model_valuation'] == len(saved)
+        assert fields['dated_model_valuation_with_index'] == sum(
+            type(row['index']) in (int, float) and 0 <= row['index'] <= 100 for row in saved)
+        ages_at_forecast = [(parse_day(row['as_of']).date() - day.date()).days
+                            for row in saved if (day := parse_day(row['evidence_as_of']))]
+        assert fields['dated_model_valuation_with_recent_evidence_at_forecast'] == sum(
+            0 <= age <= 45 for age in ages_at_forecast)
+        ages = []
+        for player in population:
+            contract = player['contract']
+            day = parse_day(contract['current_as_of'])
+            if contract['current_until'] and contract['current_source'] and day:
+                ages.append((built.date() - day.date()).days)
+        assert fields['current_contract_dated_source'] == sum(age >= 0 for age in ages)
+        assert fields['current_contract_source_last_45_days'] == sum(0 <= age <= 45 for age in ages)
+    for field, export_key in (
+        ('licensed_photo', 'photo'), ('dated_archival_market', 'archival_market_observation'),
+        ('rights_reviewed_independent_market', 'independent_market_value'),
+    ):
+        assert priority_fields[field] == sum(bool(p[export_key]) for p in priority_players)
     assert report['profile_fields']['club_verified_last_45_days'] <= report['profile_fields']['club_with_source']
     assert report['profile_fields']['position_verified_last_45_days'] <= report['profile_fields']['verified_position']
 
