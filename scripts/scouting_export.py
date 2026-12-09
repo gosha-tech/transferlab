@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = 1
 SEASONS = ('2026/27', '2025/26', '2024/25', '2026', '2025', '2024')
 BASIC = ('matches', 'minutes', 'goals', 'assists')
+PREVIOUS_SEASON = {'2026/27': '2025/26', '2026': '2025'}
 FIELDS = (*BASIC, 'starts', 'yellow_cards', 'red_cards', *ADVANCED_METRICS)
 SOURCES = {
     'pitchapi_partial': ('https://pitchapi.dev/', 4),
@@ -231,6 +232,24 @@ def export_players(root, forecasts, as_of):
         }
 
 
+def has_aligned_basics(row):
+    values = row['values']
+    return (row['reported_appearance_count_consistent']
+            and all(key in values for key in BASIC)
+            and values['matches'] > 0 and values['minutes'] > 0)
+
+
+def has_dated_basics(rows, as_of):
+    for row in rows:
+        provenance = row['provenance']
+        if provenance['source'] not in SOURCES or not has_aligned_basics(row):
+            continue
+        day = parse_day(provenance['last_match_date'] or provenance['as_of'])
+        if day is not None and day.date() <= as_of.date():
+            return True
+    return False
+
+
 def census(root, records, as_of):
     seasons = {season: Counter(dict.fromkeys(FIELDS, 0)) for season in SEASONS}
     current_fields = Counter(dict.fromkeys(FIELDS, 0))
@@ -248,6 +267,13 @@ def census(root, records, as_of):
          'dated_archival_market',
          'both_valuation_inputs'), 0))
     current_player_freshness = Counter(dict.fromkeys(('recent', 'stale', 'unknown', 'missing'), 0))
+    cohort = read_priority_cohort()
+    priority_ids = set(cohort or ())
+    evidence = {group: Counter(dict.fromkeys((
+        'players', 'current_dated_basics', 'previous_dated_basics',
+        'both_seasons_dated_basics', 'recent_current_club',
+        'both_seasons_dated_basics_and_recent_current_club'), 0))
+        for group in ('catalog', 'fixed_priority')}
     def recent(value):
         day=parse_day(value)
         return day is not None and 0<=(as_of.date()-day.date()).days<=45
@@ -256,12 +282,22 @@ def census(root, records, as_of):
         league = record['club']['league'] or 'Unknown'
         current = record['seasons'][record['current_season']]
         current_source_rows = [r for r in current if r['freshness'] != 'historical']
-        one_aligned_competition = any(
-            row['reported_appearance_count_consistent']
-            and all(key in row['values'] for key in BASIC)
-            and row['values']['matches'] > 0 and row['values']['minutes'] > 0
-            for row in current_source_rows
-        )
+        one_aligned_competition = any(has_aligned_basics(row) for row in current_source_rows)
+        current_basics = has_dated_basics(current_source_rows, as_of)
+        previous_basics = has_dated_basics(record['seasons'][PREVIOUS_SEASON[record['current_season']]], as_of)
+        club = record['club']
+        recent_club = bool(club['name'] and club['source'] and recent(club['as_of']))
+        observed_evidence = [key for key, present in {
+            'players': True,
+            'current_dated_basics': current_basics,
+            'previous_dated_basics': previous_basics,
+            'both_seasons_dated_basics': current_basics and previous_basics,
+            'recent_current_club': recent_club,
+            'both_seasons_dated_basics_and_recent_current_club': current_basics and previous_basics and recent_club,
+        }.items() if present]
+        evidence['catalog'].update(observed_evidence)
+        if record['player_id'] in priority_ids:
+            evidence['fixed_priority'].update(observed_evidence)
         observed = {key for row in current_source_rows
                     for key in row['values']
                     if key != 'matches' or row['reported_appearance_count_consistent']}
@@ -308,7 +344,7 @@ def census(root, records, as_of):
             'dated_archival_market': record['archival_market_observation'],
             'both_valuation_inputs': record['model_valuation'] and record['independent_market_value'],
         }.items() if value)
-    priority = priority_coverage(root, cohort_ids=read_priority_cohort())
+    priority = priority_coverage(root, cohort_ids=cohort)
     names_and_birthdays = Counter((norm(p['name']), p['birth_date'])
                                  for p in records if p['birth_date'])
     return {
@@ -317,6 +353,10 @@ def census(root, records, as_of):
         'possible_duplicate_name_birth_groups': sum(n > 1 for n in names_and_birthdays.values()),
         'priority_current_basics': {key: priority[key] for key in (
             'priority_count', 'current_verified', 'current_verified_pct', 'method')},
+        'two_season_evidence': {
+            'catalog': dict(evidence['catalog']),
+            'fixed_priority': dict(evidence['fixed_priority']) if cohort is not None else None,
+        },
         'current_status': dict(statuses), 'current_players_by_field': dict(current_fields),
         'with_basics_in_one_current_competition': sum(
             group['with_basics_in_one_current_competition'] for group in leagues.values()),

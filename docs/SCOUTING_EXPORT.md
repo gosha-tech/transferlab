@@ -25,6 +25,15 @@ The profile census counts dated club and role evidence from the latest 45 days
 separately from older sourced observations. The role may describe a broad
 position from a club roster or the most common position in recent matches.
 
+`two_season_evidence` reports the catalog and fixed priority cohort separately.
+For each player it uses the current and preceding season keys for their league
+calendar. Each season needs a dated observation from a recognized source with
+positive minutes and appearances and recorded goals and assists in one
+competition row. The preceding season may use archival observations. The
+report also counts the intersection with current club evidence dated within
+45 days of the build. These are coverage counts for observations, which can
+include partial seasons.
+
 CI publishes the aggregate report as the **scouting-coverage** artifact. Local
 records are for research on the worker machine. Check each provider's terms and
 photo attribution before reusing figures or images in a release. A licensed

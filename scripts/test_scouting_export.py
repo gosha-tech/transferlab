@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from audit_coverage import load_site
-from scouting_export import (ROOT, census, export_players, latest_forecasts, observed_row,
+from scouting_export import (ROOT, census, export_players, has_dated_basics, latest_forecasts, observed_row,
                              write_dataset)
 from source_health import parse_day
 from transfer_history import load as load_forecasts
@@ -28,6 +28,11 @@ def main():
     assert data['advanced']['xg']['source'] == 'pitchapi_partial'
     assert data['advanced']['xg']['per90'] == 1.6
     assert data['advanced']['shots']['per90'] == 0 and data['advanced']['xa']['per90'] is None
+    complete = dict(example, stats=dict(example['stats'], assists=0))
+    assert has_dated_basics([observed_row(complete, '2025/26', now)], now)
+    assert not has_dated_basics([data], now)
+    future = dict(complete, source_as_of='2026-12-03')
+    assert not has_dated_basics([observed_row(future, '2025/26', now)], now)
     assert observed_row(
         {'id': 39, 'source': 'pl_catalogue', 'as_of': '2026-11-06', 'is_complete': True,
          'stats': {'starts': 12, 'minutes': 1040}}, '2026/27', now
@@ -42,6 +47,14 @@ def main():
     players = list(export_players(root, forecasts, built))
     assert len(players) == len(root['players']) == len({p['player_id'] for p in players})
     report = census(root, players, built)
+    evidence = report['two_season_evidence']
+    assert evidence['catalog']['players'] == len(players)
+    assert evidence['fixed_priority']['players'] == 1000
+    for group in evidence.values():
+        assert group['both_seasons_dated_basics_and_recent_current_club'] <= min(
+            group['both_seasons_dated_basics'], group['recent_current_club'])
+        assert group['both_seasons_dated_basics'] <= min(
+            group['current_dated_basics'], group['previous_dated_basics'])
     assert sum(report['current_status'].values()) == len(players)
     assert sum(report['current_player_freshness'].values()) == len(players)
     assert report['profile_fields']['rights_reviewed_independent_market'] == len(root['hiddenGemsMarket'])
