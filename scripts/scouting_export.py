@@ -242,6 +242,7 @@ def has_aligned_basics(row):
     return (row['reported_appearance_count_consistent']
             and all(key in values for key in BASIC)
             and values['matches'] > 0 and values['minutes'] > 0
+            and all(values[key] % 1 == 0 for key in ('matches', 'goals', 'assists'))
             and (coverage is None or (isinstance(coverage, dict) and all(
                 type(coverage.get(key)) is int and coverage[key] == values['matches']
                 for key in BASIC if key != 'matches'))))

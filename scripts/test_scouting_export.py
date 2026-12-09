@@ -31,6 +31,9 @@ def main():
     assert data['advanced']['shots']['per90'] == 0 and data['advanced']['xa']['per90'] is None
     complete = dict(example, stats=dict(example['stats'], assists=0))
     assert has_dated_basics([observed_row(complete, '2025/26', now)], now)
+    for metric in ('matches', 'goals', 'assists'):
+        fractional = dict(complete, stats={**complete['stats'], metric: 16.5})
+        assert not has_dated_basics([observed_row(fractional, '2025/26', now)], now)
     assert not has_dated_basics([observed_row(complete, '2025/26', now)], now, complete_only=True)
     provider_total = dict(complete, is_complete=True)
     assert has_dated_basics([observed_row(provider_total, '2025/26', now)], now, complete_only=True)
