@@ -242,8 +242,9 @@ def has_aligned_basics(row):
     return (row['reported_appearance_count_consistent']
             and all(key in values for key in BASIC)
             and values['matches'] > 0 and values['minutes'] > 0
-            and (coverage is None or all(coverage.get(key) == values['matches']
-                                         for key in BASIC if key != 'matches')))
+            and (coverage is None or (isinstance(coverage, dict) and all(
+                type(coverage.get(key)) is int and coverage[key] == values['matches']
+                for key in BASIC if key != 'matches'))))
 
 
 def has_dated_basics(rows, as_of, *, recent_only=False, complete_only=False,

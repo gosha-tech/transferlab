@@ -54,6 +54,10 @@ def main():
     assert not split_row['season_total_complete'] and not has_dated_basics([split_row], now)
     assert has_dated_basics([observed_row(full_sample, '2025/26', now)], now, explicit_match_coverage=True)
     assert not has_dated_basics([split_row], now, explicit_match_coverage=True)
+    for malformed in ([], {'minutes': True, 'goals': 1, 'assists': 1}):
+        single_match = dict(full_sample, basic_metric_match_coverage=malformed,
+                            stats={'matches': 1, 'minutes': 90, 'goals': 0, 'assists': 0})
+        assert not has_dated_basics([observed_row(single_match, '2025/26', now)], now)
     assert not has_dated_basics([recent], now, recent_only=True, explicit_match_coverage=True)
     assert observed_row(
         {'id': 39, 'source': 'pl_catalogue', 'as_of': '2026-11-06', 'is_complete': True,
