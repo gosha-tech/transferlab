@@ -1253,13 +1253,13 @@ def embed(html):
     const playedRows=rows.filter(hasTournamentParticipation);
     for(const metric of ['minutes','goals','assists']){
       // A known subtotal cannot stand in for an all-competition total.
-      if(playedRows.some(row=>row.stats?.[metric]==null))
+      if(playedRows.some(row=>{
+        const covered=row.basic_metric_match_coverage?.[metric];
+        const matches=row.stats?.matches;
+        return row.stats?.[metric]==null ||
+          (Number.isInteger(covered) && Number.isInteger(matches) && covered<matches);
+      }))
         result[metric]=null;
-    }
-    if(playedRows.some(row=>Number.isInteger(row.basic_metric_match_coverage?.minutes)
-      && Number.isInteger(row.stats?.matches)
-      && row.basic_metric_match_coverage.minutes<row.stats.matches)){
-      result.minutes=null;
     }
     // The number of reported appearances must cover the SAME tournaments as
     // the summed minutes. PL season snapshots can have starts/minutes but no
