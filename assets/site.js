@@ -8,16 +8,22 @@
   const search=document.getElementById('search');
   if(search)search.setAttribute('aria-autocomplete','list');
 
+  let siteData = window.transferLabSiteData;
+  if (!siteData) {
+    const embedded = document.getElementById('embeddedData');
+    try {
+      const root = JSON.parse(embedded?.textContent || '{}');
+      siteData = {freeMatchResults: root.freeMatchResults, siteBuiltAtUTC: root.siteBuiltAtUTC};
+    } catch (_) {}
+  }
+
   function matchBoard(){
     const panel=document.getElementById('freeMatchesPanel');
     const selector=document.getElementById('freeMatchLeague');
     const host=document.getElementById('freeMatchRows');
     const attribution=document.getElementById('freeMatchSource');
-    const json=document.getElementById('embeddedData');
-    if(!panel||!selector||!host||!json)return;
-    let root;
-    try{root=JSON.parse(json.textContent);}catch{return}
-    const rows=root.freeMatchResults||{};
+    if(!panel||!selector||!host||!siteData)return;
+    const rows=siteData.freeMatchResults||{};
     const leagues=Object.keys(rows).filter(k=>Array.isArray(rows[k])&&rows[k].length).sort((a,b)=>a.localeCompare(b,'ru'));
     selector.textContent='';
     for(const league of leagues){
@@ -53,11 +59,7 @@
   // statistics every day. A long-open tab must not remain on yesterday's data.
   // Check the published build manifest periodically and when the tab resumes.
   // Do not request any API key or provider data in the browser.
-  const embedded = document.getElementById('embeddedData');
-  let loadedAt = NaN;
-  try {
-    loadedAt = Date.parse(JSON.parse(embedded?.textContent || '{}').siteBuiltAtUTC || '');
-  } catch (_) {}
+  const loadedAt = Date.parse(siteData?.siteBuiltAtUTC || '');
   let checking = false;
   async function checkForNewPlayerStats() {
     if (checking || !Number.isFinite(loadedAt) || document.hidden) return;
