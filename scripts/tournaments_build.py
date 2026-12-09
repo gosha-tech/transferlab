@@ -1256,6 +1256,11 @@ def embed(html):
       if(playedRows.some(row=>row.stats?.[metric]==null))
         result[metric]=null;
     }
+    if(playedRows.some(row=>Number.isInteger(row.basic_metric_match_coverage?.minutes)
+      && Number.isInteger(row.stats?.matches)
+      && row.basic_metric_match_coverage.minutes<row.stats.matches)){
+      result.minutes=null;
+    }
     // The number of reported appearances must cover the SAME tournaments as
     // the summed minutes. PL season snapshots can have starts/minutes but no
     // appearances; adding them to four UEFA matches is not "4 matches".
