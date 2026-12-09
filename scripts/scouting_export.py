@@ -302,6 +302,11 @@ def census(root, records, as_of):
         'both_seasons_explicit_match_coverage_with_recent_current_stats_and_club',
         'current_recent_basics_and_previous_dated_basics_and_recent_current_club'), 0))
         for group in ('catalog', 'fixed_priority')}
+    league_evidence = {
+        league: {group: counts.copy() for group, counts in evidence.items()}
+        for league in ('Greek Super League', 'Belgian Pro League', 'Danish Superliga',
+                       'Scottish Premiership', 'Russian Premier League', 'Ukrainian Premier League')
+    }
     def recent(value):
         day=parse_day(value)
         return day is not None and 0<=(as_of.date()-day.date()).days<=45
@@ -342,8 +347,12 @@ def census(root, records, as_of):
                 recent_basics and previous_basics and recent_club),
         }.items() if present]
         evidence['catalog'].update(observed_evidence)
+        if league in league_evidence:
+            league_evidence[league]['catalog'].update(observed_evidence)
         if record['player_id'] in priority_ids:
             evidence['fixed_priority'].update(observed_evidence)
+            if league in league_evidence:
+                league_evidence[league]['fixed_priority'].update(observed_evidence)
         observed = {key for row in current_source_rows
                     for key in row['values']
                     if key != 'matches' or row['reported_appearance_count_consistent']}
@@ -419,6 +428,11 @@ def census(root, records, as_of):
         'two_season_evidence': {
             'catalog': dict(evidence['catalog']),
             'fixed_priority': dict(evidence['fixed_priority']) if cohort is not None else None,
+        },
+        'two_season_evidence_by_priority_league': {
+            league: {'catalog': dict(groups['catalog']),
+                     'fixed_priority': dict(groups['fixed_priority']) if cohort is not None else None}
+            for league, groups in league_evidence.items()
         },
         'current_status': dict(statuses), 'current_players_by_field': dict(current_fields),
         'with_basics_in_one_current_competition': sum(
