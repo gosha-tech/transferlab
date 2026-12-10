@@ -313,7 +313,8 @@ def census(root, records, as_of):
                     if league in league_evidence}
     for groups in league_evidence.values():
         for counts in groups.values():
-            counts.update({'current_domestic_dated_basics': 0, 'previous_domestic_dated_basics': 0})
+            counts.update({'current_domestic_dated_basics': 0, 'previous_domestic_dated_basics': 0,
+                           'recent_domestic_basics_with_previous_domestic_basics_and_recent_club': 0})
     def recent(value):
         day=parse_day(value)
         return day is not None and 0<=(as_of.date()-day.date()).days<=45
@@ -356,11 +357,18 @@ def census(root, records, as_of):
         evidence['catalog'].update(observed_evidence)
         if league in league_evidence:
             domestic_id = domestic_ids[league]
-            domestic_evidence = [key for key, rows in (
-                ('current_domestic_dated_basics', current_source_rows),
-                ('previous_domestic_dated_basics', previous_rows),
-            ) if has_dated_basics((row for row in rows
-                                   if archive_competition_id(row['competition_id']) == domestic_id), as_of)]
+            current_domestic, previous_domestic = (
+                [row for row in rows if archive_competition_id(row['competition_id']) == domestic_id]
+                for rows in (current_source_rows, previous_rows)
+            )
+            previous_domestic_basics = has_dated_basics(previous_domestic, as_of)
+            domestic_evidence = [key for key, present in {
+                'current_domestic_dated_basics': has_dated_basics(current_domestic, as_of),
+                'previous_domestic_dated_basics': previous_domestic_basics,
+                'recent_domestic_basics_with_previous_domestic_basics_and_recent_club': (
+                    recent_club and previous_domestic_basics
+                    and has_dated_basics(current_domestic, as_of, recent_only=True)),
+            }.items() if present]
             league_evidence[league]['catalog'].update(observed_evidence + domestic_evidence)
         if record['player_id'] in priority_ids:
             evidence['fixed_priority'].update(observed_evidence)

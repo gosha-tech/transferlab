@@ -68,6 +68,9 @@ the profiles that meet this requirement in both seasons, with fresh current
 statistics and recent current club evidence.
 The priority league breakdown applies the same checks to players grouped by
 their current profile league and uses the fixed cohort for its priority counts.
+The domestic intersection requires fresh basic statistics in that league,
+dated basic statistics in the same league in the preceding season, and recent
+evidence of the current club.
 Dated coverage excludes snapshots dated after the build, even when the latest
 recorded match predates the build.
 `previous_dated_complete_totals` requires one dated competition row marked
