@@ -1,29 +1,61 @@
 """Carry verified production match observations into the draft cache."""
 from collections import defaultdict
 import json
+import os
 from pathlib import Path
+import re
+import subprocess
 import sys
+from urllib.request import urlopen
+
+
+REPOSITORY = 'gosha-tech/transferlab'
+
+
+def published_inputs(site):
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_REPOSITORY') == REPOSITORY:
+        try:
+            head = subprocess.check_output(
+                ['git', 'ls-remote', '--exit-code', f'https://github.com/{REPOSITORY}.git', 'refs/heads/main'],
+                cwd=site, text=True, timeout=30,
+            ).strip()
+            revision, ref = head.split('\t')
+            if ref != 'refs/heads/main' or not re.fullmatch(r'[0-9a-f]{40}', revision):
+                raise ValueError('Unverified main revision')
+            origin = f'https://raw.githubusercontent.com/{REPOSITORY}/{revision}/data/'
+            with urlopen(origin+'refresh_status.json', timeout=30) as response:
+                proof = json.load(response)
+            if 'pitchapi' in proof.get('verified_current_sources', ()):
+                with urlopen(origin+'pitchapi.json', timeout=60) as response:
+                    return json.load(response), proof, revision
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass  # A temporary GitHub failure must not stop the normal provider refresh.
+
+    published = site/'data'/'pitchapi.json'
+    proof = site/'data'/'refresh_status.json'
+    if published.is_file() and proof.is_file():
+        return json.loads(published.read_bytes()), json.loads(proof.read_bytes()), None
+    return {}, {}, None
 
 
 def main():
     site = Path(sys.argv[1]).resolve()
     assert (site/'scripts'/'snapshot_storage.py').is_file()
     sys.path.insert(0,str(site/'scripts'))
-    from sync_pitchapi import fixture_team_names, merge_fixture_players, read_cache, write_cache
+    from sync_pitchapi import (REJECTED_PLAYER_LINKS, fixture_team_names, merge_fixture_players,
+                               read_cache, write_cache)
 
     destination = site/'data'/'pitchapi.json'
     draft=read_cache(destination)
-    published=json.loads(destination.read_bytes())
+    published,proof,published_revision=published_inputs(site)
+    if not proof:
+        print(json.dumps({'changed_player_reports':0,'result':'no_production_evidence'}))
+        return
     prior_stamp=draft.get('updated_at') or ''
     published_stamp=published.get('updated_at') or ''
     if published_stamp<=prior_stamp:
         print(json.dumps({'changed_player_reports':0,'result':'already_present'}))
         return
-    gate=site/'data'/'refresh_status.json'
-    if not gate.is_file():
-        print(json.dumps({'changed_player_reports':0,'result':'no_production_evidence'}))
-        return
-    proof=json.loads(gate.read_bytes())
     if (published.get('provider')!='PitchAPI' or
             'pitchapi' not in proof.get('verified_current_sources',()) or
             proof.get('providers',{}).get('pitchapi',{}).get('snapshot_as_of')!=published_stamp):
@@ -65,8 +97,10 @@ def main():
             if row.get('player_id'):
                 coverage[match['season']].add(str(row['player_id']))
     assert initial.keys()<=combined.keys()
-    assert all(len(combined[k].get('players') or [])>=len(v.get('players') or [])
-               for k,v in initial.items())
+    for fixture_id, match in initial.items():
+        before={(row['pitch_id'], row['player_id']) for row in match.get('players') or []}
+        after={(row['pitch_id'], row['player_id']) for row in combined[fixture_id].get('players') or []}
+        assert before-REJECTED_PLAYER_LINKS <= after, fixture_id
     catalogue={(row['name'],row['season'])
                for snapshot in (draft,published) for row in snapshot.get('catalogue_seasons') or []}
     payload={**draft,'matches':combined,'pitch_id_matches':identities,
@@ -85,7 +119,8 @@ def main():
     assert len(verified_cache['matches'])==len(combined)
     print(json.dumps({'result':'merged','prior_fixtures':len(initial),'merged_fixtures':len(combined),
                       'changed_player_reports':values_changed,'rejected_fixture_collisions':rejected,
-                      'current_players':len(coverage.get('2026/27',set()))}))
+                      'current_players':len(coverage.get('2026/27',set())),
+                      'published_revision':published_revision}))
 
 
 if __name__ == '__main__':

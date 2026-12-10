@@ -1258,8 +1258,10 @@ def embed(html):
         const matches=row.stats?.matches;
         return row.stats?.[metric]==null ||
           (Number.isInteger(covered) && Number.isInteger(matches) && covered<matches);
-      }))
+      })){
+        if(metric==='minutes' && result.minutes>0)result.minutes_min=result.minutes;
         result[metric]=null;
+      }
     }
     // The number of reported appearances must cover the SAME tournaments as
     // the summed minutes. PL season snapshots can have starts/minutes but no
@@ -1725,6 +1727,12 @@ def embed(html):
   }
 """
     html=patch(html,"  function renderProfile(){",controls+profile_meta+"  function renderProfile(){")
+    html=patch(html,"$('statMinutes').textContent=nf(s?.minutes);", r"""{
+      const minutes=$('statMinutes');
+      minutes.textContent=s?.minutes_min>0?'≥'+nf(s.minutes_min):nf(s?.minutes);
+      minutes.title=s?.minutes_min>0?(state.language==='ru'?
+        'Минимум по матчам с подтверждёнными минутами':'Minimum from matches with verified minutes'):'';
+    }""")
     html=patch(html,
       "$('valueMain').textContent=model.index.proxy?(ru?'Нет данных':'No data'):euroM(model.estimate);",
       "$('valueMain').textContent=model.index.proxy||!Number.isFinite(model.estimate)||model.estimate<=0?(ru?'Нет данных':'No data'):(model.index.exact?'':'≈ ')+euroM(model.estimate);")

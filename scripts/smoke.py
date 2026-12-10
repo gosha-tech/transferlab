@@ -659,7 +659,30 @@ def main():
         page.locator('#suggestions [data-suggest]').first.click()
         assert 'Atlético' in page.locator('#pClub').inner_text(), 'Lookman club must be Atlético Madrid'
         assert picker.locator('option[value="140"]').count()==1, 'Lookman must have La Liga eligibility'
-        assert page.locator('#statMinutes').inner_text().strip() not in ('—','0',''), 'Lookman current minutes missing'
+        lookman_minutes=page.evaluate("""() => {
+          const root=JSON.parse(document.querySelector('#embeddedData').textContent);
+          const player=root.players.find(p=>p.name==='Ademola Lookman');
+          const rows=root.liveTournamentStats['2026/27'][player.id];
+          const league=rows.filter(row=>String(row.id)==='140');
+          function expected(candidates){
+            const totals=candidates.reduce((sum,row)=>sum+(row.stats?.minutes||0),0);
+            const incomplete=candidates.some(row=>{
+              const minutes=row.basic_metric_match_coverage?.minutes;
+              return Number(row.stats?.matches)>0 && (row.stats.minutes==null ||
+                (Number.isInteger(minutes) && minutes<row.stats.matches));
+            });
+            return {totals,incomplete};
+          }
+          return {all:expected(rows),league:expected(league)};
+        }""")
+        for competition,scope in [('all','all'),('140','league')]:
+            picker.select_option(competition)
+            evidence=lookman_minutes[scope]
+            observed=re.sub(r'\s','',page.locator('#statMinutes').inner_text())
+            assert evidence['totals']>0,(scope,evidence)
+            expected=('≥' if evidence['incomplete'] else '')+str(int(evidence['totals']))
+            assert observed==expected,(scope,observed,expected)
+        picker.select_option('all')
         print('INDEX CONTRIBUTIONS LOOKMAN:',
               page.locator('#formulaBreakdown').inner_text().replace('\\n',' / ')[:2800])
         print('LOOKMAN DIAGNOSTIC:',page.locator('#pClub').inner_text(),
