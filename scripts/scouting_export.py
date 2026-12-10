@@ -314,6 +314,8 @@ def census(root, records, as_of):
     for groups in league_evidence.values():
         for counts in groups.values():
             counts.update({'current_domestic_dated_basics': 0, 'previous_domestic_dated_basics': 0,
+                           'current_domestic_recent_basics': 0, 'current_domestic_dated_basics_without_recent': 0,
+                           'current_domestic_without_dated_basics': 0,
                            'recent_domestic_basics_with_previous_domestic_basics_and_recent_club': 0})
     def recent(value):
         day=parse_day(value)
@@ -362,12 +364,16 @@ def census(root, records, as_of):
                 for rows in (current_source_rows, previous_rows)
             )
             previous_domestic_basics = has_dated_basics(previous_domestic, as_of)
+            current_domestic_basics = has_dated_basics(current_domestic, as_of)
+            recent_domestic_basics = has_dated_basics(current_domestic, as_of, recent_only=True)
             domestic_evidence = [key for key, present in {
-                'current_domestic_dated_basics': has_dated_basics(current_domestic, as_of),
+                'current_domestic_dated_basics': current_domestic_basics,
+                'current_domestic_recent_basics': recent_domestic_basics,
+                'current_domestic_dated_basics_without_recent': current_domestic_basics and not recent_domestic_basics,
+                'current_domestic_without_dated_basics': not current_domestic_basics,
                 'previous_domestic_dated_basics': previous_domestic_basics,
                 'recent_domestic_basics_with_previous_domestic_basics_and_recent_club': (
-                    recent_club and previous_domestic_basics
-                    and has_dated_basics(current_domestic, as_of, recent_only=True)),
+                    recent_club and previous_domestic_basics and recent_domestic_basics),
             }.items() if present]
             league_evidence[league]['catalog'].update(observed_evidence + domestic_evidence)
         if record['player_id'] in priority_ids:

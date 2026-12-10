@@ -71,6 +71,8 @@ their current profile league and uses the fixed cohort for its priority counts.
 The domestic intersection requires fresh basic statistics in that league,
 dated basic statistics in the same league in the preceding season, and recent
 evidence of the current club.
+For the current domestic season, the report counts players with fresh dated
+basics, dated basics outside the freshness check, and no qualifying dated basics.
 Dated coverage excludes snapshots dated after the build, even when the latest
 recorded match predates the build.
 `previous_dated_complete_totals` requires one dated competition row marked
