@@ -472,6 +472,8 @@ def merge_fixture_players(confirmed, incoming):
     """Keep source observations missed by a later partial response."""
     if not incoming:
         return confirmed
+    confirmed=[row for row in confirmed
+               if (row['pitch_id'], row['player_id']) not in REJECTED_PLAYER_LINKS]
     players=list(confirmed)
     positions={row['player_id']:offset for offset,row in enumerate(confirmed)}
     counts=Counter(row['player_id'] for row in confirmed)
@@ -479,6 +481,8 @@ def merge_fixture_players(confirmed, incoming):
     for row in incoming:
         sid=row['player_id']
         pid=row['pitch_id']
+        if (pid,sid) in REJECTED_PLAYER_LINKS:
+            continue
         if pid in provider_ids and provider_ids[pid]!=sid:
             continue
         if sid in positions:
@@ -490,6 +494,9 @@ def merge_fixture_players(confirmed, incoming):
                 continue
             players[offset]=dict(previous,stats={**previous['stats'],**row['stats']})
         else:
+            positions[sid]=len(players)
+            counts[sid]=1
+            provider_ids[pid]=sid
             players.append(row)
     return players
 
@@ -891,6 +898,10 @@ def test():
     assert not aggregate_match_rows([row],clubs,[miami],cached_link,{},lambda _:None)
     matched=aggregate_match_rows([row],clubs,[miami,sporting],cached_link,{},lambda _:None)
     assert matched[0]['player_id']==sporting['id']
+    conflict=dict(matched[0],player_id='unrelated-profile')
+    assert merge_fixture_players([bad],matched+[conflict])==matched
+    assert merge_fixture_players([conflict],matched)==[conflict]
+    assert merge_fixture_players(matched,matched)==matched
     incoming=[{'player_id':'10','pitch_id':'p_a12345','team':'Man City',
                'stats':{'minutes':87,'xg':0}}]
     confirmed=[{**incoming[0],'team':'Manchester City','stats':{'minutes':90,'starts':1,'goals':0}}]
