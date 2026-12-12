@@ -9,7 +9,9 @@ from __future__ import annotations
 from collections import Counter,defaultdict
 import datetime as dt
 import json,pathlib,unicodedata,re
-from sync_pitchapi import team_norm
+from profile_consistency import canonical_group
+from player_competitions import domestic_season_contains_day
+from sync_pitchapi import fixture_team_names, team_norm
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 VERIFIED=ROOT/'data/verified_roster.json'
@@ -50,11 +52,36 @@ ROLE_POS={'GK':'Goalkeeper','CB':'Defender','RB':'Defender','LB':'Defender',
 def normalize(value):
     return ''.join(x for x in unicodedata.normalize('NFKD',str(value or '').casefold())
                    if x.isalnum() and not unicodedata.combining(x))
+MATCH_CLUB_SOURCE='PitchAPI: current domestic match team'
+MATCH_CLUB_MAX_AGE_DAYS=45
+MATCH_CLUB_LOOKBACK_DAYS=115
+DEFAULT_CLUB_MAX_AGE_DAYS=120
+
+def compare_catalog_match_evidence(profile, evidence):
+    if not evidence:
+        return 'no_qualifying_cached_matches'
+    if (team_norm(profile.get('team')), profile.get('league')) != (
+        team_norm(evidence['team']), evidence['league']
+    ):
+        return 'club_or_league_differs'
+    if not profile.get('clubMatchPreviousDate'):
+        return 'previous_match_date_missing'
+    if (profile.get('clubMatchPreviousDate'), profile.get('clubSourceAsOf')) != (
+        evidence['previous_match'], evidence['last_match']
+    ):
+        return 'match_dates_differ'
+    return 'agrees'
+
 def reliable_current_membership(matches,as_of=None):
     """Return strongly verified recent-team observations keyed by player ID."""
+    return current_membership_review(matches,as_of)[0]
+
+def current_membership_review(matches,as_of=None):
+    """Return verified memberships and reasons for rejecting other observations."""
     today=as_of or dt.date.today()
     by_id=defaultdict(list)
-    for m in (matches or {}).values():
+    mismatched_fixture_teams=set()
+    for cache_id,m in (matches or {}).items():
         if not isinstance(m,dict) or m.get('league') not in LEAGUE_NAMES:
             continue
         league=m['league']
@@ -64,33 +91,72 @@ def reliable_current_membership(matches,as_of=None):
         try:
             day=dt.date.fromisoformat(str(m.get('date'))[:10])
         except ValueError:continue
-        if day>today or day<today-dt.timedelta(days=115):continue
+        if (not domestic_season_contains_day(season,day)
+                or day>today or day<today-dt.timedelta(days=MATCH_CLUB_LOOKBACK_DAYS)):
+            continue
+        fixture_teams=fixture_team_names(m)
         for row in m.get('players') or []:
             if not row.get('team') or not row.get('player_id') or not isinstance(row.get('stats'),dict):continue
             metrics=row['stats']
             if float(metrics.get('minutes') or 0)<=0 and not any(metrics.get(k) for k in ('goals','assists')):
                 continue
-            by_id[str(row['player_id'])].append((day,team_norm(row['team']),row['team'],league))
+            pid=str(row['player_id'])
+            club=team_norm(row['team'])
+            if not club or (len(fixture_teams)==2 and club not in fixture_teams):
+                mismatched_fixture_teams.add(pid)
+                continue
+            by_id[pid].append((day,club,row['team'],league,str(m.get('id') or cache_id)))
     trusted={}
+    rejected={pid:'team_not_in_fixture' for pid in mismatched_fixture_teams-by_id.keys()}
     for pid,events in by_id.items():
+        match_observations={mid:(day,club,league) for day,club,_,league,mid in events}
+        if any(match_observations[mid]!=(day,club,league) for day,club,_,league,mid in events):
+            rejected[pid]='conflicting_match_identity'
+            continue
         newest=max(events,key=lambda row:row[0])
-        _,club_norm,club,league=newest
-        same=[row for row in events if row[1]==club_norm and row[3]==league]
-        # Two separate match dates; duplicate fixture reports cannot verify a transfer.
-        if len({row[0] for row in same})<2:continue
-        if newest[0]<today-dt.timedelta(days=45):continue
-        trusted[pid]={'team':club,'league':league,'last_match':newest[0].isoformat(),
-                      'games':len(same),'source':'PitchAPI: current domestic match team'}
-    return trusted
+        last_match,club_norm,club,league,_=newest
+        if len({(row[1],row[3]) for row in events if row[0]==last_match})!=1:
+            rejected[pid]='conflicting_latest_clubs'
+            continue
+        if last_match<today-dt.timedelta(days=MATCH_CLUB_MAX_AGE_DAYS):
+            rejected[pid]='latest_match_too_old'
+            continue
+        last_other_club=max((day for day,key,_,division,_ in events
+                             if (key,division)!=(club_norm,league)),default=None)
+        # Only the current spell counts. A match before an intervening club
+        # cannot be used as a second appearance after a player's return.
+        same_days={row[0] for row in events if last_other_club is None or row[0]>last_other_club}
+        if len(same_days)<2:
+            rejected[pid]='only_one_match_day' if last_other_club is None else 'only_one_match_day_after_other_club'
+            continue
+        trusted[pid]={'team':club,'league':league,'last_match':last_match.isoformat(),
+                      'previous_match':max(same_days-{last_match}).isoformat(),
+                      'games':len(same_days),'source':MATCH_CLUB_SOURCE}
+    return trusted,rejected
 def apply_verified(players,match_cache,config,as_of=None):
+    today=as_of or dt.date.today()
     by_name=defaultdict(list)
+    by_id={str(p['id']):p for p in players}
     for p in players:by_name[normalize(p.get('name'))].append(p)
     manual={}
     for name,fields in (config.get('players') or {}).items():
         matches=by_name.get(normalize(name),[])
-        if len(matches)!=1:continue
-        p=matches[0]
+        if fields.get('player_id'):
+            p=by_id.get(str(fields['player_id']))
+            if not p or normalize(p.get('name'))!=normalize(name):continue
+        else:
+            if len(matches)!=1:continue
+            p=matches[0]
         if fields.get('birth') and p.get('birth') and str(p['birth'])[:10]!=fields['birth']:continue
+        if fields.get('player_id') and fields.get('birth') and not p.get('birth'):
+            try:
+                born=dt.date.fromisoformat(fields['birth'])
+                if born>=today or not str(fields.get('source') or '').startswith('https://'):
+                    continue
+                p['birth']=born.isoformat()
+                p['birthSource']=fields['source']
+            except (TypeError,ValueError):
+                continue
         manual[str(p['id'])]=fields
     current=reliable_current_membership(match_cache,as_of)
     count=0
@@ -98,30 +164,64 @@ def apply_verified(players,match_cache,config,as_of=None):
         pid=str(p.get('id'))
         evidence=current.get(pid)
         fields=manual.get(pid)
-        if evidence and not fields:
+        loan=(fields.get('loan') or {}) if fields else {}
+        valid_loan=False
+        if loan and fields.get('club') and loan.get('parent_club'):
+            try:
+                checked=dt.date.fromisoformat(fields['source_as_of'])
+                term=loan.get('through_month')
+                valid_loan=0<=(today-checked).days<=45 and (not term or today.isoformat()[:7]<=term)
+            except (KeyError,TypeError,ValueError):
+                pass
+        manual_club=bool(fields and fields.get('club') and (not loan or valid_loan))
+        consistent_loan=(valid_loan and evidence
+                         and team_norm(evidence['team'])==team_norm(fields['club']))
+        if evidence and (not manual_club
+                         or not consistent_loan and evidence['last_match']>str(fields.get('source_as_of') or '')):
+            manual_club=False
             moved=team_norm(evidence['team'])!=team_norm(p.get('team'))
             # An archive team matching two recent fixtures is now verifiable,
             # even when the player did not transfer. Never infer from one match.
-            if moved or (p.get('origin')=='transfermarkt_archived_2026' and
-                         not p.get('clubSource')):
-                p['team']=evidence['team']
+            if moved or not p.get('clubSource') or evidence['last_match']>str(p.get('clubSourceAsOf') or ''):
+                if moved:
+                    p['team']=evidence['team']
                 p['league']=evidence['league']
                 p['clubSource']=evidence['source']
                 p['clubSourceAsOf']=evidence['last_match']
                 count+=1
+            if p.get('clubSource')==MATCH_CLUB_SOURCE and p.get('clubSourceAsOf')==evidence['last_match']:
+                p['clubMatchPreviousDate']=evidence['previous_match']
         if not fields:continue
-        if fields.get('club'):
+        if manual_club:
             p['team']=fields['club']
             p['league']=fields['league']
             p['clubSource']=fields.get('source')
             p['clubSourceAsOf']=fields.get('source_as_of')
+            p.pop('clubMatchPreviousDate',None)
             p['clubVerifiedAsOf']=config.get('as_of')
+            if valid_loan:
+                p['registrationEvidence']={'status':'on_loan','club':fields['club'],
+                    'parent_club':loan['parent_club'],'through_month':loan.get('through_month'),
+                    'source':fields['source'],'as_of':fields['source_as_of']}
+            if fields.get('returned_from_loan'):
+                p['registrationEvidence']={'status':'returned_from_loan','club':fields['club'],
+                    'from_club':fields['returned_from_loan'],'source':fields['source'],
+                    'as_of':fields['source_as_of']}
+            transfer=fields.get('transfer')
+            if transfer and all(transfer.get(key) for key in ('from_club','source','date')):
+                p['registrationEvidence']={'status':'permanent_transfer','club':fields['club'],
+                    'from_club':transfer['from_club'],'source':transfer['source'],'as_of':transfer['date']}
         if fields.get('position'):
+            previous_group=canonical_group(p)
+            if previous_group and previous_group!=fields['position']:
+                p.pop('scoutRole',None)
+                p.pop('displayPosition',None)
             p['pos']=fields['position']
             if fields.get('scoutRole'):p['scoutRole']=fields['scoutRole']
             if fields.get('displayPosition'):p['displayPosition']=fields['displayPosition']
             p['positionVerified']=True
             p['position_source']=fields.get('source')
+            p['positionAsOf']=fields.get('source_as_of')
         if fields.get('foot'):p['foot']=fields['foot']
         if fields.get('contractUntil'):
             p['contractUntilCurrent']=fields['contractUntil']
@@ -135,7 +235,7 @@ def apply_verified(players,match_cache,config,as_of=None):
     return count
 
 def selftest():
-    roster=[{'id':'1','name':'Ademola Lookman','team':'Atalanta','league':'Serie A'},
+    roster=[{'id':'1','name':'Ademola Lookman','team':'Atalanta','league':'Serie A','scoutRole':'AM'},
             {'id':'2','name':'Unchanged Player','team':'Old Club','league':'Premier League'}]
     matches={}
     for i,day in enumerate(['2026-11-01','2026-11-09']):
@@ -159,6 +259,7 @@ def selftest():
                                    'stats':{'minutes':90}}]}
     assert apply_verified(rpl,fixtures,{'players':{}},dt.date(2026,11,22))==1
     assert rpl[0]['team']=='Confirmed Team' and rpl[0]['clubSourceAsOf']=='2026-11-10'
+    assert rpl[0]['clubMatchPreviousDate']=='2026-10-21'
     for m in fixtures.values():m['season']='2025/26'
     rpl[0]['team']='Archive Club';rpl[0].pop('clubSource',None)
     assert apply_verified(rpl,fixtures,{'players':{}},dt.date(2026,11,22))==0
@@ -167,6 +268,46 @@ def selftest():
         m['season']='2026/27';m['date']='2026-11-10'
     assert apply_verified(rpl,fixtures,{'players':{}},dt.date(2026,11,22))==0
     assert rpl[0]['team']=='Archive Club', 'duplicate match day cannot prove transfer'
+    boundary={
+        'before':dict(fixtures['0'],date='2026-06-30'),
+        'after':dict(fixtures['1'],date='2026-07-02'),
+    }
+    trusted,rejected=current_membership_review(boundary,dt.date(2026,7,15))
+    assert not trusted and rejected=={'tm-player-909':'only_one_match_day'}
+    boundary['second']=dict(fixtures['1'],date='2026-07-03')
+    assert reliable_current_membership(boundary,dt.date(2026,7,15))['tm-player-909']['games']==2
+    assert domestic_season_contains_day('2026',dt.date(2026,1,1))
+    assert not domestic_season_contains_day('2026',dt.date(2025,12,31))
+
+    loan_player={'id':'a','name':'Loan Player','birth':None,'team':'Parent Club','league':'Ligue 1'}
+    source='https://example.com/roster'
+    loan_record={'players':{'Loan Player':{'player_id':'a','birth':'2002-03-04',
+                 'club':'Receiving Club','league':'Premier League','source':source,'source_as_of':'2026-11-08',
+                 'loan':{'parent_club':'Parent Club','through_month':'2026-11'}}}}
+    fixtures={f'm{i}':{'season':'2026/27','league':'Premier League','date':date,
+        'players':[{'player_id':'a','team':'Receiving Club','stats':{'minutes':90}}]}
+        for i,date in enumerate(('2026-11-07','2026-11-21'))}
+    on_loan=dict(loan_player)
+    apply_verified([on_loan],fixtures,loan_record,dt.date(2026,11,22))
+    assert on_loan['birth']=='2002-03-04' and on_loan['registrationEvidence']['status']=='on_loan'
+    expired=dict(loan_player)
+    apply_verified([expired],fixtures,loan_record,dt.date(2026,12,2))
+    assert 'registrationEvidence' not in expired
+    conflicting=dict(fixtures['m1'],players=[{'player_id':'a','team':'Another Club','stats':{'minutes':90}}])
+    assert 'a' not in reliable_current_membership({**fixtures,'m2':conflicting},dt.date(2026,11,22))
+    intervening=dict(conflicting,date='2026-11-15')
+    returned={**fixtures,'other':intervening}
+    trusted,rejected=current_membership_review(returned,dt.date(2026,11,22))
+    assert not trusted and rejected=={'a':'only_one_match_day_after_other_club'}
+    returned['second']=dict(fixtures['m1'],date='2026-11-22')
+    assert reliable_current_membership(returned,dt.date(2026,11,22))['a']['games']==2
+    wrong_side={key:dict(match,home_team_name='Another Club',away_team_name='Third Club')
+                for key,match in fixtures.items()}
+    trusted,rejected=current_membership_review(wrong_side,dt.date(2026,11,22))
+    assert not trusted and rejected=={'a':'team_not_in_fixture'}
+    right_side={key:dict(match,home_team_name='Receiving Club',away_team_name='Third Club')
+                for key,match in fixtures.items()}
+    assert reliable_current_membership(right_side,dt.date(2026,11,22))['a']['games']==2
 
     print('Verified transfer overrides and recent match-team reconciliation PASS')
 

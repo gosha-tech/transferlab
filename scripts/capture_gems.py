@@ -10,6 +10,7 @@ import functools
 import http.server
 import json
 import math
+import os
 import pathlib
 import re
 import shutil
@@ -61,12 +62,13 @@ def record(value, archive):
             "performance_percentile": round(float(performance), 5),
             "score": row.get("score")
         }
-    snapshots = [v for v in (archive.get("snapshots") or [])
-                 if isinstance(v, dict) and v.get("as_of") != day]
+    snapshots = list(archive.get("snapshots") or [])
+    if any(snapshot.get("as_of")==day for snapshot in snapshots):
+        return archive
     snapshots.append({"as_of": day, "model_version": str(value.get("model_version") or "unknown"),
                       "discoveries": clean})
     snapshots.sort(key=lambda x: x["as_of"])
-    return {"schema_version": 1, "snapshots": snapshots[-730:]}
+    return {"schema_version": 1, "snapshots": snapshots}
 
 def capture():
     from playwright.sync_api import sync_playwright
@@ -77,7 +79,8 @@ def capture():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as playwright:
-            chrome = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+            chrome = (os.getenv("TRANSFERLAB_CHROMIUM") or shutil.which("google-chrome")
+                      or shutil.which("chromium") or shutil.which("chromium-browser"))
             args = {"headless": True, "args": ["--no-sandbox", "--disable-dev-shm-usage"]}
             if chrome:
                 args["executable_path"] = chrome
@@ -98,14 +101,15 @@ def capture():
         server.shutdown()
     try:
         prior = json.loads(HISTORY.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         prior = {}
     updated = record(result, prior)
-    HISTORY.parent.mkdir(parents=True, exist_ok=True)
-    temporary = HISTORY.with_suffix(".tmp")
-    temporary.write_text(json.dumps(updated, ensure_ascii=False,
-                                    separators=(",", ":")) + "\n", encoding="utf-8")
-    temporary.replace(HISTORY)
+    if updated!=prior:
+        HISTORY.parent.mkdir(parents=True, exist_ok=True)
+        temporary = HISTORY.with_suffix(".tmp")
+        temporary.write_text(json.dumps(updated, ensure_ascii=False,
+                                        separators=(",", ":")) + "\n", encoding="utf-8")
+        temporary.replace(HISTORY)
     print("Archived dated source-complete Hidden Gems:", len(updated["snapshots"][-1]["discoveries"]))
 
 def selftest():

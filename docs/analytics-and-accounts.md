@@ -1,5 +1,35 @@
 # TransferLab — аналитика посещений и регистрация
 
+## Встроенная статистика TransferLab
+
+После согласия посетителя сайт считает первое посещение во вкладке,
+открытия разных профилей и использования инструментов. Один профиль или
+инструмент учитывается один раз во вкладке за день. В таблицу передаются
+день по Москве, тип события, общеизвестный ID игрока или инструмента и
+категория источника. Ни адрес страницы, ни email, ни ID аккаунта в записи не входят.
+Согласие можно отозвать в разделе «История».
+
+Для TikTok и YouTube используются ссылки с явной атрибуцией. Если после
+перехода сайт получил сведения о реферере, он также распознаёт домены этих платформ.
+
+- [Ссылка для TikTok](https://gosha-tech.github.io/transferlab/?utm_source=tiktok)
+- [Ссылка для YouTube](https://gosha-tech.github.io/transferlab/?utm_source=youtube)
+
+После применения [схемы](../supabase/site_analytics.sql) включите
+`TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED=true` в переменных GitHub Actions.
+Для подсчёта владельцем проекта используйте Supabase SQL Editor.
+
+~~~sql
+select * from transferlab_analytics.daily_events
+order by event_day desc, event_count desc;
+
+select * from transferlab_analytics.daily_registrations
+order by registration_day desc;
+~~~
+
+Регистрации берутся из Supabase Auth. Почтовые подтверждения в отчёте
+показаны отдельным счётчиком. Авторизация на сайте работает через тот же проект.
+
 Реализация: scripts/account_build.py, assets/account.js, assets/account.css, supabase/player_history.sql.
 
 ## Посещения без регистрации — Cloudflare Web Analytics
@@ -11,7 +41,9 @@
 5. В GitHub Actions выполните Build and publish TransferLab → Run workflow.
 6. Статистику смотрите в Cloudflare: Visits, Page Views, источники трафика и тенденции.
 
-Cloudflare Web Analytics не требует переносить домен на Cloudflare и подходит для GitHub Pages. Без токена скрипт аналитики не запускается, а прошлые посещения задним числом не считаются. Число просмотров и число уникальных людей — разные метрики.
+Cloudflare Web Analytics подходит для GitHub Pages и учитывает посещения
+и рефереры. Встроенная статистика TransferLab принимает отдельные события
+и распознаёт UTM источники. [Возможности Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/faq/)
 
 ## Аккаунты и история — Supabase Auth
 

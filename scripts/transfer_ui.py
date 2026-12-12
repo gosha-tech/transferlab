@@ -79,14 +79,18 @@ def inject_transfer_ui(html):
     const forecasts={}, census=[];let errors=0;
     for(const player of players){
       const id=String(player.id);
+      const proof=ROOT.gemsCurrentStatEvidence?.[id];
       const row={id,name:player.name,club:player.team,league:player.league,
         index:null,eur_m:null,coverage:null,weighted_minutes:null,
-        status:'insufficient_evidence'};
+        evidence_as_of:proof?.as_of||null,current_evidence_minutes:proof?.minutes??null,
+        index_confidence:null,status:'insufficient_evidence',
+        missing_reason:!player.birth?'missing_date_of_birth':'insufficient_match_evidence'};
       try{
         const model=pricedPlayer(player), idx=model?.index;
         if(idx){
           row.coverage=Number(idx.coverage||0);
           row.weighted_minutes=Number(idx.rolling?.weightedMinutes||0);
+          row.index_confidence=idx.indexConfidence?.confidence??null;
           if(!idx.proxy&&Number.isFinite(idx.score)&&idx.score>=0&&idx.score<=100){
             row.index=idx.score;
             row.status=idx.exact?'model':'provisional';
@@ -94,14 +98,17 @@ def inject_transfer_ui(html):
         }
         if(row.index!==null&&Number.isFinite(model.estimate)&&model.estimate>0){
           row.eur_m=Math.round(model.estimate*100)/100;
+          row.missing_reason=null;
           forecasts[id]={eur_m:row.eur_m,index:row.index,club:player.team,
-            coverage:row.coverage};
-        }else if(row.index!==null){row.status='index_only';}
-      }catch(err){errors++;row.status='calculation_error';}
+            role:idx.role,league:player.league,age:derivedAge(player),
+            coverage:row.coverage,evidence_as_of:row.evidence_as_of,index_confidence:row.index_confidence};
+        }else if(row.index!==null){row.status='index_only';row.missing_reason='valuation_inputs_incomplete';}
+        else if(player.birth&&!row.weighted_minutes){row.missing_reason='no_measured_minutes';}
+      }catch(err){errors++;row.status='calculation_error';row.missing_reason='calculation_error';}
       if(includeCoverage)census.push(row);
     }
     return {as_of:String(ROOT.siteBuiltAtUTC||'').slice(0,10),
-      model_version:String(MONETARY_MODEL.version||'beta'),
+      model_version:String(MONETARY_MODEL.version||'beta')+'-dated-inputs.2',
       forecasts,errors,...(includeCoverage?{census}:{})};
   };
 """

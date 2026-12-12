@@ -1,14 +1,56 @@
 #!/usr/bin/env python3
 """Pure synthetic tests: never publish fabricated test statistics."""
-import json, pathlib, re, subprocess, sys, tempfile
+import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 def main():
+    assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
+    assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
+    assert tournaments_build.archive_competition_id(2) == 'tm-CL'
+    assert tournaments_build.archive_competition_id('tm-CLQ') == 'tm-CLQ'
+    totals, counts, minutes, _, invalid_starts, finishing = tournaments_build.pitch_totals([
+        ('a', {'minutes': 45, 'goals': 0, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('a', {'minutes': 45, 'xg': 0, 'shots': 1, 'starts': 1}, '2026-11-12'),
+        ('b', {'minutes': 90, 'shots': 3}, '2026-11-13'),
+        ('c', {'goals': 1, 'shots': 2}, '2026-11-14'),
+        ('d', {'minutes': 0, 'starts': 1}, '2026-11-15'),
+    ])
+    assert totals['matches'] == 3 and totals['starts_min'] == 1 and invalid_starts == 1
+    assert counts['xg'] == 1 and minutes['xg'] == 45 and totals['xg'] == 0
+    assert counts['shots'] == 3 and minutes['shots'] is None
+    assert finishing == {'goals':0,'xg':0,'minutes':45}
+    totals, _, _, _, invalid_starts, _ = tournaments_build.pitch_totals([
+        (match_id, {'minutes':45,'starts':starts}, '2026-11-12')
+        for match_id,starts in (
+            ('a',0), ('a',0), ('b',True), ('c',2), ('d',1), ('d',0), ('e',None)
+        )
+    ])
+    assert totals['matches']==5 and totals['starts_min']==0 and 'starts' not in totals
+    assert totals['starts_verified_matches']==1 and invalid_starts==3
+    assert tournaments_build.merge_start_totals({'starts':2},{'starts_verified_matches':0}) == {'starts_min':2}
+    assert tournaments_build.merge_start_totals({'starts':0},{'starts_verified_matches':0}) == {'starts_min':0}
+    assert tournaments_build.merge_start_totals({}, {'starts':1}) == {'starts_min':1}
+    assert tournaments_build.merge_start_totals({'starts':2},{'starts':1}) == {'starts':3}
+    assert tournaments_build.merge_start_totals({}, {'starts_verified_matches':0}) == {}
+    stats={'minutes':90}
+    current=[('a',stats,'2026-11-22'),('b',stats,'2026-11-30')]
+    old=[('old','c',stats,'2026-10-01'),('old','d',stats,'2026-10-10')]
+    assert tournaments_build.prior_domestic_appearances(current,old+[old[0]])==[row[1:] for row in old]
+    assert not tournaments_build.prior_domestic_appearances(current,[old[0],('other',*old[1][1:])])
+    assert not tournaments_build.prior_domestic_appearances(current,old+[('old','e',stats,'2026-11-22')])
+    assert not tournaments_build.prior_domestic_appearances(current,old+[('old','c',stats,'2026-10-11')])
+    assert not tournaments_build.prior_domestic_appearances(
+        current+[('early',{'goals':1},'2026-10-08')],old)
+    assert tournaments_build.prior_domestic_appearances(
+        current+[('unused',{'minutes':0,'goals':0},'2026-10-08')],old)==[row[1:] for row in old]
+    assert not tournaments_build.prior_domestic_appearances(
+        [('a',stats,'2026-11-22'),('a',stats,'2026-11-30')],old)
+    assert tournaments_build.prior_domestic_appearances(current+[current[0]],old)==[row[1:] for row in old]
     with tempfile.TemporaryDirectory() as tmp:
         root=pathlib.Path(tmp)
-        (root/'TransferLab_RESTORED_2026-11-16.zip').symlink_to(
-          ROOT/'TransferLab_RESTORED_2026-11-16.zip')
+        archive = 'TransferLab_RESTORED_2026-11-16.zip'
+        shutil.copyfile(ROOT/archive,root/archive)
         subprocess.check_call([sys.executable,str(ROOT/'scripts'/'prepare.py')],cwd=root,
                               stdout=subprocess.DEVNULL)
         page=(root/'_site'/'index.html').read_text(encoding='utf-8')
@@ -65,14 +107,30 @@ def main():
                   'competition_id':39,
                   'players':[{'player_id':other_pid,'pitch_id':'p_Xy1abc','team':pl_other['team'],
                               'stats':{'minutes':35,'goals':0,'assists':0}}]},
+                'm_S7tA8r':{'id':'m_S7tA8r','date':'2026-11-19',
+                  'season':'2026/27','league':'Premier League','league_id':'l_PL1',
+                  'competition_id':39,
+                  'players':[{'player_id':other_pid,'pitch_id':'p_Xy1abc','team':pl_other['team'],
+                              'stats':{'starts':1}}]},
+                'm_T6eA2m':{'id':'m_T6eA2m','date':'2026-11-20',
+                  'season':'2026/27','league':'Premier League','league_id':'l_PL1',
+                  'competition_id':39,'home_team_name':'Unrelated A','away_team_name':'Unrelated B',
+                  'players':[{'player_id':other_pid,'pitch_id':'p_Xy1abc','team':pl_other['team'],
+                              'stats':{'minutes':90,'goals':4}}]},
                 'm_C8pQ7r':{'id':'m_C8pQ7r','date':'2026-11-05',
                   'season':'2026/27','league':'Premier League','league_id':'l_PL1',
                   'competition_id':39,
                   'players':[{'player_id':other_pid,'pitch_id':'p_Xy1abc','team':pl_other['team'],
                               'stats':{'minutes':75,'goals':3,'assists':1}}]},
+                **{mid:{'id':mid,'date':day,'season':'2026/27','league':'Premier League',
+                        'league_id':'l_PL1','competition_id':39,
+                        'players':[{'player_id':other_pid,'team':pl_other['team'],
+                                    'stats':{'minutes':90,'goals':4}}]}
+                   for mid,day in (('m_D4tE01',None),('m_D4tE02','2026-11-31'),('m_D4tE03','2099-01-01'),
+                                   ('m_D4tE04','2026-06-30'))},
                 'm_D1eF2g':{'id':'m_D1eF2g','date':'2026-11-16',
                   'season':'2026/27','league':'Bundesliga','league_id':'l_BUND',
-                  'competition_id':78,
+                  'competition_id':78,'home_team_name':'Bayern Munich','away_team_name':'Other Club',
                   'players':[{'player_id':foden_id,'pitch_id':'p_BAD123',
                               'team':'Bayern Munich','stats':{'minutes':90,'goals':8}}]},
                 'm_E1fG2h':{'id':'m_E1fG2h','date':'2026-11-16',
@@ -135,6 +193,11 @@ def main():
         pid=foden[0]['id']
         loaded=d['liveTournamentStats']['2026/27'][pid]
         assert {t['id'] for t in loaded}=={2,39,45,'tsdb-5999','eng-community-shield'},loaded
+        combined=d['liveIndexStats']['2026/27'][pid]
+        assert combined['source']=='verified_multi_source_partial' and combined['source_url'] is None,combined
+        assert set(combined['sourceNames'])=={t['source'] for t in loaded},combined
+        assert combined['as_of']==max(str(t.get('last_match_date') or t.get('as_of') or '')[:10]
+                                     for t in loaded),combined
         shield=next(x for x in loaded if x['id']=='eng-community-shield')
         assert shield['stats']['matches']==1 and shield['stats']['goals']==0
         assert shield['stats']['assists']==0 and shield['source']=='official_club_match_report'
@@ -179,6 +242,14 @@ def main():
         assert pl_after['matches_loaded']==2
         assert pl_after['stats'].get('starts') is None,pl_after
         assert pl_after['stats']['starts_min']==3,pl_after
+        assert d['pitchRejectedStartFlags']==1
+        assert d['pitchRejectedFixtureTeamRows']==1
+        assert d['pitchRejectedFixtureDates']==3
+        assert d['pitchRejectedDomesticSeasonDates']==1
+        assert d['pitchDomesticClubMismatchCoverage']=={'2026/27':{'tm-L1':{
+            'appearances':1,'profiles':1,'appearances_by_timing':{'without_match_based_club_dates':1}
+        }}}
+        assert d['pitchRejectedStartFlagsByCompetition']=={'2026/27':{'tm-GB1':1}}
         assert "function europeanAppearanceEvidence(player)" in result
         assert "weightedEuropeanMinutes/totalMinutes" in result
         assert "setting.factor+(1-setting.factor)*evidence.share" in result

@@ -1,0 +1,402 @@
+#!/usr/bin/env python3
+"""Keep the previous valid provider snapshot until its replacement passes checks."""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import gzip
+import json
+from pathlib import Path
+from math import isfinite
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from audit_coverage import club_evidence_status, load_site
+from audit_match_consistency import audit as audit_match_consistency
+from audit_match_consistency import INDEX_ADVANCED_METRICS
+from player_competitions import archive_competition_id, domestic_season_contains_day
+from roster_freshness import (LEAGUE_NAMES, MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_SOURCE,
+                              compare_catalog_match_evidence, reliable_current_membership)
+from sync_pitchapi import LEAGUE_IDS, fixture_team_names, normalize_snapshot, read_cache, team_norm
+
+ROOT = Path(__file__).resolve().parents[1]
+PROVIDERS = {
+    'api': ('sync_api.py', 'live.json', 'records', list, 420),
+    'asa': ('sync_asa_mls.py', 'asa_mls.json', 'seasons', dict, 280),
+    'pitch': ('sync_pitchapi.py', 'pitchapi.json.gz', 'matches', dict, 1420),
+    'lineups': ('sync_lineups.py', 'pitchapi.json.gz', 'matches', dict, 520),
+    'free': ('sync_free.py', 'free_sources.json', 'matches', dict, 240),
+    'pl': ('sync_pl.py', 'pl_current.json', 'players', dict, 180),
+    'contracts': ('sync_contracts.py', 'contract_enrichment.json', 'profiles', dict, 180),
+    'photos': ('commons_photos.py', 'commons_photos.json', 'photos', dict, 160),
+}
+
+
+def load_json(path):
+    if path.suffix == '.gz':
+        with gzip.open(path, 'rt', encoding='utf-8') as stream:
+            return json.load(stream)
+    return json.loads(path.read_bytes())
+
+
+def ensure_snapshot(before, after, field, expected_type, append_only=False):
+    if not isinstance(after, dict) or not isinstance(after.get(field), expected_type):
+        raise ValueError('provider output has an invalid schema')
+    old = before.get(field)
+    new = after[field]
+    if old and not new:
+        raise ValueError('provider output would erase confirmed observations')
+    if append_only and old and old.keys()-new.keys():
+        raise ValueError('provider output would lose cached match IDs')
+
+
+def guarded_update(target, previous, command, cwd, timeout, field, field_type):
+    before = load_json(previous) if previous.is_file() else {}
+    with TemporaryDirectory(prefix='transferlab-snapshot-') as scratch:
+        backup = Path(scratch)/'prior'
+        if target.exists():
+            shutil.copyfile(target, backup)
+        try:
+            subprocess.run(command, check=True, cwd=cwd, timeout=timeout)
+            if backup.exists() and not target.is_file():
+                raise ValueError('provider removed the previous snapshot')
+            if target.is_file():
+                after = load_json(target)
+                ensure_snapshot(before, after, field, field_type, append_only=field=='matches'
+                                and target.name=='pitchapi.json.gz')
+            else:
+                after = before
+        except (OSError, ValueError, EOFError, subprocess.SubprocessError) as error:
+            if backup.exists():
+                # Restore by rename in the same repository directory.
+                restoration = target.with_suffix('.restore')
+                shutil.copyfile(backup, restoration)
+                restoration.replace(target)
+            elif target.exists():
+                target.unlink()
+            return 'retained_after_error', type(error).__name__, before
+    return ('updated' if after!=before else 'unchanged'), None, after
+
+
+def run_provider(provider, registry, report_path):
+    script, filename, field, field_type, timeout = PROVIDERS[provider]
+    target = ROOT/'data'/filename
+    previous = target if target.exists() or target.suffix!='.gz' else target.with_suffix('')
+    command = [sys.executable, str(ROOT/'scripts'/script)]
+    if provider=='pitch' and registry:
+        command.extend(('--registry',str(registry.resolve())))
+    if provider=='asa' and registry:
+        command.extend(('--site',str(registry.resolve())))
+    result, error, snapshot = guarded_update(target, previous, command, ROOT, timeout, field, field_type)
+    report = {'provider': provider, 'result': result, 'records': len(snapshot.get(field) or ()),
+              'as_of': snapshot.get('lineup_sync_at') if provider=='lineups' else
+                        snapshot.get('updated_at') or snapshot.get('last_success_at')
+                        or snapshot.get('published_at') or snapshot.get('last_check')
+                        or snapshot.get('checked_at'),
+              'attempted_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}
+    if error:
+        report['error'] = error
+        print(f'::warning::{provider} refresh failed ({error}). Retained the previous valid snapshot.')
+    if provider=='pitch':
+        report['matches_changed_by_season'] = snapshot.get('matches_changed_by_season') or {}
+        report['provider_quota'] = snapshot.get('provider_quota') or {}
+        report['requests_attempted'] = snapshot.get('requests_used')
+    if provider=='lineups':
+        report['confirmed_matches'] = (snapshot.get('lineup_refresh_stats') or {}).get('confirmed_matches')
+    if provider=='asa':
+        report['profiles_by_season']={year:len(data.get('players') or {}) for year,data in
+                                      (snapshot.get('seasons') or {}).items()}
+    report_path.parent.mkdir(exist_ok=True,parents=True)
+    report_path.write_text(json.dumps(report,sort_keys=True)+'\n',encoding='utf-8')
+    print(json.dumps(report,sort_keys=True))
+
+
+def verify_match_club_evidence(root, matches=None):
+    match_profiles=[p for p in root['players'] if p.get('clubSource')==MATCH_CLUB_SOURCE]
+    if not match_profiles:
+        return 0
+    stamp=root.get('clubEvidenceAsOf') or root.get('siteBuiltAtUTC') or ''
+    try:
+        as_of=dt.date.fromisoformat(stamp[:10])
+    except (TypeError,ValueError) as exc:
+        raise RuntimeError('Missing or invalid club evidence review date') from exc
+    invalid=sum(club_evidence_status(p,as_of)!='recent' for p in match_profiles)
+    if invalid:
+        raise RuntimeError(f'{invalid} profiles have invalid or expired match-based club evidence')
+    if root.get('clubMatchEvidenceIncludesPreviousDate'):
+        earliest=as_of-dt.timedelta(days=MATCH_CLUB_LOOKBACK_DAYS)
+        invalid=0
+        for profile in match_profiles:
+            try:
+                before=dt.date.fromisoformat(profile.get('clubMatchPreviousDate') or '')
+                latest=dt.date.fromisoformat(profile['clubSourceAsOf'])
+            except (TypeError,ValueError):
+                invalid+=1
+                continue
+            invalid+=not earliest<=before<latest
+        if invalid:
+            raise RuntimeError(f'{invalid} profiles lack two distinct qualifying club match dates')
+    if matches is not None:
+        replay=reliable_current_membership(matches,as_of)
+        mismatches=sum(compare_catalog_match_evidence(p,replay.get(str(p['id'])))!='agrees'
+                       for p in match_profiles)
+        if mismatches:
+            raise RuntimeError(f'{mismatches} profiles disagree with the local match cache')
+    return len(match_profiles)
+
+
+def verify_opponent_strength_dates(root, ids):
+    if 'opponentStrengthAsOf' not in root:
+        return None
+    try:
+        as_of=dt.date.fromisoformat(root['opponentStrengthAsOf'])
+    except (TypeError,ValueError) as exc:
+        raise RuntimeError('Invalid opponent strength review date') from exc
+    records=root.get('opponentStrengthByPlayer')
+    if not isinstance(records,dict) or root.get('opponentStrengthCoverage')!=len(records):
+        raise RuntimeError('Opponent strength coverage count disagrees with the profile records')
+    invalid=0
+    for pid,record in records.items():
+        try:
+            rank,first,last=(dt.date.fromisoformat(record[key])
+                             for key in ('rank_as_of','first_match_date','last_match_date'))
+        except (KeyError,TypeError,ValueError):
+            invalid+=1
+            continue
+        invalid+=pid not in ids or not rank<=first<=last<=as_of
+    if invalid:
+        raise RuntimeError(f'{invalid} opponent strength profiles have invalid match evidence dates or IDs')
+    return len(records)
+
+
+def replay_prior_club_stats(matches, pid, season, competition, evidence):
+    club=team_norm(evidence['club'])
+    appearances=set()
+    for match in matches.values():
+        if match.get('season')!=season:continue
+        cid=match.get('competition_id') or LEAGUE_IDS.get(match.get('league'))
+        if archive_competition_id(cid)!=competition:continue
+        day=str(match.get('date') or '')[:10]
+        if not evidence['first_match_date']<=day<=evidence['last_match_date']:continue
+        sides=fixture_team_names(match)
+        mid=str(match.get('id') or '')
+        if len(sides)!=2 or club not in sides or not mid.startswith('m_'):continue
+        for row in match.get('players') or []:
+            if str(row.get('player_id'))!=pid or team_norm(row.get('team'))!=club:continue
+            stats=row.get('stats') or {}
+            minutes=stats.get('minutes')
+            if type(minutes) in (int,float) and 0<minutes<=130:
+                scoring=tuple(stats.get(key) for key in ('goals','assists'))
+                scoring=tuple(value if type(value) in (int,float) and isfinite(value)
+                              and value>=0 else None for value in scoring)
+                appearances.add((mid,day,minutes,*scoring))
+    totals={'matches':len(appearances),'minutes':round(sum(row[2] for row in appearances),3)}
+    for index,key in enumerate(('goals','assists'),3):
+        values=[row[index] for row in appearances]
+        totals[key]=sum(values) if values and None not in values else None
+    return totals
+
+
+def verify_prior_domestic_counts(root, matches=None):
+    if not root.get('pitchPriorRplCountsByProfile'):
+        return None
+    reported=root.get('pitchRecoveredPriorDomesticAppearances')
+    grouped={}
+    seen=set()
+    players={str(player['id']):player for player in root.get('players',[])}
+    for season,pool in (root.get('liveTournamentStats') or {}).items():
+        for pid,rows in pool.items():
+            for row in rows:
+                if 'prior_club_matches_loaded' not in row:
+                    continue
+                prior=row['prior_club_matches_loaded']
+                loaded=row.get('matches_loaded')
+                cid=archive_competition_id(row.get('id'))
+                key=season,cid,pid
+                if (season not in ('2026','2026/27') or row.get('source')!='pitchapi_partial'
+                        or key in seen or type(prior) is not int or type(loaded) is not int
+                        or not 2<=prior<=loaded-2 or loaded!=(row.get('stats') or {}).get('matches')):
+                    raise RuntimeError('Invalid prior-club domestic match count in a profile')
+                if 'prior_club_evidence' in row:
+                    evidence=row['prior_club_evidence']
+                    profile=players.get(pid,{})
+                    try:
+                        first=dt.date.fromisoformat(evidence['first_match_date'])
+                        last=dt.date.fromisoformat(evidence['last_match_date'])
+                        current=dt.date.fromisoformat(profile['clubMatchPreviousDate'])
+                        previous_club=team_norm(evidence['club'])
+                    except (KeyError,TypeError,ValueError) as exc:
+                        raise RuntimeError('Incomplete prior-club match evidence') from exc
+                    if (not previous_club or previous_club==team_norm(profile.get('team'))
+                            or not first<last<current
+                            or not all(domestic_season_contains_day(season,day) for day in (first,last))):
+                        raise RuntimeError('Invalid prior-club match evidence')
+                    stats=row.get('stats') or {}
+                    for metric in ('goals','assists'):
+                        value=evidence.get(metric)
+                        if value is None:
+                            continue
+                        total=stats.get(metric)
+                        if (type(value) not in (int,float) or type(total) not in (int,float)
+                                or not isfinite(value) or not isfinite(total) or not 0<=value<=total):
+                            raise RuntimeError(f'Invalid prior-club {metric}')
+                    if 'minutes' in evidence:
+                        minutes=evidence['minutes']
+                        total=stats.get('minutes')
+                        if (type(minutes) not in (int,float) or type(total) not in (int,float)
+                                or not (0<minutes<=130*prior and minutes<=total)):
+                            raise RuntimeError('Invalid prior-club minutes')
+                        if matches is not None:
+                            totals=replay_prior_club_stats(matches,pid,season,cid,evidence)
+                            expected={'matches':prior,'minutes':minutes}
+                            expected.update({key:evidence[key] for key in ('goals','assists') if key in evidence})
+                            if any(totals[key]!=value for key,value in expected.items()):
+                                raise RuntimeError('Prior-club statistics disagree with the match cache')
+                seen.add(key)
+                counts=grouped.setdefault(season,{}).setdefault(cid,{'profiles':0,'appearances':0})
+                counts['profiles']+=1
+                counts['appearances']+=prior
+    rpl=grouped.get('2026/27',{}).get('tm-RU1',{'profiles':0,'appearances':0})
+    if root.get('pitchRecoveredPriorRplAppearances')!=rpl:
+        raise RuntimeError('Prior-club RPL summary disagrees with the profile counts')
+    if reported is None:
+        reported={'2026/27':{'tm-RU1':rpl}} if rpl['appearances'] else {}
+    if reported!=grouped:
+        raise RuntimeError('Prior-club domestic summary disagrees with the profile counts')
+    return sum(c['appearances'] for comps in grouped.values() for c in comps.values())
+
+
+def verify_pitch_tournament_dates(root):
+    if 'pitchRejectedFixtureDates' not in root:
+        return None
+    as_of=dt.date.fromisoformat(root['clubEvidenceAsOf'])
+    checked=0
+    for season,pool in (root.get('liveTournamentStats') or {}).items():
+        for rows in pool.values():
+            for row in rows:
+                if row.get('source') in ('pitchapi_partial','pl_catalogue_plus_pitch'):
+                    date_field='last_match_date'
+                elif row.get('advanced_partial_source')=='pitchapi_partial':
+                    date_field='advanced_last_match_date'
+                    loaded=row.get('advanced_matches_loaded')
+                    coverage=row.get('advanced_metric_coverage')
+                    if (type(loaded) is not int or loaded<=0 or not isinstance(coverage,dict)
+                            or not coverage or any(type(count) is not int or not 0<count<=loaded
+                                                   for count in coverage.values())):
+                        raise RuntimeError('Invalid PitchAPI advanced metric match coverage')
+                    denominators=row.get('advanced_metric_minutes')
+                    if not isinstance(denominators,dict) or denominators.keys()!=coverage.keys():
+                        raise RuntimeError('Missing PitchAPI advanced metric minute coverage')
+                    for metric,minutes in denominators.items():
+                        if minutes is not None and (
+                            type(minutes) not in (int,float) or not 0<minutes<=130*coverage[metric]
+                        ):
+                            raise RuntimeError('Invalid PitchAPI advanced metric minutes')
+                else:
+                    continue
+                try:
+                    last_match=dt.date.fromisoformat(row[date_field])
+                except (KeyError,TypeError,ValueError) as exc:
+                    raise RuntimeError('Missing or invalid PitchAPI tournament match date') from exc
+                if last_match>as_of:
+                    raise RuntimeError('PitchAPI tournament match date is after the build cutoff')
+                if row.get('name') in LEAGUE_NAMES and not domestic_season_contains_day(season,last_match):
+                    raise RuntimeError('PitchAPI domestic tournament match date is outside its season')
+                checked+=1
+    return checked
+
+
+def verify_index_metric_minutes(root):
+    if not root.get('indexAdvancedMetricMinutesRequired'):
+        return None
+    checked=0
+    for pool in root['liveIndexStats'].values():
+        for row in pool.values():
+            denominators=row.get('metricMinutes') or {}
+            for metric in INDEX_ADVANCED_METRICS:
+                if row.get(metric) is None:
+                    continue
+                minutes=denominators.get(metric)
+                if type(minutes) not in (int,float) or not isfinite(minutes) or minutes<=0:
+                    raise RuntimeError(f'Index metric {metric} lacks verified minutes')
+                total=row.get('minutes')
+                # Metric denominators are rounded to three decimal places.
+                if (type(total) not in (int,float) or not isfinite(total)
+                        or total<=0 or minutes>total+0.001):
+                    raise RuntimeError(f'Index metric {metric} exceeds recorded player minutes')
+                checked+=1
+    return checked
+
+
+def verify_build(site, baseline=None, verify_club_cache=False):
+    root = load_site(site)
+    ids = [str(p['id']) for p in root['players']]
+    if len(ids)<10000 or len(ids)!=len(set(ids)):
+        raise RuntimeError('Missing or duplicate player IDs')
+    if baseline and ids and set(ids)!={str(p['id']) for p in load_site(baseline)['players']}:
+        raise RuntimeError('The refresh changed membership of the existing player registry')
+    matches=normalize_snapshot(read_cache()).get('matches',{}) if verify_club_cache else None
+    club_profiles=verify_match_club_evidence(root,matches)
+    opponent_profiles=verify_opponent_strength_dates(root,set(ids))
+    prior_domestic_matches=verify_prior_domestic_counts(root,matches)
+    pitch_dates=verify_pitch_tournament_dates(root)
+    index_metrics=verify_index_metric_minutes(root)
+    report = audit_match_consistency(root)
+    if report['inconsistent_rows']:
+        raise RuntimeError(f'{report["inconsistent_rows"]} player-statistic rows failed match validation')
+    if report['index_finishing_mismatches']:
+        raise RuntimeError(f'{report["index_finishing_mismatches"]} index samples disagree with tournament finishing data')
+    print('Verified',len(ids),'unique profiles and',report['tournament_rows_checked'],'tournament rows')
+    print('Verified match-based club evidence dates for',club_profiles,'profiles')
+    if opponent_profiles is not None:
+        print('Verified opponent strength evidence dates for',opponent_profiles,'profiles')
+    if prior_domestic_matches is not None:
+        print('Verified',prior_domestic_matches,'prior-club league appearances against profile totals')
+    if pitch_dates is not None:
+        print('Verified last-match dates for',pitch_dates,'tournament rows with PitchAPI evidence')
+    if index_metrics is not None:
+        print('Verified minutes for',index_metrics,'advanced index metric values')
+    if verify_club_cache:
+        print('Reproduced club, league and match dates from the local cache for',club_profiles,'profiles')
+
+
+def selftest():
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        target = root/'source.json'
+        target.write_text('{"players":{"one":42}}',encoding='utf-8')
+        invalid = [sys.executable, '-c', 'from pathlib import Path; Path("source.json").write_text("{}")']
+        status, _, data = guarded_update(target, target, invalid, root, 10, 'players', dict)
+        assert status=='retained_after_error' and data['players']=={'one':42}
+        assert load_json(target)==data
+        good = [sys.executable, '-c', 'from pathlib import Path; Path("source.json").write_text(\'{"players":{"one":42,"two":99}}\')']
+        status, _, data = guarded_update(target, target, good, root, 10, 'players', dict)
+        assert status=='updated' and len(data['players'])==2
+    print('Valid replacements and last-good snapshot rollback PASS')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--provider',choices=PROVIDERS)
+    parser.add_argument('--registry',type=Path)
+    parser.add_argument('--report',type=Path)
+    parser.add_argument('--verify-site',type=Path)
+    parser.add_argument('--baseline-site',type=Path)
+    parser.add_argument('--verify-club-cache',action='store_true',
+                        help='Replay match-based club evidence from the local PitchAPI cache')
+    parser.add_argument('--self-test',action='store_true')
+    args = parser.parse_args()
+    if args.self_test:
+        selftest()
+    elif args.verify_site:
+        verify_build(args.verify_site,args.baseline_site,args.verify_club_cache)
+    elif args.provider and args.report:
+        run_provider(args.provider,args.registry,args.report)
+    else:
+        parser.error('Specify a provider and a report file, or a built site to verify')
+
+
+if __name__ == '__main__':
+    main()

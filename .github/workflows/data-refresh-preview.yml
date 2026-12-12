@@ -1,0 +1,144 @@
+name: Preview TransferLab data refresh
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transferlab-data-preview-${{ github.head_ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'gosha-tech/transferlab' && github.run_attempt == 1 &&
+      github.event.pull_request.number == 13 && github.head_ref == 'codex/data-foundation-22' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      stage: ${{ steps.result.outputs.stage }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Confirm the explicit preview request
+        id: request
+        run: |
+          case "$(git log -1 --format=%s)" in
+            *'[probe-partner-apis]') echo 'mode=partners' >> "$GITHUB_OUTPUT" ;;
+            *'[probe-data-sources]') echo 'mode=probe' >> "$GITHUB_OUTPUT" ;;
+            *'[preview-daily-refresh]') echo 'mode=preview' >> "$GITHUB_OUTPUT" ;;
+            *'[stage-daily-refresh]') echo 'mode=stage' >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Check authenticated access and available seasons
+        if: steps.request.outputs.mode == 'probe' || steps.request.outputs.mode == 'partners'
+        env:
+          PROBE_MODE: ${{ steps.request.outputs.mode }}
+          PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
+          SPORTMONKS_API_TOKEN: ${{ secrets.SPORTMONKS_API_TOKEN }}
+          SOCCER_DATA_API_KEY: ${{ secrets.SOCCER_DATA_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: |
+          args=()
+          if [[ "$PROBE_MODE" == partners ]]; then args+=(--partners-only); fi
+          python scripts/probe_data_sources.py "${args[@]}" --output "$RUNNER_TEMP/source-access.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.request.outputs.mode == 'probe' || steps.request.outputs.mode == 'partners'
+        with:
+          name: transferlab-source-access
+          path: ${{ runner.temp }}/source-access.json
+          if-no-files-found: error
+      - name: Build the last valid snapshot and measure coverage
+        if: steps.request.outputs.mode == 'preview' || steps.request.outputs.mode == 'stage'
+        run: |
+          python scripts/refresh_guard.py --self-test
+          python scripts/build_cached_site.py
+          mkdir -p "$RUNNER_TEMP/refresh"
+          cp _site/index.html "$RUNNER_TEMP/registry-before.html"
+          python scripts/scouting_export.py --summary "$RUNNER_TEMP/refresh/coverage-before.json"
+      - name: Refresh current and prior match evidence
+        if: steps.request.outputs.mode == 'preview' || steps.request.outputs.mode == 'stage'
+        env:
+          PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
+          PITCHAPI_REQUIRED: '1'
+          PITCHAPI_REQUEST_BUDGET: '960'
+          PITCHAPI_DETAIL_BUDGET: '310'
+          PITCHAPI_LINEUP_BUDGET: '240'
+          PITCHAPI_PAUSE: '0.18'
+        run: |
+          python scripts/merge_published_pitch_snapshot.py . > "$RUNNER_TEMP/refresh/published-pitch.json"
+          python scripts/refresh_guard.py --provider pitch --registry "$RUNNER_TEMP/registry-before.html" --report "$RUNNER_TEMP/refresh/pitch.json"
+          python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
+      - name: Validate the candidate and calculate its site and valuations
+        if: steps.request.outputs.mode == 'preview' || steps.request.outputs.mode == 'stage'
+        env:
+          TRANSFERLAB_SUPABASE_URL: ${{ vars.TRANSFERLAB_SUPABASE_URL }}
+          TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY: ${{ vars.TRANSFERLAB_SUPABASE_PUBLISHABLE_KEY }}
+          REFRESH_MODE: ${{ steps.request.outputs.mode }}
+        id: result
+        run: |
+          python scripts/build_cached_site.py
+          python scripts/refresh_guard.py --verify-site _site/index.html --baseline-site "$RUNNER_TEMP/registry-before.html"
+          python scripts/scouting_export.py --summary "$RUNNER_TEMP/refresh/coverage-after.json"
+          python scripts/source_health.py
+          cp _site/data/source_health.json "$RUNNER_TEMP/refresh/"
+          python -m pip install --quiet playwright==1.56.0
+          python scripts/smoke.py
+          if [ -f _site/data/model_coverage.json ]; then cp _site/data/model_coverage.json "$RUNNER_TEMP/refresh/"; fi
+          if [ "$REFRESH_MODE" = stage ]; then
+            python - <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          work=Path(os.environ['RUNNER_TEMP'])/'refresh'
+          pitch=json.loads((work/'pitch.json').read_bytes())
+          lineups=json.loads((work/'lineups.json').read_bytes())
+          published=json.loads((work/'published-pitch.json').read_bytes())
+          if (pitch['result']=='updated' and sum(pitch['matches_changed_by_season'].values())>0
+              or lineups['result']=='updated' and (lineups.get('confirmed_matches') or 0)>0
+              or published.get('changed_player_reports',0)>0):
+              with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as outputs:
+                  outputs.write('stage=true\n')
+          PY
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && (steps.request.outputs.mode == 'preview' || steps.request.outputs.mode == 'stage')
+        with:
+          name: transferlab-refresh-coverage
+          path: ${{ runner.temp }}/refresh/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.result.outputs.stage == 'true'
+        with:
+          name: transferlab-verified-pitch-cache
+          path: data/pitchapi.json.gz
+          retention-days: 3
+          if-no-files-found: error
+  stage:
+    needs: preview
+    if: needs.preview.outputs.stage == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: transferlab-verified-pitch-cache
+          path: data
+      - name: Save the verified candidate in PR 13
+        run: |
+          test -s data/pitchapi.json.gz
+          git add -- data/pitchapi.json.gz
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Cache the verified current and prior season player reports [skip ci]'
+          git push origin HEAD:refs/heads/codex/data-foundation-22

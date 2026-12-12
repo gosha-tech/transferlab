@@ -7,28 +7,27 @@ as evidence of zero starts. Backfill is incremental and persists to pitchapi.
 """
 from __future__ import annotations
 import datetime as dt
-import json,os,pathlib,re,time,urllib.error
-from sync_pitchapi import OUT,get
+import os,re,time,urllib.error
+from sync_pitchapi import get,quota_wait,quota_wait_active,read_cache,write_cache
+
+CONFIRMED_STARTS_SOURCE='PitchAPI confirmed starting XI'
 
 def enrich_from_lineup(match,lineup):
     if not isinstance(lineup,dict):return 0
     home,away=lineup.get('home') or {},lineup.get('away') or {}
     if home.get('confirmed') is not True or away.get('confirmed') is not True:
         return 0
-    starters=set()
-    for side in (home,away):
-        for player in side.get('starters') or []:
-            if isinstance(player,dict) and re.fullmatch(r'p_[A-Za-z0-9]{6}',str(player.get('player_id') or '')):
-                starters.add(player['player_id'])
-    # A match must have plausible real starting XIs for both sides before
-    # we use it as evidence of a non-start or a zero.
-    if len(starters)<16:return 0
+    sides=[{player['player_id'] for player in side.get('starters') or []
+            if isinstance(player,dict) and re.fullmatch(r'p_[A-Za-z0-9]{6}',str(player.get('player_id') or ''))}
+           for side in (home,away)]
+    starters=sides[0]|sides[1]
+    if any(len(side)!=11 for side in sides) or len(starters)!=22:return 0
     count=0
     for row in match.get('players') or []:
         pid=row.get('pitch_id')
         if not pid or not isinstance(row.get('stats'),dict):continue
         row['stats']['starts']=1 if pid in starters else 0
-        row['starts_source']='PitchAPI confirmed starting XI'
+        row['starts_source']=CONFIRMED_STARTS_SOURCE
         count+=1
     if count:
         match['lineup_confirmed']=True
@@ -37,12 +36,13 @@ def enrich_from_lineup(match,lineup):
     return count
 
 def candidates(cache,now):
-    priority={'2026/27':0,'2026':1,'2025/26':2,'2025':3,'2024/25':4,'2024':5}
+    priority={'2026/27':0,'2026':1,'2025/26':2,'2025':3}
     matches=[]
     for mid,match in (cache.get('matches') or {}).items():
         if not isinstance(match,dict) or not match.get('players'):
             continue
         if not re.fullmatch(r'm_[A-Za-z0-9]{6}',str(mid)):continue
+        if match.get('season') not in priority:continue
         if match.get('lineup_confirmed'):continue
         try:
             last=dt.datetime.fromisoformat(str(match.get('lineup_checked_at') or '').replace('Z','+00:00'))
@@ -64,37 +64,39 @@ def sync():
             raise RuntimeError('PITCHAPI_KEY is required to load real starting XIs')
         print('No PITCHAPI_KEY: leaving saved starts unchanged')
         return
-    cache=json.loads(OUT.read_text(encoding='utf-8'))
-    if (cache.get('request_access_stopped') and os.getenv('REFRESH_STARTED_AT') and
-            str(cache.get('sync_attempted_at') or '').replace('+00:00','Z')>=os.environ['REFRESH_STARTED_AT']):
-        raise RuntimeError('Skipping lineups after a provider access or quota rejection in this run')
+    cache=read_cache()
     now=dt.datetime.now(dt.timezone.utc)
+    if quota_wait_active(cache,now):
+        print('PitchAPI lineup refresh deferred by the provider retry window')
+        return
     budget=max(1,min(int(os.getenv('PITCHAPI_LINEUP_BUDGET','550')),2500))
-    checked=confirmed=matched=0
+    checked=confirmed=matched=attempted=0
+    quota={}
     errors=[]
     for mid in candidates(cache,now)[:budget]:
+        if quota.get('remaining')==0:break
         match=cache['matches'][mid]
+        attempted+=1
         try:
-            obj=get('/matches/'+mid+'/lineups',key)
+            obj=get('/matches/'+mid+'/lineups',key,quota=quota)
             checked+=1
             observed=enrich_from_lineup(match,obj)
             if observed:confirmed+=1;matched+=observed
             match['lineup_checked_at']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
         except urllib.error.HTTPError as exc:
             errors.append(str(mid)+': HTTP '+str(exc.code))
-            if exc.code in (401,403,429):
-                if exc.code in (401,403):raise RuntimeError('PitchAPI lineup access denied') from exc
+            if exc.code in (401,429):
+                if exc.code==429:cache['quota_retry_at']=quota_wait(exc)
                 break
         except (ValueError,RuntimeError,OSError) as exc:
             errors.append(str(mid)+': '+type(exc).__name__)
         time.sleep(max(.08,min(2.0,float(os.getenv('PITCHAPI_PAUSE','0.18')))))
-    cache['lineup_sync_at']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
-    cache['lineup_refresh_stats']={'checked':checked,'confirmed_matches':confirmed,
+    cache['lineup_attempt_at']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
+    if confirmed:cache['lineup_sync_at']=cache['lineup_attempt_at']
+    cache['lineup_refresh_stats']={'attempted':attempted,'checked':checked,'confirmed_matches':confirmed,
          'player_start_flags_set':matched,'remaining':len(candidates(cache,dt.datetime.now(dt.timezone.utc))),
          'errors':errors[:25]}
-    temp=OUT.with_suffix('.lineups.tmp')
-    temp.write_text(json.dumps(cache,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    temp.replace(OUT)
+    write_cache(cache)
     print('Confirmed lineups:',confirmed,'matched player starts:',matched,
           'remaining:',cache['lineup_refresh_stats']['remaining'],'errors:',len(errors))
 

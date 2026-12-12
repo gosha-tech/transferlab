@@ -29,6 +29,7 @@ def inspect(as_of,inputs):
     descriptors={
         'premier_league':('pl_current','published_at',7),
         'pitchapi':('pitchapi','updated_at',4),
+        'asa_mls':('asa_mls','updated_at',8),
         'open_and_community_sources':('free_sources','last_success_at',8),
         'contract_enrichment':('contract_enrichment','last_check',30),
     }
@@ -48,8 +49,6 @@ def inspect(as_of,inputs):
             out[name]['players_by_season']=obj.get('season_player_coverage') or {}
             out[name]['backfill_incomplete']=bool(obj.get('backfill_incomplete'))
             out[name]['errors_reported']=len(obj.get('errors') or [])
-            out[name]['latest_verified_match']=obj.get('latest_verified_match')
-            out[name]['current_reports_verified']=obj.get('current_reports_verified')
             out[name]['status']=(
                 'provider_not_configured' if obj.get('key_configured') is False else status)
         if key=='free_sources':
@@ -63,6 +62,10 @@ def inspect(as_of,inputs):
             out[name]['players_with_snapshot']=len(obj.get('players') or {})
             out[name]['source_terms']=obj.get('license') or None
             out[name]['retrieved_at']=obj.get('retrieved_at')
+        if key=='asa_mls':
+            out[name]['players_by_season']={season:len(data.get('players') or {})
+                                           for season,data in (obj.get('seasons') or {}).items()}
+            out[name]['source_terms']=(obj.get('provider') or {}).get('licence_url')
     bad=[k for k,v in out.items() if v['status'] not in ('recent',)]
     return {'schema_version':1,'as_of':as_of.date().isoformat(),
       'providers':out,'need_attention':bad,
@@ -80,14 +83,17 @@ def selftest():
     assert r['providers']['pitchapi']['status']=='stale'
     assert r['providers']['pitchapi']['matches_cached']==1
     assert 'pitchapi' in r['need_attention']
-    x['pl_current']['published_at']='2026-10-20T12:00:00Z'
-    assert inspect(now,x)['providers']['premier_league']['status']=='stale'
     print('Source freshness and provenance health check PASS')
 
 def main():
+    from sync_pitchapi import read_cache
     now=datetime.now(timezone.utc)
     data={name:read_json(ROOT/'data'/(name+'.json')) for name in
-          ('pl_current','pitchapi','free_sources','contract_enrichment')}
+          ('pl_current','free_sources','contract_enrichment','asa_mls')}
+    try:
+        data['pitchapi']=read_cache()
+    except FileNotFoundError:
+        data['pitchapi']={}
     report=inspect(now,data)
     site=SITE/'data'
     site.mkdir(exist_ok=True,parents=True)

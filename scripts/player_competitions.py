@@ -7,6 +7,46 @@ for the player explicitly prove an appearance after a transfer.
 """
 import re,unicodedata
 
+def domestic_season_contains_day(season, day):
+    if '/' not in season:
+        return season==str(day.year)
+    first_year=day.year if day.month>=7 else day.year-1
+    return season==f'{first_year}/{(first_year+1)%100:02d}'
+
+# Match stable tournament IDs across sources. UEFA qualifying and league
+# phases stay separate, as do the domestic league, cup and super cup.
+ARCHIVE_COMPETITIONS = {
+    '39': 'GB1', '140': 'ES1', '78': 'L1', '135': 'IT1', '61': 'FR1',
+    '94': 'PO1', '144': 'BE1', '203': 'TR1', '307': 'SA1', '253': 'MLS1',
+    '2': 'CL', '3': 'EL', '848': 'ECL', '45': 'FAC', '48': 'CGB',
+    'ru-league': 'RU1', 'at-league': 'A1', 'nl-league': 'NL1', 'dk-league': 'DK1',
+    'gr-league': 'GR1', 'sco-league': 'SC1',
+    'de-2': 'L2', 'es-2': 'ES2', 'it-2': 'IT2', 'fr-2': 'FR2', 'eng-2': 'GB2',
+    '143': 'CDR', '137': 'CIT', '81': 'DFB',
+    'cup-portugal': 'POCP', 'cup-netherlands': 'NLP',
+    'eng-community-shield': 'GBCS', 'uefa-super-cup': 'USC', 'fr-super-cup': 'FRCH',
+    'es-super-cup': 'SUC', 'it-super-cup': 'SCI', 'de-super-cup': 'DFL',
+    'pt-super-cup': 'POSU', 'bel-super-cup': 'BESC', 'nl-super-cup': 'NLSC',
+    'fifa-club-world-cup': 'KLUB',
+}
+
+
+def archive_competition_id(competition_id):
+    key = str(competition_id)
+    code = ARCHIVE_COMPETITIONS.get(key)
+    return 'tm-' + code if code is not None else key
+
+
+# Stable site IDs for domestic leagues already present in the PitchAPI cache.
+ADDITIONAL_DOMESTIC = {
+    'Ekstraklasa': ('pl-league', 'Экстракласса'),
+    'Croatian HNL': ('hr-league', 'Чемпионат Хорватии'),
+    'Liga MX': ('mx-league', 'Лига MX'),
+    'Eliteserien': ('no-league', 'Чемпионат Норвегии'),
+    'Allsvenskan': ('se-league', 'Чемпионат Швеции'),
+    'K League 1': ('kr-league', 'Кей-лига 1'),
+}
+
 DOMESTIC={
  'Premier League':[('39','АПЛ'),('45','Кубок Англии (FA Cup)'),('48','Кубок лиги (Carabao Cup)')],
  'La Liga':[('140','Ла Лига'),('143','Кубок Испании')],
@@ -21,6 +61,7 @@ DOMESTIC={
  'Brasileirão':[('br-league','Бразилейран'),('cup-brazil','Кубок Бразилии')],
  'Eredivisie':[('nl-league','Эредивизи'),('cup-netherlands','Кубок Нидерландов')],
  'Austrian Bundesliga':[('at-league','Бундеслига Австрии')],
+ 'Russian Premier League':[('ru-league','Российская Премьер-лига')],
  'Danish Superliga':[('dk-league','Суперлига Дании')],
  'Swiss Super League':[('ch-league','Суперлига Швейцарии')],
  'Greek Super League':[('gr-league','Чемпионат Греции')],
@@ -29,7 +70,8 @@ DOMESTIC={
  'Segunda División':[('es-2','Сегунда')],
  '2. Bundesliga':[('de-2','Вторая Бундеслига')],
  'Serie B':[('it-2','Серия B')],
- 'Ligue 2':[('fr-2','Лига 2')]
+ 'Ligue 2':[('fr-2','Лига 2')],
+ **{league:[competition] for league,competition in ADDITIONAL_DOMESTIC.items()},
 }
 # UEFA official league-phase participants (as of 14 Nov 2026).
 # https://www.uefa.com/uefachampionsleague/news/02a8-2171a88881a0-c70193b972c6-1000--meet-the-2026-27-champions-league-what-are-the-teams-/
@@ -121,6 +163,8 @@ def selftest():
     assert [v['id'] for v in le]==['39','45','48','3'],le
     la=choices_for({'id':'x','team':'FC Barcelona','league':'La Liga'})
     assert [v['id'] for v in la]==['140','143'],la
+    for league,(code,_) in ADDITIONAL_DOMESTIC.items():
+        assert choices_for({'id':'foo','league':league})[0]['id']==code
     print('Player season/club tournament eligibility PASS: Foden, Hakimi, clubs and competitions')
 
 if __name__=='__main__':selftest()
