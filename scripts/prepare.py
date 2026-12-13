@@ -34,7 +34,16 @@ s=replace_between(s, '  function findMatchingPlayer(', '  function addExternalPl
     const candidates=players.filter(p=>normalize(p.name)===normalize(name));
     return candidates.length===1 && candidates[0].league===league ? candidates[0] : null;
   }
+  function addImportedPlayer(row){
+    const name=normalize(row.name);
+    if(players.some(player=>normalize(player.name)===name))return null;
+    return addExternalPlayer(row);
+  }
 ''')
+s=change(s, "if(!p){p=addExternalPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});created++;}",
+         "if(!p){p=addImportedPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});if(!p)continue;created++;}")
+s=change(s, 'p=addExternalPlayer({name:rec.name,team:rec.team,league,pos:rec.pos,age:rec.age});',
+         'p=addImportedPlayer({name:rec.name,team:rec.team,league,pos:rec.pos,age:rec.age});\n        if(!p)continue;')
 s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
     const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
     const has=(...labels)=>labels.some(label=>tokens.includes(label));
