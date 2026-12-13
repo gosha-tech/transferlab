@@ -13,6 +13,15 @@ def replace_between(s,start,end,new):
     if a<0 or b<0:raise RuntimeError('Missing code section '+start)
     return s[:a]+new+s[b:]
 with ZipFile(archive) as z:s=z.read('index.html').decode('utf-8')
+s=replace_between(s, '  const normalizeLeague=', '  const playerMatchKey=', r'''  const normalizeLeague=value=>{
+    const label=String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+    const sourceLabels=new Map([
+      ['eng premier league','Premier League'], ['es la liga','La Liga'],
+      ['de bundesliga','Bundesliga'], ['it serie a','Serie A'], ['fr ligue 1','Ligue 1'],
+    ]);
+    return sourceLabels.get(label) ?? ROOT.leagueCatalog.find(league=>league.toLowerCase()===label) ?? null;
+  };
+''')
 s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
     const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
     const has=(...labels)=>labels.some(label=>tokens.includes(label));
