@@ -13,6 +13,16 @@ def replace_between(s,start,end,new):
     if a<0 or b<0:raise RuntimeError('Missing code section '+start)
     return s[:a]+new+s[b:]
 with ZipFile(archive) as z:s=z.read('index.html').decode('utf-8')
+s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
+    const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
+    const has=(...labels)=>labels.some(label=>tokens.includes(label));
+    if(has('GK','GOALKEEPER'))return 'Goalkeeper';
+    if(has('FW','FORWARD'))return 'Forward';
+    if(has('MF','MIDFIELDER'))return 'Midfielder';
+    if(has('DF','DEFENDER'))return 'Defender';
+    return value||'Unknown';
+  }
+''')
 m=re.search(r'<script id="embeddedData" type="application/json">(.*?)</script>',s,re.S)
 if not m:raise RuntimeError('Embedded registry missing')
 d=json.loads(m.group(1))
