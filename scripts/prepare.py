@@ -14,8 +14,11 @@ def replace_between(s,start,end,new):
     if a<0 or b<0:raise RuntimeError('Missing code section '+start)
     return s[:a]+new+s[b:]
 with ZipFile(archive) as z:s=z.read('index.html').decode('utf-8')
-s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(STRONG_CLUBS.has(p.team))return 'strong';if(UPPER_CLUBS.has(p.team))return 'upper';return 'standard'}", '''function clubLevel(p){
-    const team=p.league==='Bundesliga' && p.team==='Bayern München' ? 'Bayern Munich' : p.team;
+s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(STRONG_CLUBS.has(p.team))return 'strong';if(UPPER_CLUBS.has(p.team))return 'upper';return 'standard'}", '''const bundesligaClubAliases=new Map([
+    ['Bayern München','Bayern Munich'], ['Dortmund','Borussia Dortmund'],
+  ]);
+  function clubLevel(p){
+    const team=p.league==='Bundesliga' ? (bundesligaClubAliases.get(p.team) ?? p.team) : p.team;
     if(ELITE_CLUBS.has(team))return 'elite';
     if(STRONG_CLUBS.has(team))return 'strong';
     if(UPPER_CLUBS.has(team))return 'upper';
