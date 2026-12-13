@@ -26,6 +26,15 @@ s=replace_between(s, '  const normalizeLeague=', '  const playerMatchKey=', r'''
   };
 '''.replace('KNOWN_LEAGUE_PAIRS', json.dumps([(name.lower(), name) for name in LEAGUES.values()],
                                             ensure_ascii=False)))
+s=replace_between(s, '  function findMatchingPlayer(', '  function addExternalPlayer(', '''  function findMatchingPlayer(name,team,league){
+    if(!league)return null;
+    const key=playerMatchKey(name,team,league);
+    const exact=players.filter(p=>playerMatchKey(p.name,p.team,p.league)===key);
+    if(exact.length)return exact.length===1 ? exact[0] : null;
+    const candidates=players.filter(p=>normalize(p.name)===normalize(name));
+    return candidates.length===1 && candidates[0].league===league ? candidates[0] : null;
+  }
+''')
 s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
     const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
     const has=(...labels)=>labels.some(label=>tokens.includes(label));
