@@ -27,8 +27,13 @@ s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(
     ['LOSC Lille','Lille'], ['OGC Nice','Nice'], ['Olympique Lyon','Olympique Lyonnais'],
     ['RC Lens','Lens'], ['Stade Rennais FC','Rennes'],
   ]);
+  const serieAClubAliases=new Map([
+    ['ACF Fiorentina','Fiorentina'], ['Associazione Sportiva Roma','Roma'],
+    ['Atalanta BC','Atalanta'], ['Juventus FC','Juventus'], ['Milan','AC Milan'], ['SSC Napoli','Napoli'],
+  ]);
   const clubAliasesByLeague=new Map([
     ['Bundesliga',bundesligaClubAliases], ['La Liga',laLigaClubAliases], ['Ligue 1',ligue1ClubAliases],
+    ['Serie A',serieAClubAliases],
   ]);
   function clubLevel(p){
     const team=clubAliasesByLeague.get(p.league)?.get(p.team) ?? p.team;
