@@ -77,6 +77,17 @@ s=replace_between(s, '  function findMatchingPlayer(', '  function addExternalPl
     return addExternalPlayer(row);
   }
 ''')
+s=replace_between(s, '  function initSeedStats(){', '\n  function ', '''  function initSeedStats(){
+    for(const link of ROOT.archiveSeedObservations?.rows||[]){
+      if(link.status!=='linked'||!link.use_for_fallback)continue;
+      const record=ROOT.sampleStats25_26?.[link.row_index];
+      const p=playerMap.get(link.player_id);
+      if(record&&p&&!statsBySeason['2025/26'][p.id]){
+        statsBySeason['2025/26'][p.id]={...record,xg:null,xa:null,tackles:null,recoveries:null,
+          clean_sheets:null,source:'cross5',gw:null};
+      }
+    }
+  }\n''')
 s=change(s, "if(!p){p=addExternalPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});created++;}",
          "if(!p){p=addImportedPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});if(!p)continue;created++;}")
 s=change(s, 'p=addExternalPlayer({name:rec.name,team:rec.team,league,pos:rec.pos,age:rec.age});',

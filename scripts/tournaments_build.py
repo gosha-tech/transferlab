@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from audit_match_consistency import INDEX_ADVANCED_METRICS
 from math import isfinite
 from player_competitions import ADDITIONAL_DOMESTIC, add_choices, archive_competition_id, choices_for, domestic_season_contains_day
+from archive_seed_identity import reconcile_archive
 from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS, LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE
 from uniform_cards import inject_uniform_cards
@@ -855,6 +856,8 @@ def embed(html):
                                         for pid in (historical.get('by_season') or {}).get(season,{})})}
     root['siteBuiltAtUTC']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     root['liveTournamentStats']=by_season
+    root['archiveSeedObservations']=reconcile_archive(
+        root.get('sampleStats25_26') or [], original, by_season.get('2025/26', {}))
     root['freeMatchResults']=free.get('matches') or {}
     root['freeSourceSyncAt']=free.get('last_success_at')
     root['freeSourceIssues']=len(free.get('issues') or [])
@@ -902,10 +905,11 @@ def embed(html):
                 code=str(row.get('id') or '')
                 if code not in CUP_IDS or code in allowed:continue
                 if row.get('source') not in ('pitchapi_partial',
-                   'externally_verified_competition_total'):continue
+                   'externally_verified_competition_total', 'official_club_match_report'):continue
                 if row.get('team_verified') is not True or int(row.get('stats',{}).get('matches') or 0)<1:
                     continue
-                choices.append({'id':code,'name':row.get('name') or code,
+                root['currentCompetitionByPlayer'].setdefault(str(pid), choices).append({
+                    'id':code,'name':row.get('name') or code,
                     'reason':'подтверждено выступление игрока',
                     'source':row.get('source_url') or 'https://pitchapi.dev/',
                     'data_available':True})

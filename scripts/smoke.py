@@ -68,7 +68,22 @@ def main():
         from capture_forecasts import publish_coverage
         census=page.evaluate('window.transferLabForecastExport(true)')
         coverage=publish_coverage(census)
-        registered=page.evaluate("JSON.parse(document.querySelector('#embeddedData').textContent).players.length")
+        from audit_coverage import load_site
+        with (root/'data'/'player_model_coverage.csv').open(encoding='utf-8',newline='') as exported:
+            import csv
+            export_ids=[row['id'] for row in csv.DictReader(exported)]
+        registry=load_site(root/'index.html')
+        registry_ids=[str(p['id']) for p in registry['players']]
+        browser_ids=[str(row['id']) for row in census['census']]
+        for label, ids in (('HTML',registry_ids),('browser',browser_ids),('export',export_ids)):
+            assert len(ids)==len(set(ids)),('Duplicate player IDs',label)
+            assert set(registry_ids)==set(ids),('Player ID mismatch',label,
+                sorted(set(ids)-set(registry_ids))[:20],sorted(set(registry_ids)-set(ids))[:20])
+        link_rows=registry['archiveSeedObservations']['rows']
+        assert [row['row_index'] for row in link_rows]==list(range(len(registry['sampleStats25_26'])))
+        assert all(row['status'] in {'linked','unresolved','rejected'} and row['reason'] for row in link_rows)
+        assert {row['player_id'] for row in link_rows if row['status']=='linked'} <= set(registry_ids)
+        registered=len(registry_ids)
         assert coverage['players']==registered,('Model census incomplete',coverage['players'],registered)
         assert coverage['with_valuation']<=coverage['with_index']<=registered
         assert census['errors']==0,('Unexpected player model exceptions',census['errors'])

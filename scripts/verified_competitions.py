@@ -17,7 +17,7 @@ SUPER_CUP_IDS={'uefa-super-cup','fr-super-cup','es-super-cup',
 'it-super-cup','de-super-cup','pt-super-cup','tr-super-cup',
 'bel-super-cup','sa-super-cup','nl-super-cup',
 'fifa-intercontinental','fifa-club-world-cup'}
-CUP_IDS=SUPER_CUP_IDS | {'45','48','143','137','81','66','cup-turkey',
+CUP_IDS=SUPER_CUP_IDS | {'eng-community-shield','45','48','143','137','81','66','cup-turkey',
 'cup-portugal','cup-belgium','cup-saudi','cup-brazil','cup-netherlands',
 '2','3','848'}
 

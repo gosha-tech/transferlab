@@ -2,9 +2,40 @@
 """Pure synthetic tests: never publish fabricated test statistics."""
 import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
+from archive_seed_identity import REVIEWED_MEMBERSHIPS, reconcile_archive
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+
+def test_archive_identity():
+    rows = [dict(zip(('name','team','league'), fields), matches=2, minutes=90)
+            for fields in REVIEWED_MEMBERSHIPS]
+    players = [{'id': REVIEWED_MEMBERSHIPS[fields][0], 'name': fields[0],
+                'team': 'Current Club', 'league': 'Current League'}
+               for fields in REVIEWED_MEMBERSHIPS]
+    rows += [{'name':'Test Player', 'team':'Former Club', 'league':'Ligue 1'},
+             {'name':'Test Player', 'team':'Shared Club', 'league':'Ligue 1'},
+             {'name':'Test Player', 'team':'Same Club', 'league':'Ligue 1'},
+             {'name':'Test Player', 'team':'Same Club', 'league':'Bundesliga'},
+             {'name':'Invalid Player'}]
+    players += [{'id': pid, 'name':'Test Player', 'team':club, 'league':league}
+                for pid,club,league in [('a','Shared Club','Ligue 1'),('b','Shared Club','Ligue 1'),
+                                       ('c','Same Club','Ligue 1'),('d','Same Club','Bundesliga')]]
+    rows.append(rows[-2].copy())
+    before = json.dumps(rows)
+    results = reconcile_archive(rows, players, {'c':[{'stats':{'matches':1}}]})
+    ledger = results['rows']
+    assert json.dumps(rows) == before and len(ledger) == len(rows)
+    assert all(link['player_id'] == REVIEWED_MEMBERSHIPS[fields][0] and not link['use_for_fallback']
+               for link, fields in zip(ledger, REVIEWED_MEMBERSHIPS))
+    former, shared, french, german, invalid, duplicated = ledger[len(REVIEWED_MEMBERSHIPS):]
+    assert former['status'] == shared['status'] == 'unresolved'
+    assert french['player_id'] == 'c' and not french['use_for_fallback']
+    assert german['player_id'] == duplicated['player_id'] == 'd' and not german['use_for_fallback']
+    assert invalid['status'] == 'rejected' and results['duplicate_rows'] == 1
+    assert german['observation_id'] == duplicated['observation_id']
+
 def main():
+    test_archive_identity()
     assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
     assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
     assert tournaments_build.archive_competition_id(2) == 'tm-CL'
