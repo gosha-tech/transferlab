@@ -36,7 +36,7 @@ s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(
     ['Man City','Manchester City'], ['Man Utd','Manchester United'], ['Spurs','Tottenham Hotspur'],
     ['Arsenal FC','Arsenal'], ['Brentford FC','Brentford'], ['Chelsea FC','Chelsea'],
     ['Everton FC','Everton'], ['Fulham FC','Fulham'], ['Liverpool FC','Liverpool'],
-    ['Newcastle','Newcastle United'],
+    ['Newcastle','Newcastle United'], ["Nott'm Forest",'Nottingham Forest'],
   ]);
   const clubAliasesByLeague=new Map([
     ['Bundesliga',bundesligaClubAliases], ['La Liga',laLigaClubAliases], ['Ligue 1',ligue1ClubAliases],
