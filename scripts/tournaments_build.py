@@ -1402,6 +1402,12 @@ def embed(html):
       'cup-belgium':'Кубок Бельгии','cup-saudi':'Кубок короля Саудовской Аравии',
       'cup-brazil':'Кубок Бразилии','cup-netherlands':'Кубок Нидерландов'};
     const eng={
+      'gr-league':'Greek Super League','tm-GR1':'Greek Super League',
+      '144':'Belgian Pro League','tm-BE1':'Belgian Pro League',
+      'dk-league':'Danish Superliga','tm-DK1':'Danish Superliga',
+      'sco-league':'Scottish Premiership','tm-SC1':'Scottish Premiership',
+      'ru-league':'Russian Premier League','tm-RU1':'Russian Premier League',
+      'tm-UKR1':'Ukrainian Premier League',
       '2':'UEFA Champions League','3':'UEFA Europa League','848':'UEFA Conference League',
       'eng-community-shield':'FA Community Shield',
       'uefa-super-cup':'UEFA Super Cup','fr-super-cup':'Trophée des Champions',
