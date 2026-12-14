@@ -19,8 +19,13 @@ s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(
     ['Bayer 04 Leverkusen','Bayer Leverkusen'], ['Leverkusen','Bayer Leverkusen'],
     ['VfB Stuttgart','Stuttgart'], ['VfL Wolfsburg','Wolfsburg'],
   ]);
+  const laLigaClubAliases=new Map([
+    ['Athletic Bilbao','Athletic Club'], ['Atlético de Madrid','Atlético Madrid'],
+    ['FC Barcelona','Barcelona'], ['Real Betis Balompié','Real Betis'], ['Villarreal CF','Villarreal'],
+  ]);
+  const clubAliasesByLeague=new Map([['Bundesliga',bundesligaClubAliases],['La Liga',laLigaClubAliases]]);
   function clubLevel(p){
-    const team=p.league==='Bundesliga' ? (bundesligaClubAliases.get(p.team) ?? p.team) : p.team;
+    const team=clubAliasesByLeague.get(p.league)?.get(p.team) ?? p.team;
     if(ELITE_CLUBS.has(team))return 'elite';
     if(STRONG_CLUBS.has(team))return 'strong';
     if(UPPER_CLUBS.has(team))return 'upper';
