@@ -922,20 +922,23 @@ def embed(html):
     for season in ('2026/27','2026'):
         for pid,rows in by_season.get(season,{}).items():
             choices=root['currentCompetitionByPlayer'].get(str(pid),[])
-            allowed={str(x['id']) for x in choices}
+            allowed={str(x['id']):x for x in choices}
             for row in rows:
                 code=str(row.get('id') or '')
-                if code not in CUP_IDS or code in allowed:continue
+                if code not in CUP_IDS:continue
                 if row.get('source') not in ('pitchapi_partial',
                    'externally_verified_competition_total', 'official_club_match_report'):continue
                 if row.get('team_verified') is not True or int(row.get('stats',{}).get('matches') or 0)<1:
+                    continue
+                if code in allowed:
+                    allowed[code]['data_available']=True
                     continue
                 root['currentCompetitionByPlayer'].setdefault(str(pid), choices).append({
                     'id':code,'name':row.get('name') or code,
                     'reason':'подтверждено выступление игрока',
                     'source':row.get('source_url') or 'https://pitchapi.dev/',
                     'data_available':True})
-                allowed.add(code)
+                allowed[code]=choices[-1]
     root['leagueCatalog']=list(dict.fromkeys(root.get('leagueCatalog',[])+[p.get('league') for p in original if p.get('league')]))
     # Write embedded JSON before modifying the runtime script.
     content=json.dumps(root,ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
