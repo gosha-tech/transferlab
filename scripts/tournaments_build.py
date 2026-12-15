@@ -187,6 +187,18 @@ def prior_domestic_appearances(current, candidates):
 def patch(s,old,new):
     if s.count(old)!=1:raise RuntimeError('Tournament integration marker missing: '+old[:65]+' ('+str(s.count(old))+')')
     return s.replace(old,new,1)
+def dated_league_minutes(season, row):
+    """Only recognise season totals for the provider's own competition."""
+    key=(season, str(row.get('id')))
+    source=row.get('source')
+    supported=(
+        (key==('2026','253') and source=='asa_mls') or
+        (key==('2026/27','39') and source in (
+            'pl_catalogue','pl_catalogue_plus_pitch','pl_catalogue_plus_official'))
+    )
+    return supported and bool(row.get('as_of')) and ((row.get('stats') or {}).get('minutes') or 0)>0
+
+
 def embed(html):
     m=re.search(r'(<script id="embeddedData" type="application/json">)(.*?)(</script>)',html,re.S)
     if not m:raise RuntimeError('No embedded data')
@@ -925,12 +937,8 @@ def embed(html):
             allowed={str(x['id']):x for x in choices}
             for row in rows:
                 code=str(row.get('id') or '')
-                # Catalogue totals have no per-match team flag. Only mark an
-                # existing Premier League choice, never infer club membership.
-                if (season=='2026/27' and code=='39' and code in allowed
-                    and row.get('source') in ('pl_catalogue','pl_catalogue_plus_pitch',
-                                              'pl_catalogue_plus_official')
-                    and row.get('as_of') and (row.get('stats',{}).get('minutes') or 0)>0):
+                # Season totals cannot establish current club membership.
+                if code in allowed and dated_league_minutes(season,row):
                     allowed[code]['data_available']=True
                     continue
                 # Update existing league choices, but never add a previous club's league.

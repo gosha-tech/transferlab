@@ -100,6 +100,12 @@ def test_premier_fixture_merge():
     assert not resolver.add_official(defaultdict(list),{pid:included},players,day,None)
 
 def main():
+    mls={'id':253,'source':'asa_mls','as_of':'2026-10-10','stats':{'minutes':45}}
+    assert tournaments_build.dated_league_minutes('2026',mls)
+    assert not tournaments_build.dated_league_minutes('2026/27',mls)
+    for change in ({'id':39},{'source':'pl_catalogue'},{'as_of':None},
+                   {'stats':{'minutes':None}},{'stats':{'minutes':0}}):
+        assert not tournaments_build.dated_league_minutes('2026',{**mls,**change})
     test_archive_identity()
     test_club_identities()
     test_premier_fixture_merge()
