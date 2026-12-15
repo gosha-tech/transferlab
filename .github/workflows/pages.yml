@@ -67,6 +67,11 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || !inputs.providers_only
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: write
+      pages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -275,6 +280,11 @@ jobs:
         # A failed product gate is disclosed, not hidden by an artificially green build.
         # The daily QA history only counts builds that passed all smoke tests above.
         run: python scripts/beta_readiness.py
+      - name: Verify publication receipts for winter forecasts
+        if: env.DAILY_REFRESH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/forecast_backtest.py _site/index.html --verify-publications
       - name: Capture dated TransferLab forecasts for future transfers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python scripts/capture_forecasts.py
