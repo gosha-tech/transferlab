@@ -31,7 +31,8 @@ ARSENAL_SUBS=('Piero Hincapie','Martin Zubimendi','Declan Rice',
 ALIASES={
  'ruben dias':('rubendias','rubendossantosgatoalvesdias'),
  'nico oreilly':('nicooreilly','nicolasoreilly'),
- 'gabriel magalhaes':('gabrielmagalhaes','gabrieldossantosmagalhaes','gabriel'),
+ # The single first name also matches an archived profile at the same club.
+ 'gabriel magalhaes':('gabrielmagalhaes','gabrieldossantosmagalhaes'),
  'martin odegaard':('martinodegaard','martindegaard'),
  'viktor gyokeres':('viktorgyokeres','viktorgyökeres'),
  'nicogonzalez':('nicogonzalez','nicolasgonzalez')
@@ -115,6 +116,13 @@ def inject(rows,players):
     return counters
 
 def selftest():
+    shield={}
+    club={'team':'Arsenal','league':'Premier League'}
+    inject(shield,[dict(club,id='full',name='Gabriel Magalhães'),
+                   dict(club,id='short',name='Gabriel',team='Arsenal FC',
+                        origin='transfermarkt_archived_2026')])
+    assert set(shield['2026/27'])=={'full'}
+    assert shield['2026/27']['full'][0]['stats']['starts']==1
     assert len(CITY_STARTERS)+len(CITY_SUBS)==17
     assert len(ARSENAL_STARTERS)+len(ARSENAL_SUBS)==17
     assert CITY[norm('Phil Foden')]==1 and CITY[norm('Rayan Cherki')]==0
