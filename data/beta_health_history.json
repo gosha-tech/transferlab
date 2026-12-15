@@ -56,6 +56,55 @@
       "model_verified": false,
       "priority_coverage_pct": 65.7,
       "commit": "850574be844f"
+    },
+    {
+      "date": "2026-12-09",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 65.4,
+      "commit": "a7de5967560c"
+    },
+    {
+      "date": "2026-12-10",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 65.3,
+      "commit": "77015160e569"
+    },
+    {
+      "date": "2026-12-11",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 65.4,
+      "commit": "6bea509a2401"
+    },
+    {
+      "date": "2026-12-12",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 65.6,
+      "commit": "084bd61db8e5"
+    },
+    {
+      "date": "2026-12-13",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 66.4,
+      "commit": "3a85b667bfec"
+    },
+    {
+      "date": "2026-12-14",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 67.9,
+      "commit": "ba2d0043ad6c"
+    },
+    {
+      "date": "2026-12-15",
+      "qa_passed": true,
+      "model_verified": false,
+      "priority_coverage_pct": 68.4,
+      "commit": "45696d7c764a"
     }
   ]
 }
