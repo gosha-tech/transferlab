@@ -57,9 +57,13 @@ def map_participants(starters,substitutes):
 
 CITY=map_participants(CITY_STARTERS,CITY_SUBS)
 ARSENAL=map_participants(ARSENAL_STARTERS,ARSENAL_SUBS)
-# SOURCE lists the substitute. PitchAPI m_3VaqwY (2026-08-23) links
-# p_0aKGHI to this registry ID at City. No minutes carry across fixtures.
-SHIELD_CITY_IDS={norm('Jack Grealish'):'114283'}
+# SOURCE establishes the substitutions. Cached City matches corroborate
+# registry identities across transfers, never minutes for this fixture.
+SHIELD_CITY_IDS={
+    norm('Jack Grealish'):'114283',  # p_0aKGHI, m_3VaqwY
+    norm('Nico González'):'465694',  # p_1IqhK0, m_0RzVJW
+    norm('Omar Marmoush'):'438234',  # p_0RQJnC, m_427dmc
+}
 ARSENAL_GOALS={key:1 for n in ('Riccardo Calafiori','Kai Havertz','Martin Odegaard') for key in keys(n)}
 ARSENAL_ASSISTS={**{key:1 for key in keys('Myles Lewis-Skelly')},
                  **{key:2 for key in keys('Christos Tzolis')}}
@@ -135,16 +139,22 @@ def selftest():
     d={}
     roster=[{'id':str(i),'team':'Manchester City','league':'Premier League','name':n}
          for i,n in enumerate(CITY_STARTERS+CITY_SUBS)]
-    moved=next(p for p in roster if p['name']=='Jack Grealish')
-    roster.append(dict(moved,id='namesake'))
-    moved.update(id='114283',team='Everton')
+    transfers={'Jack Grealish':('114283','Everton'),
+               'Nico Gonzalez':('465694','Newcastle United'),
+               'Omar Marmoush':('438234','Tottenham Hotspur')}
+    for name,(pid,team) in transfers.items():
+        moved=next(p for p in roster if p['name']==name)
+        roster.append(dict(moved,id='namesake-'+pid))
+        moved.update(id=pid,team=team)
     roster += [{'id':'not-played','team':'Manchester City','league':'Premier League','name':'Unused Player'}]
     roster[0]['origin']='transfermarkt_archived_2026'
     roster.append(dict(roster[-1],id='archive',origin='transfermarkt_archived_2026'))
     report=inject(d,roster)
-    assert moved['team']=='Everton' and 'namesake' not in d['2026/27']
-    sub=d['2026/27']['114283'][0]['stats']
-    assert sub['matches']==1 and sub['starts']==0 and sub.get('minutes') is None
+    for pid,team in transfers.values():
+        assert next(p for p in roster if p['id']==pid)['team']==team
+        assert 'namesake-'+pid not in d['2026/27']
+        sub=d['2026/27'][pid][0]['stats']
+        assert sub['matches']==1 and sub['starts']==0 and sub.get('minutes') is None
     assert 'archive' not in d['2026/27']
     assert d['2026/27']['0'][0]['stats']['matches']==1
     assert report['city_players']==18 and report['city_appearances']==17
