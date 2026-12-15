@@ -330,6 +330,40 @@ def verify_index_metric_minutes(root):
     return checked
 
 
+def verify_card_competitions(root):
+    from player_competitions import choices_for
+    from tournaments_build import dated_league_minutes
+    from verified_competitions import CUP_IDS
+
+    cards = root.get('currentCompetitionByPlayer') or {}
+    seasons = root.get('liveTournamentStats') or {}
+    checked = set()
+    for player in root['players']:
+        pid = str(player['id'])
+        expected = {str(c['id']) for c in choices_for(player)}
+        for season in ('2026/27', '2026'):
+            for row in seasons.get(season, {}).get(pid, []):
+                code = str(row['id'])
+                source = row.get('source')
+                cup = code in CUP_IDS
+                if not cup and code not in expected:
+                    continue
+                appearance = (
+                    row.get('team_verified') is True
+                    and ((row.get('stats') or {}).get('matches') or 0) > 0
+                    and (source == 'pitchapi_partial' or
+                         (cup and source in ('externally_verified_competition_total',
+                                             'official_club_match_report')))
+                )
+                if not appearance and not dated_league_minutes(season, row):
+                    continue
+                choices = [c for c in cards.get(pid, []) if str(c['id']) == code]
+                if len(choices) != 1 or choices[0].get('data_available') is not True:
+                    raise RuntimeError(f'Missing, duplicate or unavailable card competition {code} in {season}')
+                checked.add(pid)
+    return checked
+
+
 def verify_build(site, baseline=None, verify_club_cache=False):
     root = load_site(site)
     ids = [str(p['id']) for p in root['players']]
@@ -342,6 +376,11 @@ def verify_build(site, baseline=None, verify_club_cache=False):
     opponent_profiles=verify_opponent_strength_dates(root,set(ids))
     prior_domestic_matches=verify_prior_domestic_counts(root,matches)
     pitch_dates=verify_pitch_tournament_dates(root)
+    from beta_readiness import read_priority_cohort
+    checked = verify_card_competitions(root)
+    cohort = read_priority_cohort()
+    print('Verified competition choices for', len(checked), 'profiles, priority cohort',
+          len(checked.intersection(cohort)) if cohort is not None else 'unavailable')
     index_metrics=verify_index_metric_minutes(root)
     report = audit_match_consistency(root)
     if report['inconsistent_rows']:
@@ -363,6 +402,21 @@ def verify_build(site, baseline=None, verify_club_cache=False):
 
 
 def selftest():
+    row = {'id':39, 'source':'pitchapi_partial', 'team_verified':True, 'stats':{'matches':1}}
+    choice = {'id':'39', 'data_available':True}
+    cards = {'p':[choice]}
+    sample = {'players':[{'id':'p', 'league':'Premier League', 'team':'Arsenal'}],
+              'liveTournamentStats':{'2026/27':{'p':[row, dict(row, id=78)]}},
+              'currentCompetitionByPlayer':cards}
+    assert verify_card_competitions(sample) == {'p'}
+    for broken in ([], [choice, choice], [dict(choice, data_available=False)]):
+        cards['p'] = broken
+        try:
+            verify_card_competitions(sample)
+        except RuntimeError as error:
+            assert 'card competition 39' in str(error)
+        else:
+            raise AssertionError('Broken competition choice accepted')
     with TemporaryDirectory() as scratch:
         root = Path(scratch)
         target = root/'source.json'
