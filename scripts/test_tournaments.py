@@ -341,6 +341,8 @@ def main():
         assert next(x for x in madrid if x['id']==140)['stats']['goals']==2
         pl_after=next(x for x in d['liveTournamentStats']['2026/27'][other_pid] if x['id']==39)
         assert pl_after['source']=='pl_catalogue_plus_pitch'
+        pl_choices=[x for x in d['currentCompetitionByPlayer'][other_pid] if str(x['id'])=='39']
+        assert len(pl_choices)==1 and pl_choices[0]['data_available'] is True, pl_choices
         assert pl_after['stats']['minutes']==325,pl_after
         assert pl_after['stats']['goals']==3,pl_after
         assert pl_after['matches_loaded']==2

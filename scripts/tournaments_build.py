@@ -925,6 +925,14 @@ def embed(html):
             allowed={str(x['id']):x for x in choices}
             for row in rows:
                 code=str(row.get('id') or '')
+                # Catalogue totals have no per-match team flag. Only mark an
+                # existing Premier League choice, never infer club membership.
+                if (season=='2026/27' and code=='39' and code in allowed
+                    and row.get('source') in ('pl_catalogue','pl_catalogue_plus_pitch',
+                                              'pl_catalogue_plus_official')
+                    and row.get('as_of') and (row.get('stats',{}).get('minutes') or 0)>0):
+                    allowed[code]['data_available']=True
+                    continue
                 # Update existing league choices, but never add a previous club's league.
                 if code not in CUP_IDS and (code not in allowed or row.get('source')!='pitchapi_partial'):
                     continue
