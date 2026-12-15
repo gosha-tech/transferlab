@@ -326,6 +326,9 @@ def main():
         assert {str(x['id']) for x in d['currentCompetitionByPlayer'][hakimi_id]} >= {'61','2','uefa-super-cup','fr-super-cup'}
         ucl=[x for x in d['currentCompetitionByPlayer'][mbappe_id] if str(x['id'])=='2']
         assert len(ucl)==1 and ucl[0]['data_available'] is True, ucl
+        domestic=[x for x in d['currentCompetitionByPlayer'][mbappe_id] if str(x['id'])=='140']
+        assert len(domestic)==1 and domestic[0]['data_available'] is True, domestic
+        assert all(str(x['id'])!='78' for x in d['currentCompetitionByPlayer'][pid])
         assert "$('statStarts').textContent=s?.matchesExact===false" in result
         assert "const matchBounds=rows.map(row=>" in result
         assert "result.matchesPartialSources=" in result

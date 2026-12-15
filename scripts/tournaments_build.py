@@ -925,7 +925,9 @@ def embed(html):
             allowed={str(x['id']):x for x in choices}
             for row in rows:
                 code=str(row.get('id') or '')
-                if code not in CUP_IDS:continue
+                # Update existing league choices, but never add a previous club's league.
+                if code not in CUP_IDS and (code not in allowed or row.get('source')!='pitchapi_partial'):
+                    continue
                 if row.get('source') not in ('pitchapi_partial',
                    'externally_verified_competition_total', 'official_club_match_report'):continue
                 if row.get('team_verified') is not True or int(row.get('stats',{}).get('matches') or 0)<1:
