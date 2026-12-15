@@ -11,7 +11,8 @@ from math import isfinite
 from player_competitions import ADDITIONAL_DOMESTIC, DOMESTIC, add_choices, archive_competition_id, choices_for, domestic_season_contains_day
 from archive_seed_identity import reconcile_archive
 from club_identities import ClubIdentities
-from pitch_identity import apply_premier_league_identity, player_registrations, reconcile_pitch
+from pitch_identity import (apply_premier_league_identity, club_move_active, player_registrations,
+                            positive_appearance, premier_league_appearance_days, reconcile_pitch)
 from player_identity import identity_conflict, same_birth, same_provider_id
 from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS, LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE
@@ -335,14 +336,25 @@ def embed(html):
     # Current-season EPL IDs are matched by the upstream fetcher on unique official
     # Premier League code AND player name. Never fuzzy-join across clubs here.
     p_by_id={str(p['id']):p for p in original}
-    pl_rows=apply_premier_league_identity(original,pl.get('players') or {})
+    config_path=ROOT/'data'/'verified_roster.json'
+    config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
+    pl_rows=apply_premier_league_identity(original,pl.get('players') or {},config.get('verified_pl_birth_corrections'))
+    pl_fixture_rows=pl.get('fixtures') or {}
+    club_evidence_day=dt.date.today()
+    registrations,_=player_registrations(original,pl_rows,config,pl_fixture_rows)
+    approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
+        pitch,original,pl_rows,config,club_evidence_day,pl_fixture_rows)
+    pitch={**pitch,'matches':approved_matches}
+    root['pitchIdentityAudit']=identity_audit
+    corrected=apply_verified(original,approved_matches,config,club_evidence_day,registrations,club_changes)
     for p in original:
         live=pl_rows.get(str(p['id']))
-        if not live or p.get('league')!='Premier League':continue
+        if (not live or p.get('league')!='Premier League'
+                or team_norm(p.get('team'))!=team_norm(live.get('team'))):continue
         if live.get('height_cm') and not p.get('height'):p['height']=live['height_cm']
         if live.get('foot') and not p.get('foot'):p['foot']=live['foot']
         contract=str(live.get('contract_until') or '')
-        if re.fullmatch(r'20\d{2}-\d{2}-\d{2}',contract):
+        if not p.get('contractUntilCurrent') and re.fullmatch(r'20\d{2}-\d{2}-\d{2}',contract):
             p['contractUntilCurrent']=contract
             p['contractSource']='pl-catalogue'
             p['contractSourceAsOf']=live.get('as_of')
@@ -351,7 +363,7 @@ def embed(html):
                'Right Winger':'RW','Left Winger':'LW','Defensive Midfield':'DM',
                'Central Midfield':'CM','Attacking Midfield':'AM',
                'Centre-Forward':'ST','Goalkeeper':'GK'}
-        if role in roles:
+        if role in roles and not p.get('positionVerified'):
             precise=roles[role]
             p['displayPosition']=precise
             p['scoutRole']={'RB':'LB/RB','LB':'LB/RB',
@@ -361,15 +373,6 @@ def embed(html):
                       'Defender' if precise in ('RB','LB','CB') else
                       'Forward' if precise in ('RW','LW','ST') else 'Midfielder')
             p['position_source']=live['source']
-    config_path=ROOT/'data'/'verified_roster.json'
-    config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
-    club_evidence_day=dt.date.today()
-    registrations,_=player_registrations(original,pl_rows,config)
-    approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
-        pitch,original,pl_rows,config,club_evidence_day)
-    pitch={**pitch,'matches':approved_matches}
-    root['pitchIdentityAudit']=identity_audit
-    corrected=apply_verified(original,approved_matches,config,club_evidence_day,registrations,club_changes)
     root['clubEvidenceAsOf']=club_evidence_day.isoformat()
     root['clubMatchEvidenceIncludesPreviousDate']=True
     root['clubEvidenceMaxAgeDays']={
@@ -410,11 +413,20 @@ def embed(html):
     root['newContractEvidence']=extended
     root['contractSourceLastChecked']=secondary.get('last_check')
     current_by_id={str(p['id']):p for p in original}
-    # Do not assign a fresh Premier League snapshot to footballers who have
-    # moved away (Salah to Trabzonspor, etc). Archived EPL years are untouched.
-    parent_pl={pid for pid,move in club_changes.items() if pid in pl_rows
-               and move['starts_on']<=club_evidence_day.isoformat()<=move['through']
-               and team_norm(move['from_club'])==team_norm(pl_rows[pid].get('team'))}
+    # A late export can contain earlier appearances. Use the played fixture
+    # days for their club spell and the export date only for coverage overlap.
+    parent_pl=set()
+    for pid,move in club_changes.items():
+        row=pl_rows.get(pid,{})
+        if (move['from_league']!='Premier League' or move['starts_on']>club_evidence_day.isoformat()
+                or team_norm(move['from_club'])!=team_norm(row.get('team')) or not positive_appearance(row)):
+            continue
+        days=premier_league_appearance_days(row,pl_fixture_rows)
+        fully_dated=(row.get('match_coverage')=='complete_fixture_logs' and days
+                     and len(days)==len(row.get('fixture_ids') or ()))
+        if ((fully_dated or club_move_active(move,club_evidence_day.isoformat()))
+                and all(day<move['starts_on'] for day in days)):
+            parent_pl.add(pid)
     pl_rows={pid:row for pid,row in pl_rows.items() if pid in parent_pl or
              current_by_id.get(str(pid),{}).get('league')=='Premier League'}
     print('Current club, position and contract corrections:',corrected)
@@ -491,7 +503,7 @@ def embed(html):
     prior_domestic_candidates=defaultdict(list)
     prior_competitions=set()
     verified_players={str(p.get('id')):p for p in original}
-    pl_fixtures=PremierLeagueFixtures(pl.get('fixtures') or {})
+    pl_fixtures=PremierLeagueFixtures(pl_fixture_rows)
     for match in (pitch.get('matches') or {}).values():
         if not isinstance(match,dict):continue
         season=match.get('season')

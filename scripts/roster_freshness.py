@@ -13,6 +13,7 @@ from profile_consistency import canonical_group
 from player_competitions import domestic_season_contains_day
 from sync_pitchapi import fixture_team_names, team_norm
 from player_identity import identity_conflict
+from pitch_identity import club_matches, club_move_active, move_club, move_end_day
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 VERIFIED=ROOT/'data/verified_roster.json'
@@ -161,14 +162,20 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
         manual[str(p['id'])]=fields
     current=reliable_current_membership(match_cache,as_of)
     count=0
+    today_key=today.isoformat()
     for p in players:
         pid=str(p.get('id'))
         evidence=current.get(pid)
         registered=(registrations or {}).get(pid)
         move=(club_changes or {}).get(pid)
-        if (evidence and registered and not (move and move['starts_on']<=today.isoformat()<=move['through'])
+        active_move=move if club_move_active(move,today_key) else None
+        if (evidence and registered and not active_move
                 and evidence['last_match']<=registered[2]
                 and (team_norm(evidence['team']),evidence['league'])!=registered[:2]):
+            evidence=None
+        if move and evidence and evidence['last_match']<=move_end_day(move)<today_key:
+            # Historical appearances keep their dated club. They cannot keep
+            # that club on the current profile after the documented loan ends.
             evidence=None
         fields=manual.get(pid)
         loan=(fields.get('loan') or {}) if fields else {}
@@ -181,6 +188,28 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
             except (KeyError,TypeError,ValueError):
                 pass
         manual_club=bool(fields and fields.get('club') and (not loan or valid_loan))
+        if active_move:
+            registration=move_club(active_move,today_key)
+            matching_matches=(evidence and evidence['last_match']>=move['starts_on'] and
+                              club_matches(team_norm(evidence['team']),evidence['league'],registration))
+            manual_club=False
+            if not matching_matches:
+                p.update(team=move['to_club'],league=move['to_league'],clubSource=move['source'],
+                         clubSourceAsOf=move['starts_on'])
+                p.pop('clubMatchPreviousDate',None)
+                evidence=None
+                count+=1
+            if move.get('through') or move.get('through_season'):
+                p['registrationEvidence']={'status':'on_loan','club':move['to_club'],
+                    'parent_club':move['from_club'],
+                    'source':move['source'],'as_of':move['starts_on']}
+                if move.get('through'):
+                    p['registrationEvidence']['through_month']=move['through'][:7]
+                else:
+                    p['registrationEvidence']['through_season']=move['through_season']
+            else:
+                p['registrationEvidence']={'status':'permanent_transfer','club':move['to_club'],
+                    'from_club':move['from_club'],'source':move['source'],'as_of':move['starts_on']}
         consistent_loan=(valid_loan and evidence
                          and team_norm(evidence['team'])==team_norm(fields['club']))
         if evidence and (not manual_club
@@ -205,7 +234,7 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
             p['clubSource']=fields.get('source')
             p['clubSourceAsOf']=fields.get('source_as_of')
             p.pop('clubMatchPreviousDate',None)
-            p['clubVerifiedAsOf']=config.get('as_of')
+            p['clubVerifiedAsOf']=fields.get('source_as_of') or config.get('as_of')
             if valid_loan:
                 p['registrationEvidence']={'status':'on_loan','club':fields['club'],
                     'parent_club':loan['parent_club'],'through_month':loan.get('through_month'),

@@ -6,30 +6,57 @@ import re
 from player_competitions import DOMESTIC, domestic_season_contains_day
 from player_identity import birth_dates, identity_conflict, same_birth, same_provider_id
 from sync_pitchapi import REJECTED_PLAYER_LINKS, fixture_team_names, norm, team_norm
+from verified_pl_fixtures import pl_team
 
 
-def apply_premier_league_identity(players,rows):
+def apply_premier_league_identity(players,rows,birth_corrections=None):
     registry={str(p['id']):p for p in players}
     verified={}
     for pid,row in rows.items():
         p=registry.get(pid)
-        if (p is None or not isinstance(row,dict) or
-                (row.get('pl_code') and str(row['pl_code'])!=pid) or identity_conflict(p,row)):
+        if p is None or not isinstance(row,dict) or (row.get('pl_code') and str(row['pl_code'])!=pid):
+            continue
+        correction=(birth_corrections or {}).get(pid) or {}
+        if (correction and str(row.get('pl_code') or '')==pid
+                and norm(row.get('name'))==norm(p.get('name'))==norm(correction.get('name'))
+                and team_norm(row.get('team'))==team_norm(correction.get('club'))
+                and row.get('dob')==correction.get('observed_birth') and same_birth(p,correction)
+                and str(correction.get('source') or '').startswith('https://')):
+            row={**row,'dob':correction['birth']}
+        if identity_conflict(p,row):
             continue
         verified[pid]=row
-        if p.get('league')=='Premier League':
-            if row.get('team'):p['team']=row['team']
-            if row.get('dob') and not p.get('birth'):p['birth']=row['dob']
+        if row.get('dob') and not p.get('birth'):p['birth']=row['dob']
     return verified
 
 
-def player_registrations(players, pl_rows, config):
+def premier_league_appearance_days(row, fixtures):
+    club=pl_team(row.get('team'))
+    if not club or not positive_appearance(row):
+        return []
+    days=[]
+    for fid in row.get('fixture_ids') or ():
+        fixture=fixtures.get(str(fid)) or {}
+        if club not in (pl_team(fixture.get('home')),pl_team(fixture.get('away'))):
+            continue
+        try:
+            days.append(date.fromisoformat(str(fixture['kickoff'])[:10]).isoformat())
+        except (ValueError,KeyError):
+            continue
+    return days
+
+
+def player_registrations(players, pl_rows, config, fixtures=None):
     registry={str(p['id']):p for p in players}
     confirmed={}
     moves={}
     for pid,row in pl_rows.items():
-        if pid in registry and str(row.get('pl_code') or '')==pid and not identity_conflict(registry[pid],row):
-            confirmed[pid]=(team_norm(row.get('team')),'Premier League',str(row.get('as_of') or '')[:10])
+        if (pid in registry and row.get('team') and str(row.get('pl_code') or '')==pid
+                and not identity_conflict(registry[pid],row)):
+            # The club label can corroborate a provider ID. Only played
+            # fixtures can put that evidence on the calendar.
+            last_match=max(premier_league_appearance_days(row,fixtures or {}),default='')
+            confirmed[pid]=(team_norm(row['team']),'Premier League',last_match)
     for name,entry in (config.get('players') or {}).items():
         pid=str(entry.get('player_id') or '')
         if (pid in registry and entry.get('club') and entry.get('league') and
@@ -45,7 +72,7 @@ def player_registrations(players, pl_rows, config):
             continue
         try:
             start=date.fromisoformat(move['starts_on'])
-            end=date.fromisoformat(move['through'])
+            end=date.fromisoformat(move_end_day(move))
         except (KeyError,TypeError,ValueError):
             continue
         if start<=end:
@@ -57,22 +84,46 @@ def club_matches(team, league, registration):
     return team==registration[0] and (league==registration[1] or league not in DOMESTIC)
 
 
+def move_end_day(move):
+    if move.get('through'):
+        return move['through']
+    season=move.get('through_season')
+    if season:
+        if not re.fullmatch(r'20\d\d/\d\d',season):
+            raise ValueError('Invalid loan season')
+        year=int(season[:4])
+        if season[-2:]!=str(year+1)[-2:]:
+            raise ValueError('Invalid loan season')
+        # An upper bound for season-dated observations, not a reported expiry date.
+        return f'{year+1}-06-30'
+    if move.get('kind')=='permanent_transfer':
+        return date.max.isoformat()
+    raise ValueError('Missing loan period')
+
+
+def club_move_active(move,day):
+    return bool(move and move['starts_on']<=day<=move_end_day(move))
+
+
 def move_club(move,day):
-    if day<move['starts_on']:
-        return team_norm(move['from_club']),move['from_league']
-    if day<=move['through']:
+    if club_move_active(move,day):
         return team_norm(move['to_club']),move['to_league']
+    start=date.fromisoformat(move['starts_on'])
+    season_start=f'{start.year-(start.month<7)}-07-01'
+    if season_start<=day<move['starts_on']:
+        return team_norm(move['from_club']),move['from_league']
     return None
 
 
 def positive_appearance(row):
-    return any(type(row['stats'].get(k)) in (int,float) and row['stats'][k]>0
-               for k in ('minutes','goals','assists','starts'))
+    stats=row.get('stats') or {}
+    return any(type(stats.get(k)) in (int,float) and stats[k]>0
+               for k in ('minutes','goals','assists','starts','matches','matches_min'))
 
 
-def reconcile_pitch(snapshot,players,pl_rows,config,today):
+def reconcile_pitch(snapshot,players,pl_rows,config,today,fixtures=None):
     people={str(p['id']):p for p in players}
-    registered,moves=player_registrations(players,pl_rows,config)
+    registered,moves=player_registrations(players,pl_rows,config,fixtures)
     details=snapshot.get('player_details') or {}
     observations=defaultdict(list)
     by_person=defaultdict(set)
@@ -146,7 +197,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today):
             return 2
         fallback=(team_norm(profile.get('team')),profile.get('league'))
         for _,day,team,league,row in entries:
-            registration=move_club(moves[pid],day) if pid in moves and day>='2026-07-01' else None
+            registration=move_club(moves[pid],day) if pid in moves else None
             registration=registration or registered.get(pid) or fallback
             if positive_appearance(row) and club_matches(team,league,registration):
                 return 1
@@ -175,8 +226,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today):
             cause=None
             day_events=by_day[pid,day]
             move=moves.get(pid)
-            active_move=move if move and today.isoformat()<=move['through'] else None
-            dated=move_club(active_move,day) if active_move and day>='2026-07-01' else None
+            dated=move_club(move,day) if move else None
             profile=people[pid]
             anchor=dated or registered.get(pid) or (team_norm(profile.get('team')),profile.get('league'))
             fixture=snapshot['matches'][mid]
@@ -204,7 +254,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today):
             if cause:
                 reject(mid,pid,external,day,team,cause)
                 continue
-            if dated and day<active_move['starts_on']:
+            if dated and day<move['starts_on']:
                 dated_prior.add((pid,mid))
             accepted[mid].append(row)
     matches={mid:{**m,'players':accepted.get(mid,[])} for mid,m in snapshot.get('matches',{}).items()}

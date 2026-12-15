@@ -3,7 +3,6 @@ from collections import Counter, defaultdict
 from hashlib import sha1, sha256
 import json
 import unicodedata
-from player_competitions import archive_competition_id
 from player_identity import identity_conflict, same_birth, same_provider_id
 
 
@@ -47,7 +46,6 @@ ROSTER_CLUB_LABELS = {
     ('Premier League', 'man city'): 'manchester city',
     ('Bundesliga', '1. fc koln'): 'koln',
 }
-FIVE_LEAGUE_IDS={'Premier League':'39','La Liga':'140','Bundesliga':'78','Serie A':'135','Ligue 1':'61'}
 
 
 def normalize(value):
@@ -65,20 +63,11 @@ def roster_key(row):
     return normalize(name), ROSTER_CLUB_LABELS.get((league, club), club), league
 
 
-def has_archive_proof(raw, player, competition_rows):
+def has_archive_proof(raw, player):
     # The registered archive-only ID was produced from this exact source tuple.
     name,club,league=identity_fields(raw)
     source_id='archive-'+sha1(f'{league}|{club}|{name}'.encode()).hexdigest()[:14]
-    if str(player['id'])==source_id or same_birth(raw,player) or same_provider_id(raw,player):
-        return True
-    league_id=FIVE_LEAGUE_IDS.get(league)
-    if league_id is None:
-        return False
-    # An independently identified archive already covers this player's league.
-    # Link for provenance only when that richer coverage exists.
-    return any(row.get('source')=='historical_appearances' and (row.get('stats',{}).get('matches') or 0)>0
-               and archive_competition_id(row.get('id'))==archive_competition_id(league_id)
-               for row in competition_rows.get(str(player['id']),()))
+    return str(player['id'])==source_id or same_birth(raw,player) or same_provider_id(raw,player)
 
 
 def reconcile_archive(rows, players, competition_rows):
@@ -116,7 +105,7 @@ def reconcile_archive(rows, players, competition_rows):
             item.update(status='linked', player_id=reviewed[0], reason='reviewed_club_membership',
                         evidence_url=reviewed[1], use_for_fallback=(candidate in REVIEWED_FALLBACKS and
                             not any(r.get('stats') for r in competition_rows.get(candidate,()))))
-        elif person and not reviewed and has_archive_proof(raw,person,competition_rows):
+        elif person and not reviewed and has_archive_proof(raw,person):
             pid = candidate
             item.update(status='linked', player_id=pid, reason='corroborated_archive_identity',
                         use_for_fallback=not any(r.get('stats') for r in competition_rows.get(pid, ())))

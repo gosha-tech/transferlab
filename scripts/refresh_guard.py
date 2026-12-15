@@ -383,10 +383,10 @@ def replay_verified_match_cache(as_of):
             subprocess.run([sys.executable,str(ROOT/'scripts'/script),*args],cwd=folder,check=True,
                            stdout=subprocess.DEVNULL)
         players=load_site(page)['players']
-    pl=load_json(ROOT/'data'/'pl_current.json').get('players') or {}
-    pl=apply_premier_league_identity(players,pl)
+    snapshot=load_json(ROOT/'data'/'pl_current.json')
     config=load_json(ROOT/'data'/'verified_roster.json')
-    matches,_,_,_,_=reconcile_pitch(normalize_snapshot(read_cache()),players,pl,config,as_of)
+    pl=apply_premier_league_identity(players,snapshot.get('players') or {},config.get('verified_pl_birth_corrections'))
+    matches,_,_,_,_=reconcile_pitch(normalize_snapshot(read_cache()),players,pl,config,as_of,snapshot.get('fixtures'))
     return matches
 
 

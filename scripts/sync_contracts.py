@@ -37,14 +37,15 @@ def input_roster():
     extra=ROOT/'data/verified_roster.json'
     cfg=json.loads(extra.read_bytes()) if extra.exists() else {}
     pl_path=ROOT/'data'/'pl_current.json'
-    pl=json.loads(pl_path.read_bytes()).get('players',{}) if pl_path.exists() else {}
+    pl_snapshot=json.loads(pl_path.read_bytes()) if pl_path.exists() else {}
     today=dt.date.today()
     try:
         pitch=normalize_snapshot(read_cache())
     except (OSError,ValueError):pitch={}
-    pl=apply_premier_league_identity(players,pl)
-    registrations,_=player_registrations(players,pl,cfg)
-    matches,moves,_,_,_=reconcile_pitch(pitch,players,pl,cfg,today)
+    pl=apply_premier_league_identity(players,pl_snapshot.get('players') or {},cfg.get('verified_pl_birth_corrections'))
+    fixtures=pl_snapshot.get('fixtures')
+    registrations,_=player_registrations(players,pl,cfg,fixtures)
+    matches,moves,_,_,_=reconcile_pitch(pitch,players,pl,cfg,today,fixtures)
     apply_verified(players,matches,cfg,today,registrations,moves)
     return players
 

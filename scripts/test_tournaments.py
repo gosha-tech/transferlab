@@ -6,7 +6,7 @@ from archive_seed_identity import REVIEWED_FALLBACKS, REVIEWED_MEMBERSHIPS, reco
 from club_identities import ClubIdentities
 from collections import defaultdict
 from datetime import date
-from pitch_identity import reconcile_pitch
+from pitch_identity import apply_premier_league_identity, player_registrations, reconcile_pitch
 from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -94,6 +94,9 @@ def test_archive_identity():
     other={**exact,'id':'e','tm_player_id':'702'}
     assert reconcile_archive([proof],[exact,other],{})['rows'][0]['player_id']=='c'
     assert reconcile_archive([{**raw,'dob':'2004-02-03'}],[exact,other],{})['rows'][0]['status']=='unresolved'
+    old_same_league={'c':[{'id':'tm-FR1','source':'historical_appearances','stats':{'matches':14}}]}
+    candidate=reconcile_archive([raw],[exact],old_same_league)['rows'][0]
+    assert candidate['status']=='unresolved' and not candidate.get('use_for_fallback')
 
 
 def test_pitch_identity():
@@ -139,6 +142,31 @@ def test_pitch_identity():
     assert all(not trusted[mid]['players'] for mid in ('outside','ambiguous','unverified'))
     assert {e[-1] for e in review}=={'ambiguous_external_link','conflicting_birth_dates',
                                    'outside_verified_club_spell','unverified_person_club_link'}
+    # The same loan remains part of historical statistics after expiration.
+    expired,_,past,_,_=reconcile_pitch(snapshot,players,{},config,date(2027,7,3))
+    assert expired==trusted and past==dated_prior
+
+
+def test_premier_registration_evidence():
+    profile={'id':'123','name':'Example Player','team':'Old Club','league':'Premier League','birth':'2004-02-03'}
+    published={'pl_code':'123','name':'Example Player','team':'Old Club','dob':'2004-02-03',
+               'as_of':'2026-12-13T11:00:00+00:00','fixture_ids':['1'],'stats':{'minutes':43}}
+    fixtures={'1':{'kickoff':'2026-08-23T12:00:00+00:00','home':'Old Club','away':'Opponent'}}
+    zero={**published,'stats':{'minutes':0,'starts':0,'goals':0,'assists':0}}
+    registered,_=player_registrations([profile],{'123':published},{},fixtures)
+    assert registered['123'][-1]=='2026-08-23'
+    for row in (zero,{**published,'fixture_ids':['9']}):
+        registered,_=player_registrations([profile],{'123':row},{},fixtures)
+        assert not registered['123'][-1]
+    old_birth={**published,'dob':'2004-06-03'}
+    correction={'123':{'observed_birth':'2004-06-03','birth':'2004-02-03','name':'Example Player',
+                       'club':'Old Club','source':'https://example.invalid/player'}}
+    assert apply_premier_league_identity([profile],{'123':old_birth})=={}
+    resolved=apply_premier_league_identity([profile],{'123':old_birth},correction)
+    assert resolved['123']['dob']=='2004-02-03' and old_birth['dob']=='2004-06-03'
+    for row in ({**old_birth,'pl_code':'999'},{**old_birth,'name':'Other Player'},
+                {**old_birth,'dob':'1990-06-03'},{**old_birth,'team':'Other Club'}):
+        assert apply_premier_league_identity([profile],{'123':row},correction)=={}
 
 
 def test_goal_assist_evidence():
@@ -186,6 +214,7 @@ def main():
         assert not tournaments_build.dated_league_minutes('2026',{**mls,**change})
     test_archive_identity()
     test_pitch_identity()
+    test_premier_registration_evidence()
     test_goal_assist_evidence()
     test_club_identities()
     test_premier_fixture_merge()

@@ -96,8 +96,17 @@ def main():
         assert {row['player_id'] for row in link_rows if row['status']=='linked'} <= set(registry_ids)
         unresolved={(raw[link['row_index']]['name'],raw[link['row_index']]['team'])
                     for link in link_rows if link['status']=='unresolved'}
-        assert unresolved=={('Himad Abdelli','Angers'),('Julen Agirrezabala','Valencia'),
-                            ('Tosin Adarabioyo','Chelsea'),('Vasilije Adžić','Juventus')},unresolved
+        assert {('Himad Abdelli','Angers'),('Julen Agirrezabala','Valencia'),
+                ('Tosin Adarabioyo','Chelsea'),('Vasilije Adžić','Juventus')} <= unresolved,unresolved
+        linked=[link for link in link_rows if link['status']=='linked']
+        assert len(linked)==16 and len(unresolved)==32
+        for link in linked:
+            if link['reason']=='reviewed_club_membership':
+                assert link['evidence_url'].startswith('https://')
+            else:
+                # With the frozen rows, the only other links are each profile's
+                # original standalone archive observation.
+                assert link['player_id'].startswith('archive-'),link
         checked_metrics=0
         for season,pool in registry['liveIndexStats'].items():
             for pid,stats in pool.items():
@@ -143,6 +152,36 @@ def main():
             assert any(x['name']==league and x['stats']['minutes']>0 for x in current_stats[pid])
             assert any(x['name']=='Premier League' and x.get('verified_previous_club') and
                        x['stats']['minutes']>0 for x in current_stats[pid])
+        # Positive controls from the same frozen snapshot used for the namesakes.
+        for pid,club,league,minimums in (
+            ('220566','Barcelona','La Liga',{'140':(14,927),'2':(5,338)}),
+            ('206915','Inter','Serie A',{'135':(8,323),'2':(2,111)}),
+            ('232905','Birmingham City','EFL Championship',{'eng-2':(16,1118)}),
+            ('536694','Alverca','Primeira Liga',{'94':(9,204)}),
+            ('tm-player-337799','CD Santa Clara','Primeira Liga',{'94':(11,832)}),
+        ):
+            player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert (player['team'],player['league'])==(club,league),(pid,player['team'],player['league'])
+            for competition,(matches,minutes) in minimums.items():
+                rows=[r['stats'] for r in current_stats[pid] if str(r['id'])==competition]
+                assert len(rows)==1 and rows[0]['matches']>=matches and rows[0]['minutes']>=minutes,(pid,rows)
+        hull=[r for r in current_stats['232905'] if str(r['id'])=='39']
+        assert len(hull)==1 and hull[0]['verified_previous_club']
+        assert (hull[0]['stats']['matches'],hull[0]['stats']['minutes'])==(2,50),hull
+        millar_birmingham=next(r['stats'] for r in current_stats['232905'] if str(r['id'])=='eng-2')
+        assert millar_birmingham['goals']>=5 and millar_birmingham['assists']>=4
+        for pid,goals,assists in (('536694',1,0),('tm-player-337799',0,0),('561245',1,0),('477424',1,5)):
+            assert current_index[pid]['goals']>=goals and current_index[pid]['assists']>=assists,(pid,current_index[pid])
+        assert not any(r['name']=='Brasileirão' for r in
+                       registry['liveTournamentStats'].get('2026',{}).get('tm-player-337799',[]))
+        assert not any(r['name']=='EFL Championship' for r in current_stats.get('115556',[]))
+        yalco=[r for r in current_stats['611695'] if str(r['id'])=='39']
+        assert len(yalco)==1 and yalco[0]['stats']['minutes']>=322,yalco
+        zé=next(r for r in current_stats['tm-player-879236'] if str(r['id'])=='94')
+        assert zé['stats']['minutes']>=855 and not any(r['name']=='Brasileirão' for r in
+                       registry['liveTournamentStats'].get('2026',{}).get('tm-player-879236',[]))
+        for pid in ('220566','206915'):
+            assert not any(str(r['id'])=='39' for r in current_stats[pid]),(pid,current_stats[pid])
         for pid,name,goals,assists in (('223094','Haaland',19,0),('448047','Fernández',4,1)):
             page.evaluate('(pid) => window.TransferLabTest.choosePlayer(pid)',pid)
             assert name in page.locator('#pName').inner_text()

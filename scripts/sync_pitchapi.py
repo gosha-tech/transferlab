@@ -187,7 +187,13 @@ def team_norm(v):
        'borussiadortmund':'dortmund','bvb':'dortmund',
        'pfkcskamoskva':'cskamoscow','pfkcskamoscow':'cskamoscow','cskamoskva':'cskamoscow',
        'alkhaleejclubsaihat':'alkhaleej','spurs':'tottenham','afcbournemouth':'bournemouth',
-       '1fckoln':'koln','newcastle':'newcastleunited'}.get(v,v)
+       '1fckoln':'koln','newcastle':'newcastleunited',
+       'brighton':'brightonhovealbion','brightonandhovealbion':'brightonhovealbion',
+       'nottmforest':'nottinghamforest',
+       'cdsantaclara':'santaclara','cagliaricalcio':'cagliari','kaagent':'gent',
+       'angerssco':'angers','gdestorilpraia':'estoril','estorilpraia':'estoril',
+       'oudheverleeleuven':'ohleuven','1fcunionberlin':'unionberlin',
+       'vitoriadeguimaraes':'vitoriaguimaraes'}.get(v,v)
     for prefix in ('fc','cf','ac','sc'):
         if v.startswith(prefix) and len(v)>6:v=v[len(prefix):]
     for suffix in ('fc','cf','afc','sc'):

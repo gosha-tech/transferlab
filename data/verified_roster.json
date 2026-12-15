@@ -2,7 +2,156 @@
   "schema_version": 1,
   "as_of": "2026-12-02",
   "description": "Current club and contract overrides backed by named official club/verified published evidence. Review on schedule; never infer from archived rosters.",
+  "verified_pl_birth_corrections": {
+    "477424": {
+      "name": "Joško Gvardiol", "club": "Manchester City",
+      "observed_birth": "2002-06-23", "birth": "2002-01-23",
+      "source": "https://www.mancity.com/players/josko-gvardiol"
+    },
+    "611695": {
+      "name": "Malick Yalcouyé", "club": "Brighton & Hove Albion",
+      "observed_birth": "2005-11-25", "birth": "2005-11-18",
+      "source": "https://theanalyst.com/players/6161/malick-yalcouye",
+      "identity_source": "https://www.brightonandhovealbion.com/player-detail-statistics-midfielder/611695"
+    }
+  },
   "verified_match_club_changes": {
+    "220566": {
+      "birth": "1996-06-22", "from_club": "Manchester City", "from_league": "Premier League",
+      "to_club": "Barcelona", "to_league": "La Liga", "starts_on": "2026-08-18", "kind": "permanent_transfer",
+      "source": "https://www.fcbarcelona.com/en/news/4561501/fc-barcelona-sign-rodrigo-hernandez"
+    },
+    "206915": {
+      "birth": "2001-01-30", "from_club": "Liverpool", "from_league": "Premier League",
+      "to_club": "Inter", "to_league": "Serie A", "starts_on": "2026-08-21", "kind": "permanent_transfer",
+      "source": "https://www.inter.it/en/news/curtis-jones-new-inter-player"
+    },
+    "232905": {
+      "birth": "1999-09-27", "from_club": "Hull City", "from_league": "Premier League",
+      "to_club": "Birmingham City", "to_league": "EFL Championship", "starts_on": "2026-09-01",
+      "through_season": "2026/27",
+      "source": "https://www.bcfc.com/pages/en/media-article/blues-complete-loan-signing-of-liam-millar"
+    },
+    "536694": {
+      "birth": "2004-04-01", "from_club": "Crystal Palace", "from_league": "Premier League",
+      "to_club": "Alverca", "to_league": "Primeira Liga", "starts_on": "2026-09-04", "through_season": "2026/27",
+      "source": "https://www.cpfc.co.uk/news/announcement/matheus-franca-heads-to-alverca-on-loan/"
+    },
+    "180736": {
+      "birth": "1999-07-05", "from_club": "Chelsea", "from_league": "Premier League",
+      "to_club": "Como", "to_league": "Serie A", "starts_on": "2026-08-09", "kind": "permanent_transfer",
+      "source": "https://www.chelseafc.com/en/news/article/trevoh-chalobah-leaves-chelsea-for-como"
+    },
+    "232859": {
+      "birth": "2000-08-09", "from_club": "Tottenham Hotspur", "from_league": "Premier League",
+      "to_club": "Inter", "to_league": "Serie A", "starts_on": "2026-08-15", "kind": "permanent_transfer",
+      "source": "https://www.tottenhamhotspur.com/news/1085709"
+    },
+    "218364": {
+      "birth": "1998-01-21", "from_club": "Crystal Palace", "from_league": "Premier League",
+      "to_club": "1. FC Köln", "to_league": "Bundesliga", "starts_on": "2026-09-01", "through": "2027-06-30",
+      "source": "https://fc.de/aktuelles/news/fc-verpflichtet-borna-sosa-per-leihe"
+    },
+    "499175": {
+      "birth": "2007-03-21", "from_club": "Arsenal", "from_league": "Premier League",
+      "to_club": "Borussia Dortmund", "to_league": "Bundesliga", "starts_on": "2026-09-01", "through_season": "2026/27",
+      "source": "https://www.bvb.de/de/en/news/news-overview/news.html/2026/9/1/BVB-signs-Ethan-Nwaneri-on-loan.html"
+    },
+    "101188": {
+      "birth": "1993-07-20", "from_club": "Aston Villa", "from_league": "Premier League",
+      "to_club": "Paris Saint-Germain", "to_league": "Ligue 1", "starts_on": "2026-08-09", "kind": "permanent_transfer",
+      "source": "https://www.premierleague.com/en/news/4686604/digne-departs-for-psg"
+    },
+    "433036": {
+      "birth": "1998-07-29", "from_club": "Manchester City", "from_league": "Premier League",
+      "to_club": "Al Qadsiah", "to_league": "Saudi Pro League", "starts_on": "2026-08-19", "kind": "permanent_transfer",
+      "source": "https://www.spl.com.sa/en/news/al-qadsiah-bolster-ranks-by-bringing-reijnders-from-manchester-city"
+    },
+    "155405": {
+      "birth": "1995-12-02", "from_club": "Manchester City", "from_league": "Premier League",
+      "to_club": "Sheffield United", "to_league": "EFL Championship", "starts_on": "2026-08-11", "through_season": "2026/27",
+      "source": "https://www.mancity.com/news/mens/kalvin-phillips-season-long-loan-sheffield-united-63922057"
+    },
+    "221632": {
+      "birth": "1998-04-27", "from_club": "Tottenham Hotspur", "from_league": "Premier League",
+      "to_club": "Atlético Madrid", "to_league": "La Liga", "starts_on": "2026-08-15", "kind": "permanent_transfer",
+      "source": "https://www.tottenhamhotspur.com/news/1085511/romero-moves-to-atletico-madrid"
+    },
+    "178301": {
+      "birth": "1995-12-30", "from_club": "Aston Villa", "from_league": "Premier League",
+      "to_club": "Al Hilal", "to_league": "Saudi Pro League", "starts_on": "2026-08-30", "kind": "permanent_transfer",
+      "source": "https://www.premierleague.com/en/news/4703098/ollie-watkins-departs"
+    },
+    "486385": {
+      "from_club": "Everton", "from_league": "Premier League",
+      "to_club": "Fiorentina", "to_league": "Serie A", "starts_on": "2026-09-01", "kind": "permanent_transfer",
+      "source": "https://www.premierleague.com/en/news/4705554/beto-departs-everton"
+    },
+    "438098": {
+      "from_club": "Arsenal", "from_league": "Premier League",
+      "to_club": "Hamburger SV", "to_league": "Bundesliga", "starts_on": "2026-09-01", "kind": "permanent_transfer",
+      "source": "https://www.hsv.de/en/news/welcome-back-fabio-vieira-returns-to-hsv"
+    },
+    "437738": {
+      "birth": "1999-03-22", "from_club": "Leeds United", "from_league": "Premier League",
+      "to_club": "Hamburger SV", "to_league": "Bundesliga", "starts_on": "2026-08-19", "through_season": "2026/27",
+      "source": "https://www.hsv.de/news/sebastiaan-bornauw-wechselt-zum-hsv"
+    },
+    "661800": {
+      "from_club": "Hull City", "from_league": "Premier League",
+      "to_club": "Kilmarnock", "to_league": "Scottish Premiership", "starts_on": "2026-08-18", "through_season": "2026/27",
+      "source": "https://kilmarnockfc.co.uk/news/cathal-mccarthy-joins-on-loan-from-hull-city/"
+    },
+    "492859": {
+      "from_club": "Leeds United", "from_league": "Premier League",
+      "to_club": "Fiorentina", "to_league": "Serie A", "starts_on": "2026-09-01", "through_season": "2026/27",
+      "source": "https://www.leedsunited.com/en/news/wilfried-gnonto-joins-acf-fiorentina-on-loan"
+    },
+    "469247": {
+      "from_club": "Aston Villa", "from_league": "Premier League",
+      "to_club": "Bolton Wanderers", "to_league": "EFL Championship", "starts_on": "2026-08-14", "through_season": "2026/27",
+      "source": "https://www.bwfc.co.uk/news/villa-winger-iling-junior-signs-loan"
+    },
+    "519324": {
+      "from_club": "Brighton & Hove Albion", "from_league": "Premier League",
+      "to_club": "Middlesbrough", "to_league": "EFL Championship", "starts_on": "2026-09-01", "through_season": "2026/27",
+      "source": "https://www.brightonandhovealbion.com/media-article/mft-transfer-news-amario-cozier-duberry-millwall-september-2026"
+    },
+    "548308": {
+      "from_club": "Tottenham Hotspur", "from_league": "Premier League",
+      "to_club": "Middlesbrough", "to_league": "EFL Championship", "starts_on": "2026-08-15", "kind": "permanent_transfer",
+      "source": "https://www.tottenhamhotspur.com/news/1085616/phillips-joins-middlesbrough"
+    },
+    "204822": {
+      "from_club": "Nottingham Forest", "from_league": "Premier League",
+      "to_club": "Aris Thessaloniki", "to_league": "Greek Super League", "starts_on": "2026-08-21", "kind": "permanent_transfer",
+      "source": "https://www.premierleague.com/en/news/4690299/omar-richards-departs-forest"
+    },
+    "235826": {
+      "birth": "1999-08-02", "from_club": "Leeds United", "from_league": "Premier League",
+      "to_club": "West Ham United", "to_league": "EFL Championship", "starts_on": "2026-08-19", "through_season": "2026/27",
+      "source": "https://www.whufc.com/en/teams/mens-team/joel-piroe"
+    },
+    "538638": {
+      "from_club": "Nottingham Forest", "from_league": "Premier League",
+      "to_club": "Charlton Athletic", "to_league": "EFL Championship", "starts_on": "2026-08-30", "through_season": "2026/27",
+      "source": "https://www.premierleague.com/en/news/4701379/tyler-bindon-joins-charlton-on-loan"
+    },
+    "450542": {
+      "from_club": "Crystal Palace", "from_league": "Premier League",
+      "to_club": "Kasımpaşa", "to_league": "Süper Lig", "starts_on": "2026-09-04", "through": "2027-06-30",
+      "source": "https://www.tff.org/Default.aspx?kisiId=2828311&pageId=526"
+    },
+    "436761": {
+      "from_club": "Coventry City", "from_league": "Premier League",
+      "to_club": "Sheffield United", "to_league": "EFL Championship", "starts_on": "2026-09-01", "through_season": "2026/27",
+      "source": "https://www.youtube.com/watch?v=q9hJqOBa1og"
+    },
+    "tm-player-854633": {
+      "from_club": "Celtic FC", "from_league": "Scottish Premiership",
+      "to_club": "Millwall", "to_league": "EFL Championship", "starts_on": "2024-08-23", "kind": "permanent_transfer",
+      "source": "https://www.millwallfc.co.uk/news/2024/august/23/daniel-kelly-signs-for-millwall/"
+    },
     "470313": {
       "birth": "2002-02-14", "from_club": "Newcastle United", "from_league": "Premier League",
       "to_club": "Juventus", "to_league": "Serie A", "starts_on": "2026-09-01", "through": "2027-06-30",
@@ -15,6 +164,35 @@
     }
   },
   "players": {
+    "Abu Kamara": {
+      "player_id": "490161",
+      "club": "Portsmouth",
+      "league": "EFL Championship",
+      "source": "https://www.portsmouthfc.co.uk/news/2026/december/12/kamara--we-need-to-fix-the-little-things/",
+      "source_as_of": "2026-12-12"
+    },
+    "Connor Roberts": {
+      "player_id": "tm-player-214666",
+      "club": "Burnley FC",
+      "league": "EFL Championship",
+      "source": "https://www.burnleyfootballclub.com/media-article/match-report-burnley-0-2-birmingham-city",
+      "source_as_of": "2026-11-25"
+    },
+    "Aaron Ramsey": {
+      "player_id": "tm-player-646658",
+      "club": "Burnley FC",
+      "league": "EFL Championship",
+      "source": "https://www.burnleyfootballclub.com/media-article/match-report-burnley-0-2-birmingham-city",
+      "source_as_of": "2026-11-25"
+    },
+    "Zé Vítor": {
+      "player_id": "tm-player-879236",
+      "birth": "2001-02-09",
+      "club": "Nacional",
+      "league": "Primeira Liga",
+      "source": "https://www.ligaportugal.pt/backoffice/assets/Casa_Pia_AC_CD_Nacional_Jornada_14_d26af0af3c.pdf#page=9",
+      "source_as_of": "2026-12-13"
+    },
     "Lamine Yamal": {
       "position": "Forward",
       "scoutRole": "LW/RW",
