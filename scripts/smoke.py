@@ -193,6 +193,19 @@ def main():
                 goals_rate=page.locator('#advancedRows .metric-row').filter(has_text=re.compile(r'Голы / 90|Goals / 90'))
                 assert goals_rate.locator('strong').text_content()=='—'
         print('Independent acceptance controls for player identity, loan spells and scoring PASS')
+        page.evaluate("window.TransferLabTest.choosePlayer('roster-0141-20261026')")
+        assert 'Boudri' in page.locator('#pName').inner_text()
+        for year,competition,expected in (
+            ('2024','se-league',(871,2,0)),('2025','se-league',(2036,6,2)),
+            ('2026','se-league',(295,0,2)),('2026','253',(104,0,0)),
+        ):
+            page.locator('#seasonSelect').select_option(year)
+            page.locator('#competitionSelect').select_option(competition)
+            shown=tuple(int(re.sub(r'\D','',page.locator('#stat'+key).inner_text()))
+                        for key in ('Minutes','Goals','Assists'))
+            assert (shown==expected if year!='2026' else all(i>=j for i,j in zip(shown,expected))),(
+                year,competition,shown)
+        print('Calendar history and separate 2026 tournament totals visible in player card PASS')
         page.locator('#navCatalog').click()
         page.locator('.player-card').first.wait_for(timeout=15000)
         # Registration is opt-in; anonymous visitors must still be able to

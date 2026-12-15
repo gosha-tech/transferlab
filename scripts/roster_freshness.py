@@ -209,6 +209,11 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
             if not matching_matches:
                 p.update(team=move['to_club'],league=move['to_league'],clubSource=move['source'],
                          clubSourceAsOf=move['starts_on'])
+                if (fields and fields.get('league')==move['to_league']
+                        and team_norm(fields.get('club'))==registration[0]
+                        and move['starts_on']<=str(fields.get('source_as_of') or '')<=today_key
+                        and str(fields.get('source') or '').startswith('https://')):
+                    p.update(clubSource=fields['source'],clubSourceAsOf=fields['source_as_of'])
                 p.pop('clubMatchPreviousDate',None)
                 evidence=None
                 count+=1

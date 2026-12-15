@@ -6,15 +6,22 @@ Never show another country's league/cup unless this season's authenticated recor
 for the player explicitly prove an appearance after a transfer.
 """
 import re,unicodedata
+from datetime import date
 
 CALENDAR_LEAGUES = frozenset(('MLS','Brasileirão','Argentine Primera División',
                              'Eliteserien','Allsvenskan','J1 League','K League 1'))
 
 
-def domestic_season_at(league, day):
+def domestic_season_start(league, day):
     if league in CALENDAR_LEAGUES:
-        return str(day.year)
-    first_year=day.year if day.month>=7 else day.year-1
+        return date(day.year,1,1)
+    return date(day.year-(day.month<7),7,1)
+
+
+def domestic_season_at(league, day):
+    first_year=domestic_season_start(league,day).year
+    if league in CALENDAR_LEAGUES:
+        return str(first_year)
     return f'{first_year}/{(first_year+1)%100:02d}'
 
 

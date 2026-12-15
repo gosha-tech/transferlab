@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import datetime as dt
 import gzip
 import json
@@ -15,14 +16,16 @@ from tempfile import TemporaryDirectory
 
 from audit_coverage import club_evidence_status, load_site
 from audit_match_consistency import audit as audit_match_consistency
-from audit_match_consistency import INDEX_ADVANCED_METRICS
+from audit_match_consistency import INDEX_ADVANCED_METRICS, numeric
 from pitch_identity import apply_premier_league_identity, reconcile_pitch
 from player_competitions import archive_competition_id, domestic_season_contains_day
 from roster_freshness import (LEAGUE_NAMES, MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_SOURCE,
                               compare_catalog_match_evidence, reliable_current_membership)
-from sync_pitchapi import LEAGUE_IDS, fixture_team_names, normalize_snapshot, read_cache, team_norm
+from sync_pitchapi import (LEAGUE_IDS, VERIFIED_LEAGUE_IDS, fixture_team_names, normalize_snapshot,
+                           read_cache, team_norm)
 
 ROOT = Path(__file__).resolve().parents[1]
+HISTORY_METRICS = ('matches','minutes','goals','assists')
 PROVIDERS = {
     'api': ('sync_api.py', 'live.json', 'records', list, 420),
     'asa': ('sync_asa_mls.py', 'asa_mls.json', 'seasons', dict, 280),
@@ -370,7 +373,104 @@ def verify_card_competitions(root):
     return checked
 
 
-def replay_verified_match_cache(as_of):
+def historical_competition_code(code, league=None):
+    code=str(code)
+    if code.startswith('pitch-'):
+        league=VERIFIED_LEAGUE_IDS.get(code.removeprefix('pitch-'),league)
+        code=LEAGUE_IDS.get(league,code)
+    return archive_competition_id(code)
+
+
+def index_tournament_history(root):
+    """Index measured player-season totals without summing provider aliases."""
+    result=defaultdict(dict)
+    for season,pool in (root.get('liveTournamentStats') or {}).items():
+        for pid,rows in pool.items():
+            for row in rows:
+                if row.get('source') in (None,'thesportsdb_sample'):
+                    continue
+                stats=row.get('stats') or {}
+                values={k:numeric(stats.get(k)) for k in HISTORY_METRICS}
+                if values['matches'] is None:
+                    values['matches']=numeric(stats.get('matches_min'))
+                if not any(v is not None and v>0 for v in values.values()):
+                    continue
+                merged=result[season,str(pid),historical_competition_code(row['id'],row.get('name'))]
+                for name,value in values.items():
+                    if value is not None:
+                        merged[name]=max(value,merged.get(name,0))
+    return result
+
+
+def compare_tournament_history(before, after):
+    prior=index_tournament_history(before)
+    current=index_tournament_history(after)
+    checked=defaultdict(int)
+    losses={}
+    for key,old in prior.items():
+        checked[key[0]]+=1
+        new=current.get(key,{})
+        decrease={metric:(value,new.get(metric)) for metric,value in old.items()
+                  if metric not in new or new[metric]<value}
+        if decrease:
+            losses[key]=decrease
+    return dict(sorted(checked.items())),losses
+
+
+def verify_archived_appearances(root):
+    """Check the frozen source records even in CI runs without an earlier build."""
+    from tournaments_build import load_historical_appearances
+
+    players=root['players']
+    ids={str(p['id']) for p in players}
+    frozen={
+        season:{pid:[row for row in rows if row['source']=='historical_appearances']
+                for pid,rows in pool.items() if pid in ids}
+        for season,pool in load_historical_appearances(players)['by_season'].items()
+    }
+    checked,losses=compare_tournament_history({'liveTournamentStats':frozen},root)
+    if losses:
+        examples=list(sorted(losses.items()))[:5]
+        raise RuntimeError(f'Frozen historical observations lost in {len(losses)} rows: {examples}')
+    return checked
+
+
+def verify_dated_match_history(root,matches,dated_prior):
+    """Independently ensure the published totals still cover verified past fixtures."""
+    from tournaments_build import pitch_totals
+
+    grouped=defaultdict(list)
+    for (pid,mid) in dated_prior:
+        match=matches[mid]
+        cid=match.get('competition_id') or LEAGUE_IDS.get(match.get('league'))
+        cid=historical_competition_code(cid or 'pitch-'+str(match.get('league_id') or ''),match.get('league'))
+        for row in match['players']:
+            if str(row['player_id'])==pid:
+                grouped[match['season'],pid,cid].append((mid,row['stats'],match['date'][:10]))
+    published=index_tournament_history(root)
+    covered=defaultdict(int)
+    for key,events in grouped.items():
+        stats,*_=pitch_totals(events)
+        if not stats:
+            continue
+        expected=stats['matches']
+        shown=published.get(key,{})
+        actual=shown.get('matches')
+        if actual is None or actual<expected:
+            raise RuntimeError(f'Confirmed past matches missing for {key}: {expected} verified, {actual} published')
+        season,pid,cid=key
+        totals=root['liveTournamentStats'][season].get(pid,())
+        if any(row.get('source')=='pitchapi_partial'
+               and historical_competition_code(row['id'],row.get('name'))==cid for row in totals):
+            for metric in HISTORY_METRICS[1:]:
+                value=numeric(stats.get(metric))
+                if value is not None and (metric not in shown or shown[metric]<value):
+                    raise RuntimeError(f'Confirmed historical {metric} lost for {key}')
+        covered[key[0]]+=expected
+    return dict(sorted(covered.items()))
+
+
+def replay_verified_match_cache(as_of, include_history=False):
     # Rebuild the pre-reconciliation registry to avoid using the output club
     # as evidence for accepting the same fixture during verification.
     archive='TransferLab_RESTORED_2026-11-16.zip'
@@ -386,8 +486,9 @@ def replay_verified_match_cache(as_of):
     snapshot=load_json(ROOT/'data'/'pl_current.json')
     config=load_json(ROOT/'data'/'verified_roster.json')
     pl=apply_premier_league_identity(players,snapshot.get('players') or {},config.get('verified_pl_birth_corrections'))
-    matches,_,_,_,_=reconcile_pitch(normalize_snapshot(read_cache()),players,pl,config,as_of,snapshot.get('fixtures'))
-    return matches
+    matches,_,dated_prior,_,_=reconcile_pitch(
+        normalize_snapshot(read_cache()),players,pl,config,as_of,snapshot.get('fixtures'))
+    return (matches,dated_prior) if include_history else matches
 
 
 def verify_build(site, baseline=None, verify_club_cache=False):
@@ -395,9 +496,21 @@ def verify_build(site, baseline=None, verify_club_cache=False):
     ids = [str(p['id']) for p in root['players']]
     if len(ids)<10000 or len(ids)!=len(set(ids)):
         raise RuntimeError('Missing or duplicate player IDs')
-    if baseline and ids and set(ids)!={str(p['id']) for p in load_site(baseline)['players']}:
-        raise RuntimeError('The refresh changed membership of the existing player registry')
-    matches=replay_verified_match_cache(dt.date.fromisoformat(root['clubEvidenceAsOf'])) if verify_club_cache else None
+    print('Retained archived appearance totals by season:',verify_archived_appearances(root))
+    if baseline:
+        prior=load_site(baseline)
+        if set(ids)!={str(p['id']) for p in prior['players']}:
+            raise RuntimeError('The refresh changed membership of the existing player registry')
+        checked_history,losses=compare_tournament_history(prior,root)
+        if losses:
+            examples=list(sorted(losses.items()))[:5]
+            raise RuntimeError(f'Tournament history declined in {len(losses)} player-season rows: {examples}')
+        print('Retained tournament history across all published seasons:',checked_history)
+    matches=None
+    if verify_club_cache:
+        matches,dated_prior=replay_verified_match_cache(
+            dt.date.fromisoformat(root['clubEvidenceAsOf']),include_history=True)
+        print('Retained confirmed past matches by season:',verify_dated_match_history(root,matches,dated_prior))
     club_profiles=verify_match_club_evidence(root,matches)
     opponent_profiles=verify_opponent_strength_dates(root,set(ids))
     prior_domestic_matches=verify_prior_domestic_counts(root,matches)
@@ -437,6 +550,23 @@ def selftest():
               'liveTournamentStats':{'2026/27':{'p':[row, dict(row, id=78)]}},
               'currentCompetitionByPlayer':cards}
     assert verify_card_competitions(sample) == {'p'}
+    fixtures={
+        season:{'p':[{'id':code,'name':league,'source':'pitchapi_partial',
+                     'stats':{'matches':2,'minutes':150,'goals':1,'assists':0}}]}
+        for season,code,league in (
+            ('2023/24',39,'Premier League'),('2024','pitch-l_1XsMdH','Allsvenskan'),
+            ('2025','no-league','Eliteserien'),('2026',253,'MLS'),('2026/27',144,'Belgian Pro League'))
+    }
+    prior={'liveTournamentStats':fixtures}
+    after=json.loads(json.dumps(prior))
+    after['liveTournamentStats']['2024']['p'][0]['id']='se-league'
+    checked,losses=compare_tournament_history(prior,after)
+    assert checked==dict.fromkeys(fixtures,1) and not losses
+    after['liveTournamentStats']['2025']['p'][0]['stats'].pop('assists')
+    after['liveTournamentStats'].pop('2026')
+    _,losses=compare_tournament_history(prior,after)
+    assert losses['2025','p','no-league']=={'assists':(0,None)}
+    assert losses['2026','p','tm-MLS1']['matches']==(2,None)
     cards['p'].append({'id':'fr-super-cup', 'club_fixture_completed':True, 'data_available':False})
     assert verify_card_competitions(sample) == {'p'}
     cards['p'][-1]['data_available'] = True

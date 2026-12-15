@@ -8,7 +8,7 @@ import json, pathlib, re, unicodedata, datetime as dt
 from collections import Counter, defaultdict
 from audit_match_consistency import INDEX_ADVANCED_METRICS
 from math import isfinite
-from player_competitions import (ADDITIONAL_DOMESTIC, DOMESTIC, add_choices, archive_competition_id,
+from player_competitions import (ADDITIONAL_DOMESTIC, CALENDAR_LEAGUES, DOMESTIC, add_choices, archive_competition_id,
                                  choices_for, domestic_season_at, domestic_season_contains_day)
 from archive_seed_identity import reconcile_archive
 from club_identities import ClubIdentities
@@ -67,6 +67,8 @@ ADVANCED_METRICS = (
 )
 PITCH_BASIC_METRICS = ('minutes', 'goals', 'assists')
 START_FIELDS = ('starts', 'starts_min', 'starts_verified_matches')
+APPEARANCE_EVIDENCE_FIELDS = ('verified_competition_appearance','verified_previous_club',
+                              'club_spell_source','team_verified')
 def measured(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
 
@@ -241,18 +243,14 @@ def dated_league_minutes(season, row):
     return supported and bool(row.get('as_of')) and ((row.get('stats') or {}).get('minutes') or 0)>0
 
 
-def embed(html):
-    m=re.search(r'(<script id="embeddedData" type="application/json">)(.*?)(</script>)',html,re.S)
-    if not m:raise RuntimeError('No embedded data')
-    root=json.loads(m.group(2))
-    snapshot=json.loads(DATA_PATH.read_text(encoding='utf-8')) if DATA_PATH.exists() else {}
+def load_historical_appearances(players):
     hist_path=ROOT/'data'/'historical_stats.json'
     historical=json.loads(hist_path.read_text(encoding='utf-8')) if hist_path.exists() else {}
     # Expanded archival players have their own exact Transfermarkt-ID match history.
     # It is not a current-season record and must not change existing player rows.
     expansion_path=ROOT/'data'/'catalog_expansion.json'
     expansion=json.loads(expansion_path.read_text(encoding='utf-8')) if expansion_path.exists() else {}
-    expanded_ids={str(p.get('id')) for p in root.get('players',[]) if
+    expanded_ids={str(p.get('id')) for p in players if
                   p.get('origin')=='transfermarkt_archived_2026'}
     for season,extra_players in (expansion.get('by_season') or {}).items():
         target=historical.setdefault('by_season',{}).setdefault(season,{})
@@ -281,6 +279,15 @@ def embed(html):
             target[str(pid)]=list(by_comp.values())
     historical['covered_players']=len({p for y in
         (historical.get('by_season') or {}).values() for p in y})
+    return historical
+
+
+def embed(html):
+    m=re.search(r'(<script id="embeddedData" type="application/json">)(.*?)(</script>)',html,re.S)
+    if not m:raise RuntimeError('No embedded data')
+    root=json.loads(m.group(2))
+    snapshot=json.loads(DATA_PATH.read_text(encoding='utf-8')) if DATA_PATH.exists() else {}
+    historical=load_historical_appearances(root['players'])
     starts_path=ROOT/'data'/'historical_starts.json'
     starts_cache=json.loads(starts_path.read_text(encoding='utf-8')) if starts_path.exists() else {}
     archived_lineups=starts_cache.get('by_season') or {}
@@ -547,7 +554,7 @@ def embed(html):
                 continue
             registration=(team_norm(athlete.get('team')),athlete.get('league'))
             same_club=club_matches(team,match.get('league'),registration,divisions,season)
-            documented_previous=(pid,mid) in dated_prior
+            documented_previous=dated_prior.get((pid,mid))
             historical_appearance=documented_previous or (pid in verified_appearances and not same_club)
             if season==domestic_season_at(registration[1],club_evidence_day) and not historical_appearance:
                 if not same_club:
@@ -574,7 +581,7 @@ def embed(html):
                 if team!=registration[0]:
                     evidence['verified_previous_club']=True
                 if documented_previous:
-                    evidence['club_spell_source']=club_changes[pid]['source']
+                    evidence['club_spell_source']=documented_previous
             pitch_names.setdefault(ident,str(match.get('league') or 'Турнир'))
             group_mid='pl:'+fixture_id if fixture_id and season=='2026/27' else mid
             pitch_groups[(season,pid,ident)].append((group_mid,row['stats'],played))
@@ -740,9 +747,8 @@ def embed(html):
                     archive['id']=archive_id
                     archive['stats']=dict(record.get('stats') or {})
                     if matching.get('verified_competition_appearance'):
-                        archive.update({field:matching[field] for field in (
-                            'verified_competition_appearance','verified_previous_club','club_spell_source',
-                            'team_verified') if field in matching})
+                        archive.update({field:matching[field] for field in APPEARANCE_EVIDENCE_FIELDS
+                                        if field in matching})
                     additions={metric:value for metric,value in matching['stats'].items()
                                if metric in ADVANCED_METRICS and archive['stats'].get(metric) is None}
                     if additions:
@@ -825,6 +831,9 @@ def embed(html):
             lower_bound=None
             for previous in same:
                 old=previous.get('stats') or {}
+                if previous.get('verified_previous_club'):
+                    combined.update({field:previous[field] for field in APPEARANCE_EVIDENCE_FIELDS
+                                     if field in previous})
                 starts=old.get('starts') if measured(old.get('starts')) else old.get('starts_min')
                 if measured(starts) and 0<=starts<=stats['matches']:
                     lower_bound=starts if lower_bound is None else max(lower_bound,starts)
@@ -963,6 +972,7 @@ def embed(html):
                                         for pid in (historical.get('by_season') or {}).get(season,{})})}
     root['siteBuiltAtUTC']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     root['liveTournamentStats']=by_season
+    root['calendarSeasonLeagues']=sorted(CALENDAR_LEAGUES)
     root['archiveSeedObservations']=reconcile_archive(
         root.get('sampleStats25_26') or [], original, by_season.get('2025/26', {}))
     club_registry=config.get('club_identities')
@@ -1355,7 +1365,7 @@ def embed(html):
     'yellow_cards','red_cards'];
   function eligibleRows(p,season){
     const pool=tournamentRows[season]?.[p.id]||[];
-    const currentSeason=(['MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1'].includes(p.league))?'2026':'2026/27';
+    const currentSeason=currentProfileSeason(p);
     if(season!==currentSeason)return pool;
     const permitted=new Set((ROOT.currentCompetitionByPlayer?.[p.id]||[]).map(c=>String(c.id)));
     // An unverified current competition from a community sample must not
@@ -1573,7 +1583,7 @@ def embed(html):
     if(competitionLabel)competitionLabel.textContent=ru?'Турнир':'Competition';
     const select=$('competitionSelect');
     const rows=eligibleRows(p,state.season);
-    const currentSeason=(['MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1'].includes(p.league))?'2026':'2026/27';
+    const currentSeason=currentProfileSeason(p);
     const current=state.season===currentSeason;
     const banner=$('currentSeasonBanner');
     if(banner){
@@ -1590,11 +1600,9 @@ def embed(html):
       // football record. Offer the latest genuine archived season explicitly
       // without silently backdating it to 2026/27.
       if(current&&!rows.some(x=>Number(x.stats?.minutes)>0)){
-        const seasons=currentSeason==='2026'?
-          ['2025','2024']:['2025/26','2024/25','2023/24'];
-        const last=seasons.find(season=>{
+        const last=seasonOptionsFor(p).slice(1).find(season=>{
           const record=ROOT.liveIndexStats?.[season]?.[String(p.id)];
-          return record&&Number(record.minutes)>0;
+          return Number(record?.minutes)>0||eligibleRows(p,season).some(hasTournamentParticipation);
         });
         if(last){
           const button=document.createElement('button');
@@ -1773,14 +1781,23 @@ def embed(html):
     html=patch(html,"${esc(position[state.language][p.pos]||p.pos)}</div>${sub}","${esc(p.displayPosition?(p.displayPosition+' · '+(position[state.language][p.pos]||p.pos)):(position[state.language][p.pos]||p.pos))}</div>${sub}")
     html=patch(html,"function cardMarkup(p){const c=contract(p),s=stat(p);const sub=","function cardMarkup(p){const c=contract(p),s=stat(p),idx=projectedIndex(p);const indexTag=idx.proxy?'<small class=\"player-index unavailable\">'+(state.language==='ru'?'Индекс: нет данных':'Index: no data')+'</small>':'<small class=\"player-index\">'+(state.language==='ru'?'Индекс ':'Index ')+idx.score+'/100'+(idx.exact?'':' ≈')+'</small>';const sub=")
     html=patch(html,"${esc(p.season||'2026/27')}</span></span></button>","${esc(p.season||'2026/27')}</span>${indexTag}</span></button>")
+    html=patch(html,"function seasonOptionsFor(p){return ['MLS','Brasileirão'].includes(p?.league)?['2026','2025','2024']:['2026/27','2025/26','2024/25'];}",
+      """function currentProfileSeason(p){return ROOT.calendarSeasonLeagues.includes(p?.league)?'2026':'2026/27';}
+  function seasonOptionsFor(p){
+    const current=currentProfileSeason(p);
+    const defaults=current==='2026'?['2025','2024']:['2025/26','2024/25'];
+    const recorded=Object.keys(tournamentRows).filter(season=>season!==current&&
+      eligibleRows(p,season).some(hasTournamentParticipation));
+    return [current,...new Set([...defaults,...recorded].sort().reverse())];
+  }""")
     html=patch(html,"function choosePlayer(id){state.player=String(id);",
        """function choosePlayer(id){state.player=String(id);state.competition='all';
       // Default to the actual current season on each player open. The previous
       // archive auto-fallback silently switched users to 2025/26 when PitchAPI
       // had goals or assists but no minute count, making 2026/27 look empty.
       const athlete=players.find(x=>String(x.id)===String(id));
-      const calendar=athlete&&['MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1'].includes(athlete.league);
-      const currentSeason=calendar?'2026':'2026/27';
+      const currentSeason=currentProfileSeason(athlete);
+      const calendar=currentSeason==='2026';
       const currentRow=ROOT.liveIndexStats?.[currentSeason]?.[String(id)]||null;
       const currentPlayerStats=currentRow&&Number(currentRow.minutes)>0&&
         !['transfermarkt_historical','historical_appearances',

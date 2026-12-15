@@ -194,7 +194,7 @@ def team_norm(v):
        'angerssco':'angers','gdestorilpraia':'estoril','estorilpraia':'estoril',
        'oudheverleeleuven':'ohleuven','1fcunionberlin':'unionberlin',
        'vitoriadeguimaraes':'vitoriaguimaraes',
-       'rcdmallorca':'mallorca','udlaspalmas':'laspalmas',
+       'rcdmallorca':'mallorca','udlaspalmas':'laspalmas','hammarbyif':'hammarby',
        'royalcharleroisportingclub':'sportingcharleroi','rcsportingcharleroi':'sportingcharleroi'}.get(v,v)
     for prefix in ('fc','cf','ac','sc'):
         if v.startswith(prefix) and len(v)>6:v=v[len(prefix):]

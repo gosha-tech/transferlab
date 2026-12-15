@@ -4,7 +4,7 @@ from datetime import date
 import re
 
 from club_identities import ASSOCIATIONS
-from player_competitions import domestic_season_at
+from player_competitions import domestic_season_at, domestic_season_start
 from player_identity import birth_dates, identity_conflict, same_birth, same_provider_id
 from sync_pitchapi import LEAGUE_IDS, REJECTED_PLAYER_LINKS, fixture_team_names, norm, team_norm
 from verified_pl_fixtures import pl_team
@@ -117,6 +117,19 @@ def player_registrations(players, pl_rows, config, fixtures=None):
         except (KeyError,TypeError,ValueError):
             continue
         if start<=end:
+            previous=move.get('prior_playing_spells')
+            if previous:
+                if not (same_birth(registry[pid],move) or same_provider_id(registry[pid],move)):
+                    continue
+                last_end=date.min
+                for spell in previous:
+                    begin=date.fromisoformat(spell['starts_on'])
+                    until=date.fromisoformat(spell['ends_before'])
+                    if (not last_end<=begin<until<=start or not team_norm(spell.get('club'))
+                            or spell.get('league') not in DOMESTIC_LEAGUES
+                            or not str(spell.get('source') or '').startswith('https://')):
+                        raise ValueError('Invalid or overlapping reviewed playing spells: '+pid)
+                    last_end=until
             moves[pid]=move
     return confirmed,moves
 
@@ -154,11 +167,16 @@ def club_move_active(move,day):
 
 def move_club(move,day):
     if club_move_active(move,day):
-        return team_norm(move['to_club']),move['to_league']
+        return team_norm(move['to_club']),move['to_league'],move['source']
+    if move.get('prior_playing_spells'):
+        for spell in move['prior_playing_spells']:
+            if spell['starts_on']<=day<spell['ends_before']:
+                return team_norm(spell['club']),spell['league'],spell['source']
+        return None
     start=date.fromisoformat(move['starts_on'])
-    season_start=f'{start.year-(start.month<7)}-07-01'
+    season_start=domestic_season_start(move['from_league'],start).isoformat()
     if season_start<=day<move['starts_on']:
-        return team_norm(move['from_club']),move['from_league']
+        return team_norm(move['from_club']),move['from_league'],move['source']
     return None
 
 
@@ -282,7 +300,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today,fixtures=None,division
             registration=dated or registered.get(pid) or fallback
             season=snapshot['matches'][mid].get('season')
             if club_matches(team,league,registration,divisions,season):
-                if dated and day>=moves[pid]['starts_on']:
+                if dated and (day>=moves[pid]['starts_on'] or moves[pid].get('prior_playing_spells')):
                     return 2
                 score=1
         return score
@@ -304,7 +322,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today,fixtures=None,division
     person_key=select(by_person,0)
     external_owner=select(by_external,1)
     accepted=defaultdict(list)
-    dated_prior=set()
+    dated_prior={}
     verified_appearances=defaultdict(set)
     for (pid,external),entries in observations.items():
         for mid,day,team,league,row in entries:
@@ -329,7 +347,8 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today,fixtures=None,division
                 cause='unverified_person_club_link'
             elif not legacy_club_confirmed and scores[pid,external]<BIRTH_MATCH:
                 cause='unverified_legacy_fixture_club'
-            elif dated and not matches_dated_spell:
+            elif ((dated and not matches_dated_spell) or
+                  (move and move.get('prior_playing_spells') and day<move['starts_on'] and not dated)):
                 cause='outside_verified_club_spell'
             elif len({event[1] for event in day_events if event[2]==external})>1:
                 anchor=dated or registered.get(pid)
@@ -342,7 +361,7 @@ def reconcile_pitch(snapshot,players,pl_rows,config,today,fixtures=None,division
                 reject(mid,pid,external,day,team,cause)
                 continue
             if dated and day<move['starts_on']:
-                dated_prior.add((pid,mid))
+                dated_prior[pid,mid]=dated[2]
             if positive_appearance(row) and (matches_dated_spell or
                     club_in_fixture and scores[pid,external]>=BIRTH_MATCH):
                 verified_appearances[mid].add(pid)

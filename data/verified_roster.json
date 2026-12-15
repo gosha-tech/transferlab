@@ -16,6 +16,22 @@
     }
   },
   "verified_match_club_changes": {
+    "roster-0141-20261026": {
+      "birth": "2004-09-29", "from_club": "Los Angeles FC", "from_league": "MLS",
+      "to_club": "Hammarby IF", "to_league": "Allsvenskan", "starts_on": "2026-07-22",
+      "kind": "permanent_transfer",
+      "source": "https://www.lafc.com/news/lafc-transfers-midfielder-amin-boudri-to-hammarby-if",
+      "prior_playing_spells": [
+        {
+          "club": "GAIS", "league": "Allsvenskan", "starts_on": "2024-02-18", "ends_before": "2026-01-24",
+          "source": "https://www.lafc.com/news/lafc-signs-swedish-midfielder-amin-boudri"
+        },
+        {
+          "club": "Los Angeles FC", "league": "MLS", "starts_on": "2026-01-26", "ends_before": "2026-07-22",
+          "source": "https://www.transfermarkt.com/amin-boudri/transfers/spieler/911482/transfer_id/6141483"
+        }
+      ]
+    },
     "220566": {
       "birth": "1996-06-22", "from_club": "Manchester City", "from_league": "Premier League",
       "to_club": "Barcelona", "to_league": "La Liga", "starts_on": "2026-08-18", "kind": "permanent_transfer",

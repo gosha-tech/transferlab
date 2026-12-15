@@ -185,8 +185,48 @@ def test_club_season_eligibility():
     assert rejected['prior']['players']==[row] and not rejected['recent']['players']
 
 
+def test_calendar_club_history():
+    player={'id':'a','name':'Example Player','birth':'2004-02-03','team':'Current Club','league':'Allsvenskan'}
+    source='https://example.invalid/registration'
+    move={'from_club':'Second Club','from_league':'MLS','to_club':'Current Club','to_league':'Allsvenskan',
+          'birth':player['birth'],'starts_on':'2026-07-22','kind':'permanent_transfer','source':source,
+          'prior_playing_spells':[
+              {'club':'First Club','league':'Allsvenskan','starts_on':'2024-04-01',
+               'ends_before':'2026-01-24','source':'https://example.invalid/first-club'},
+              {'club':'Second Club','league':'MLS','starts_on':'2026-01-26',
+               'ends_before':'2026-07-22','source':'https://example.invalid/second-club'}]}
+
+    def fixture(day,club,league='Allsvenskan',**identity):
+        return {'date':day,'season':day[:4],'league':league,'home_team_name':club,'away_team_name':'Opponents',
+                'players':[{'player_id':'a','pitch_id':'p_TEST01','team':club,'stats':{'minutes':45},**identity}]}
+
+    snapshot={'matches':{
+        'old':fixture('2024-04-01','First Club'),
+        'next_year':fixture('2025-05-24','First Club'),
+        'mls':fixture('2026-03-16','Second Club','MLS'),
+        'now':fixture('2026-07-22','Current Club'),
+        'gap':fixture('2026-01-25','First Club'),
+        'stale':fixture('2026-08-01','Second Club','MLS'),
+        'namesake':fixture('2025-05-25','First Club',pitch_id='p_TEST02',birth='1997-02-03'),
+    }}
+    cfg={'verified_match_club_changes':{'a':move}}
+    assert not player_registrations([dict(player,birth='1997-02-03')],{},cfg)[1]
+    assert not player_registrations([dict(player,birth=None)],{},cfg)[1]
+    observed,_,past,_,_=reconcile_pitch(snapshot,[player],{},cfg,date(2026,12,15))
+    assert set(past)=={('a','old'),('a','next_year'),('a','mls')}
+    assert past['a','next_year']=='https://example.invalid/first-club'
+    assert past['a','mls']=='https://example.invalid/second-club'
+    assert observed['now']['players']
+    assert all(not observed[match]['players'] for match in ('gap','stale','namesake'))
+    single_move={k:v for k,v in move.items() if k!='prior_playing_spells'}
+    _,_,past,_,_=reconcile_pitch(snapshot,[player],{}, {'verified_match_club_changes':{'a':single_move}},
+                                 date(2026,12,15))
+    assert ('a','mls') in past
+
+
 def test_dot_snapshot(site):
-    from refresh_guard import load_site, replay_verified_match_cache
+    from refresh_guard import (load_site, replay_verified_match_cache, verify_archived_appearances,
+                               verify_dated_match_history)
     from sync_pitchapi import team_norm
 
     root=load_site(site)
@@ -194,6 +234,7 @@ def test_dot_snapshot(site):
     assert len(players)==len(root['players'])==10557
     registry=('\n'.join(sorted(players))+'\n').encode()
     assert hashlib.sha256(registry).hexdigest()=='818a66a086c4267604574ccda7f4e4bdf190187109ec2174310222f33b137772'
+    print('Archived source totals retained:',verify_archived_appearances(root))
     season=root['liveTournamentStats']['2026/27']
 
     def competition(pid,code):
@@ -232,6 +273,22 @@ def test_dot_snapshot(site):
         assert competition(pid,code)['stats']['minutes']>=min_minutes
     hull=competition('232905','39')
     assert hull['verified_previous_club'] and (hull['stats']['matches'],hull['stats']['minutes'])==(2,50)
+    boudri='roster-0141-20261026'
+    fields=('matches','minutes','goals','assists')
+    for year,expected in (('2024',(22,871,2,0)),('2025',(26,2036,6,2))):
+        allsvenskan=[r for r in root['liveTournamentStats'][year].get(boudri,())
+                     if str(r['id'])=='se-league' or r['name']=='Allsvenskan']
+        assert len(allsvenskan)==1,(boudri,year,allsvenskan)
+        assert tuple(allsvenskan[0]['stats'].get(k) for k in fields)==expected,(boudri,year,allsvenskan)
+    if (players[boudri].get('clubSourceAsOf') or '')<='2026-12-15':
+        assert players[boudri]['league']=='Allsvenskan'
+        assert {str(c['id']) for c in root['currentCompetitionByPlayer'][boudri] if c['data_available']} >= {'253','se-league'}
+    played_2026=root['liveTournamentStats']['2026'][boudri]
+    mls=[r for r in played_2026 if str(r['id'])=='253']
+    sweden=[r for r in played_2026 if str(r['id'])=='se-league']
+    assert len(mls)==len(sweden)==1 and mls[0]['source']=='asa_mls'
+    assert mls[0]['verified_previous_club'] and mls[0]['stats']['matches']>=4
+    assert sweden[0]['stats']['matches']>=5 and sweden[0]['stats']['assists']>=2
     rejected={
         ('115556','p_1ocsah'),('457569','p_3z8YIB'),('457569','p_0HRcb9'),('561245','p_0U2ULu'),
         ('tm-player-671145','p_4Ib6wy'),('tm-player-671145','p_3DGM5p'),
@@ -241,7 +298,9 @@ def test_dot_snapshot(site):
         ('tm-player-608382','p_29xFOf'),('tm-player-670710','p_2nvpAR'),
         ('tm-player-814306','p_09rYFN'),('tm-player-911985','p_1teYIk'),('tm-player-908936','p_0IGUYL'),
     }
-    matches=replay_verified_match_cache(date.fromisoformat(root['clubEvidenceAsOf']))
+    matches,dated_past=replay_verified_match_cache(date.fromisoformat(root['clubEvidenceAsOf']),include_history=True)
+    history=verify_dated_match_history(root,matches,dated_past)
+    assert history['2024']>=22 and history['2025']>=26
     by_player=defaultdict(set)
     by_external=defaultdict(set)
     by_day=defaultdict(set)
@@ -329,6 +388,7 @@ def main():
     test_archive_identity()
     test_pitch_identity()
     test_club_season_eligibility()
+    test_calendar_club_history()
     test_premier_registration_evidence()
     test_goal_assist_evidence()
     test_club_identities()
