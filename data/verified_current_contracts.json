@@ -1,7 +1,54 @@
 {
-  "as_of": "2026-12-02",
+  "as_of": "2026-12-15",
   "description": "Independently confirmed contracts at current clubs. Do not extrapolate or replace with an archive as if it were current. Add players when contract expiry and club are verified.",
   "players": [
+    {
+      "player_id": "60307", "name": "Pascal Groß", "club": "Brighton & Hove Albion",
+      "expires_month": "2028-06", "club_disclosed": true,
+      "announced_on": "2026-11-20", "verified_as_of": "2026-12-15",
+      "source_url": "https://www.brightonandhovealbion.com/media-article/pascal-gross-signs-new-contract-until-june-2028"
+    },
+    {
+      "player_id": "442299", "name": "David Affengruber", "club": "Fulham",
+      "expires_year": "2030", "term_label": "Summer 2030", "club_disclosed": true,
+      "announced_on": "2026-09-01", "verified_as_of": "2026-12-15",
+      "source_url": "https://www.fulhamfc.com/news/2026/september/01/david-affengruber-joins-fulham/"
+    },
+    {
+      "player_id": "209244", "name": "Phil Foden", "club": "Manchester City",
+      "expires_year": "2030", "club_disclosed": true, "verified_as_of": "2026-12-15",
+      "source_url": "https://www.mancity.com/news/mens/phil-foden-new-manchester-city-contract-63920315/"
+    },
+    {
+      "player_id": "223094", "name": "Erling Haaland", "club": "Manchester City",
+      "expires_year": "2034", "term_label": "Summer 2034", "club_disclosed": true,
+      "verified_as_of": "2026-12-15",
+      "source_url": "https://www.mancity.com/players/erling-haaland?lang=en"
+    },
+    {
+      "player_id": "seed-0164", "name": "Karim Adeyemi", "club": "Barcelona",
+      "expires_month": "2031-06", "club_disclosed": true,
+      "announced_on": "2026-07-23", "verified_as_of": "2026-12-15",
+      "source_url": "https://www.fcbarcelona.com/en/football/first-team/news/4542575/karim-adeyemi-im-here-to-win-titles"
+    },
+    {
+      "player_id": "fbref2526-mathieu-acapandie", "name": "Mathieu Acapandié", "club": "Hajduk Split",
+      "expires_year": "2030", "term_label": "Summer 2030", "club_disclosed": true,
+      "announced_on": "2026-06-26", "verified_as_of": "2026-12-15",
+      "source_url": "https://hajduk.hr/vijest/mathieu-acapandie-novi-je-igrac-hajduka-/18321"
+    },
+    {
+      "player_id": "fbref2526-matthis-abline", "name": "Matthis Abline", "club": "Monaco",
+      "expires_month": "2031-06", "club_disclosed": true,
+      "announced_on": "2026-07-30", "verified_as_of": "2026-12-15",
+      "source_url": "https://www.asmonaco.com/fr/news/communique-matthis-abline-est-rouge-et-blanc"
+    },
+    {
+      "player_id": "tm-player-818445", "name": "Milan Zonneveld", "club": "Sparta Rotterdam",
+      "expires_year": "2029", "term_label": "Mid-2029", "club_disclosed": true,
+      "announced_on": "2026-02-03", "verified_as_of": "2026-12-15",
+      "source_url": "https://www.sparta-rotterdam.nl/sparta-neemt-milan-zonneveld-over-van-telstar/"
+    },
     {
       "name": "Nuno Mendes",
       "club": "Paris Saint-Germain",

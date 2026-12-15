@@ -32,6 +32,7 @@ SOURCES = {
     'asa_mls': ('https://www.americansocceranalysis.com/', 45),
     'pl_catalogue': ('https://github.com/oladeeayo/pl-catalogue', 7),
     'pl_catalogue_plus_pitch': ('https://github.com/oladeeayo/pl-catalogue', 4),
+    'pl_catalogue_plus_official': ('https://github.com/oladeeayo/pl-catalogue', 4),
     'api_football_authenticated': ('https://www.api-football.com/documentation-v3', 4),
     'historical_appearances': ('https://github.com/dcaribou/transfermarkt-datasets', None),
     'thesportsdb_sample': ('https://www.thesportsdb.com/', 8),
@@ -140,7 +141,7 @@ def observed_row(row, season, as_of):
         if archive and key in minute_map and row.get('advanced_partial_source'):
             actual_source = row['advanced_partial_source']
             metric_as_of = row.get('advanced_as_of')
-        if source == 'pl_catalogue_plus_pitch':
+        if source in ('pl_catalogue_plus_pitch', 'pl_catalogue_plus_official'):
             if key in (row.get('pl_advanced_metrics') or ()):
                 actual_source = 'pl_catalogue'
                 metric_as_of = row.get('base_as_of')

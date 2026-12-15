@@ -55,6 +55,41 @@ bias can be grouped using the player's state at the forecast date.
 
 ## Historical checks
 
+The prospective Winter 2027 protocol starts with buyers in the Premier
+League. The official registration window runs from 1 January to 1 February
+2027 at 23:00 GMT. Its source is the [Premier League calendar](https://www.premierleague.com/en/about/faq/off-the-pitch).
+The scope is frozen before the window opens. Other associations require their
+own pre-registered window. The first run evaluates the current TransferLab
+model. Any model tuned on winter outcomes must be tested in a later window.
+
+The production capture keeps each distinct snapshot in the existing forecast
+archive. The exact model commit, workflow run and attempt, generation time,
+built HTML and data-file hashes identify its inputs. Data are known to the
+capture by generation time. Source observation dates stay separate. The
+existing Pages job uploads the canonical snapshot in its refresh artifact.
+Independent verification reads the GitHub server timestamp, verifies the
+artifact digest and compares the exact archived snapshot bytes. A capture
+with missing or expired publication proof is ineligible.
+
+Enter each announced transaction in `winter_2027_observations` in the existing
+verified transfer manifest. Keep disputed, loan and undisclosed deals in the
+ledger for the coverage funnel. Record canonical player and club IDs, buyer
+league and association, registration and official evidence of the first
+public disclosure. Record earlier official completion separately where it
+precedes disclosure. Provide the guaranteed amount and original currency
+from the primary fee source. Use the last available ECB daily reference rate
+before the cutoff for non-EUR fees and archive its source. Registration and
+completion are distinct observations.
+
+`python scripts/forecast_backtest.py --verify-publications` checks GitHub
+artifacts with existing repo access. GitHub requires an authenticated token
+with Actions read access to retrieve artifact bytes. The script accepts a
+credential from its environment. The report includes evidence exclusions,
+median log and absolute log error, EUR MAE and paired market comparisons.
+It reports a buyer-club bootstrap interval when there are at least 20 pairs
+across at least five clubs. Under 20 qualifying deals the results are
+preliminary. With zero eligible deals no accuracy statistic is published.
+
 Historical comparisons use the earlier of the deal and its first verified
 public announcement as the cutoff. Scoring requires a permanent transfer
 with a club-disclosed guaranteed amount or audited fixed consideration.

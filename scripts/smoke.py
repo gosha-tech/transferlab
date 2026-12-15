@@ -193,6 +193,9 @@ def main():
         assert positions['total']==0,positions
         assert positions['wirtz'] and positions['wirtz']['pos']=='Midfielder',positions
         assert positions['wirtz']['role']=='AM',positions
+        pl_matches=[row for row in positions['wirtzTournamentRows'] if str(row['id'])=='39']
+        assert len(pl_matches)==1,pl_matches
+        assert (pl_matches[0]['stats']['matches'] or pl_matches[0]['stats']['matches_min'] or 0)>=15,pl_matches
         page.locator('#search').fill('Florian Wirtz')
         page.locator('#suggestions [data-suggest]').first.wait_for(timeout=5000)
         page.locator('#suggestions [data-suggest]').first.click()
@@ -484,6 +487,11 @@ def main():
 
 
         assert zonneveld and zonneveld['rating'], 'Zonneveld archival index absent'
+        archive=zonneveld['stats']['2025/26']['tournaments']
+        dutch=[row for row in archive if str(row['id'])=='tm-NL1']
+        assert len(dutch)==1 and dutch[0]['stats']['matches']==31 and dutch[0]['stats']['goals']==6,archive
+        assert sum(row['stats']['matches'] for row in archive)==34,archive
+        assert sum(row['stats']['goals'] for row in archive)==11,archive
         assert zonneveld['rating']['provisional'] is True
         assert zonneveld['rating']['exact'] is False
         # Data refresh can add verified current games and raise this score.

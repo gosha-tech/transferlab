@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "reviewed_as_of": "2026-12-02",
+  "reviewed_as_of": "2026-12-15",
   "purpose": "Photographs for editorial player profiles with source attribution",
   "photos": [
     {
@@ -194,6 +194,42 @@
       "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
       "taken_on": "2026-10-10",
       "context": "New York Red Bulls – San Diego FC, MLS"
+    },
+    {
+      "player_id": "60307",
+      "name": "Pascal Groß",
+      "birth": "1991-06-15",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5f/Pascal_Gro%C3%9F_24012026_(1).jpg/330px-Pascal_Gro%C3%9F_24012026_(1).jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Pascal_Gro%C3%9F_24012026_(1).jpg",
+      "artist": "Timmy96",
+      "licence": "CC0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "taken_on": "2026-01-24",
+      "context": "Brighton at Fulham"
+    },
+    {
+      "player_id": "494595",
+      "name": "Florian Wirtz",
+      "birth": "2003-05-03",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7a/Florian_Wirtz_04012026_(1).jpg/330px-Florian_Wirtz_04012026_(1).jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:Florian_Wirtz_04012026_(1).jpg",
+      "artist": "Timmy96",
+      "licence": "CC0",
+      "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "taken_on": "2026-01-04",
+      "context": "Liverpool at Fulham"
+    },
+    {
+      "player_id": "209244",
+      "name": "Phil Foden",
+      "birth": "2000-05-28",
+      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/15/2023-10-04_Fu%C3%9Fball,_M%C3%A4nner,_UEFA_Champions_League,_RB_Leipzig_-_Manchester_City_FC_1DX_2613_(Phil_Foden).jpg/330px-2023-10-04_Fu%C3%9Fball,_M%C3%A4nner,_UEFA_Champions_League,_RB_Leipzig_-_Manchester_City_FC_1DX_2613_(Phil_Foden).jpg",
+      "file_page": "https://commons.wikimedia.org/wiki/File:2023-10-04_Fu%C3%9Fball,_M%C3%A4nner,_UEFA_Champions_League,_RB_Leipzig_-_Manchester_City_FC_1DX_2613_(Phil_Foden).jpg",
+      "artist": "Steffen Prößdorf",
+      "licence": "CC BY-SA 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "taken_on": "2023-10-04",
+      "context": "Manchester City at RB Leipzig"
     }
   ]
 }

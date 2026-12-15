@@ -106,6 +106,8 @@ def attach(players,transfers,history,profiles,now=None):
             'reported_fee_eur_m':round(float(fee),2),
             'deal_kind':str(item.get('deal_kind') or ''),
             'announcement_date':announced,
+            'cutoff_evidence':item.get('cutoff_evidence'),
+            'market_benchmark':item.get('market_benchmark'),
             'fee_status':str(item.get('fee_status') or 'reported'),
             'fee_qualifier':str(item.get('fee_qualifier') or ''),
             'fee_source':source,'official_source':official,

@@ -89,17 +89,15 @@ def reconcile_fixture_appearances(result,gw_rows):
         mins=number(row.get('minutes'))
         if not fixture.isdigit() or int(fixture)<=0 or mins is None or mins<=0:continue
         key=(code,fixture)
-        if key in fixture_rows:
-            # Duplicated fixture events are not independent appearances.
-            if fixture_rows[key]!=mins:continue
-        else:fixture_rows[key]=mins
+        fixture_rows.setdefault(key,set()).add(mins)
     grouped={}
-    for (code,fixture),mins in fixture_rows.items():
-        grouped.setdefault(code,[]).append(mins)
-    for code,mins in grouped.items():
+    for (code,fixture),values in fixture_rows.items():
+        if len(values)==1:
+            grouped.setdefault(code,{})[fixture]=next(iter(values))
+    for code,fixtures in grouped.items():
         info=result[code]
         metrics=info['stats']
-        appearances=len(mins)
+        appearances=len(fixtures)
         starts=metrics.get('starts')
         lower=max(appearances,int(starts or 0))
         if lower<=0:continue
@@ -107,7 +105,7 @@ def reconcile_fixture_appearances(result,gw_rows):
         recorded=metrics.get('minutes')
         # A complete fixture match log must account for *all* recorded
         # season minutes, and no start may be missing from those fixtures.
-        if recorded is not None and abs(float(recorded)-sum(mins))<0.01 and (
+        if recorded is not None and abs(float(recorded)-sum(fixtures.values()))<0.01 and (
                 starts is None or int(starts)<=appearances):
             metrics['matches']=appearances
             info['match_coverage']='complete_fixture_logs'
@@ -116,6 +114,7 @@ def reconcile_fixture_appearances(result,gw_rows):
             metrics['matches_min']=lower
             info['match_coverage']='minimum_fixture_and_starts'
         info['fixture_matches_observed']=appearances
+        info['fixture_ids']=sorted(fixtures,key=int)
     # The published season starting XI is itself a defensible minimum.
     for info in result.values():
         metrics=info['stats']
@@ -151,6 +150,18 @@ def export_time(value):
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.timezone.utc)
 
 
+def fixture_catalog(rows):
+    fixtures={}
+    for row in rows:
+        fid=str(row.get('fixture_id') or '')
+        date=row.get('kickoff_time')
+        home,away=row.get('home_team'),row.get('away_team')
+        if not fid.isdigit() or fid in fixtures or not home or not away:
+            raise ValueError('Invalid or conflicting Premier League fixture identity')
+        fixtures[fid]={'kickoff':export_time(date).isoformat(),'home':home,'away':away}
+    return fixtures
+
+
 def sync():
     manifest=download_json(BASE+'manifest.json')
     as_of=manifest.get('exported_at') or ''
@@ -173,6 +184,11 @@ def sync():
         fixture_coverage=reconcile_fixture_appearances(result,[])
         print('Player-fixture export unavailable: reported starts only',
               type(exc).__name__)
+    try:
+        fixtures=fixture_catalog(download_csv(BASE+'fixtures.csv'))
+    except (OSError,ValueError,RuntimeError) as exc:
+        fixtures=previous.get('fixtures') or {}
+        print('Fixture catalogue unavailable; retaining earlier identities',type(exc).__name__)
     if len(result)<200:raise RuntimeError('Only '+str(len(result))+' player IDs matched; refusing to overwrite last good snapshot')
     match_count=len(result)
     older=previous.get('players') or {}
@@ -185,7 +201,7 @@ def sync():
          'matched_players':match_count,'excluded_unmatched_rows':skipped,
          'export_advanced':previous_observed is None or observed>export_time(previous_observed),
          'appearance_coverage':fixture_coverage,'competition':'Premier League',
-         'season':'2026/27','players':result}
+         'season':'2026/27','players':result,'fixtures':fixtures}
     DEST.parent.mkdir(exist_ok=True,parents=True)
     tmp=DEST.with_suffix('.tmp')
     tmp.write_text(json.dumps(obj,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
@@ -223,6 +239,7 @@ def selftest():
         {'code':'209244','team':'Manchester City','fixture_id':str(i),'minutes':'90'}
         for i in (101,102,103)])['complete_fixture_logs']==1
     assert full['209244']['stats']['matches']==3
+    assert full['209244']['fixture_ids']==['101','102','103']
     print('Premier League current-season fixture appearances and identity self-test PASS')
 if __name__=='__main__':
     import argparse

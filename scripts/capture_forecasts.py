@@ -15,9 +15,11 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import threading
 from beta_readiness import read_priority_cohort
 from snapshot_storage import read_snapshot, write_snapshot
+from forecast_provenance import REPOSITORY, canonical_json, capture_context, seal, valid_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUTPUT=ROOT/'data'/'valuation_forecast_snapshots.json'
@@ -38,14 +40,14 @@ def validated_evidence_day(value, forecast_day):
     return value if observed.isoformat() == value and observed <= forecast else None
 
 
-def record(value,archive):
+def record(value,archive,context=None):
     day=str(value.get('as_of') or '')
     if not re.fullmatch(r'20\d{2}-\d{2}-\d{2}',day):
         raise RuntimeError('Model did not return a dated forecast')
     if day!=dt.datetime.now(dt.timezone.utc).date().isoformat():
         raise RuntimeError('Cannot archive forecasts under a different date')
     snapshots=list(archive.get('snapshots') or [])
-    if any(snapshot.get('as_of')==day for snapshot in snapshots):
+    if context is None and any(snapshot.get('as_of')==day for snapshot in snapshots):
         return archive
     rows=value.get('forecasts') or {}
     if len(rows)<300:
@@ -65,16 +67,22 @@ def record(value,archive):
         evidence_day = validated_evidence_day(entry.get('evidence_as_of'), day)
         if evidence_day is not None:
             clean[str(pid)]['evidence_as_of'] = evidence_day
-        for field in ('coverage','index_confidence','role','league','age'):
+        for field in ('coverage','index_confidence','role','league','age','market_prior_used','club_id'):
             if entry.get(field) is not None:
                 clean[str(pid)][field]=entry[field]
     if len(clean)<300:raise RuntimeError('Too few validated forecasts')
     one={'as_of':day,'model_version':str(value.get('model_version') or ''),
          'model_commit':os.getenv('GITHUB_SHA','')[:12],
          'forecasts':clean}
+    if context is not None:
+        one=seal(one,context)
+        if not valid_snapshot(one):
+            raise RuntimeError('Invalid forecast input manifest or capture metadata')
+        if any(snapshot.get('snapshot_id')==one['snapshot_id'] for snapshot in snapshots):
+            return archive
     snapshots.append(one)
-    snapshots.sort(key=lambda s:str(s.get('as_of') or ''))
-    return {'schema_version':1,'snapshots':snapshots}
+    snapshots.sort(key=lambda s:(s.get('as_of') or '',s.get('generated_at') or ''))
+    return {**archive,'schema_version':archive.get('schema_version',1),'snapshots':snapshots}
 
 def capture():
     from playwright.sync_api import sync_playwright
@@ -95,14 +103,32 @@ def capture():
         page.goto('http://127.0.0.1:'+str(server.server_port),wait_until='domcontentloaded',timeout=30000)
         page.wait_for_function('typeof window.transferLabForecastExport==="function"',timeout=15000)
         result=page.evaluate('window.transferLabForecastExport(true)')
+        generated=dt.datetime.now(dt.timezone.utc)
         browser.close()
     server.shutdown()
     try:old=read_snapshot(OUTPUT)
     except FileNotFoundError:old={}
-    saved=record(result,old)
+    context=None
+    if os.getenv('GITHUB_ACTIONS')=='true':
+        if os.getenv('GITHUB_REPOSITORY')!=REPOSITORY or os.getenv('GITHUB_REF')!='refs/heads/main':
+            raise RuntimeError('Only the production TransferLab workflow can seal real forecasts')
+        revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
+        context=capture_context(ROOT,SITE,generated,revision,os.environ['GITHUB_RUN_ID'],
+                                os.environ['GITHUB_RUN_ATTEMPT'])
+    saved=record(result,old,context)
     publish_coverage(result)
     if saved!=old:
         write_snapshot(saved,OUTPUT)
+    if context:
+        archived=next(s for s in reversed(saved['snapshots']) if
+                      s.get('run_id')==context['run_id'] and s.get('run_attempt')==context['run_attempt']
+                      and s.get('input_manifest_sha256')==context['input_manifest_sha256'])
+        # The existing Pages job uploads the contents of this directory as an
+        # immutable Actions artifact. The evaluation reads its server timestamp.
+        proofs=pathlib.Path(os.environ['RUNNER_TEMP'])/'refresh'
+        proofs.mkdir(exist_ok=True,parents=True)
+        proof=proofs/('forecast-proof-'+archived['snapshot_id']+'.json')
+        proof.write_bytes(canonical_json(archived))
     print('Archived live model forecasts:',len(saved['snapshots']),
           'days,',len(saved['snapshots'][-1]['forecasts']),'player quotes; version',
           saved['snapshots'][-1]['model_version'])
@@ -182,6 +208,23 @@ def selftest():
     twice=record({'as_of':today,'forecasts':rows,'errors':0,'model_version':'later-run'},
                  one)
     assert twice==one
+    generated=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    with __import__('tempfile').TemporaryDirectory() as folder:
+        root=pathlib.Path(folder)
+        (root/'data').mkdir()
+        site=root/'_site'
+        site.mkdir()
+        page=site/'index.html'
+        page.write_bytes(b'first set of model inputs')
+        a=capture_context(root,site,generated,'a'*40,12,1)
+        page.write_bytes(b'second set of model inputs')
+        b=capture_context(root,site,generated,'a'*40,12,1)
+        value={'as_of':today,'forecasts':rows,'errors':0,'model_version':'beta'}
+        first=record(value,{'snapshots':[]},a)
+        second=record(value,first,b)
+        assert len(second['snapshots'])==2 and record(value,second,a)==second
+        assert second['snapshots'][0]==first['snapshots'][0]
+        assert a['input_manifest_sha256']!=b['input_manifest_sha256']
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
     with TemporaryDirectory() as folder:

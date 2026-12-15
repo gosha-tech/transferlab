@@ -19,7 +19,7 @@ ARCHIVE_COMPETITIONS = {
     '39': 'GB1', '140': 'ES1', '78': 'L1', '135': 'IT1', '61': 'FR1',
     '94': 'PO1', '144': 'BE1', '203': 'TR1', '307': 'SA1', '253': 'MLS1',
     '2': 'CL', '3': 'EL', '848': 'ECL', '45': 'FAC', '48': 'CGB',
-    'ru-league': 'RU1', 'at-league': 'A1', 'nl-league': 'NL1', 'dk-league': 'DK1',
+    'ru-league': 'RU1', 'at-league': 'A1', 'nl-league': 'NL1', 'eredivisie': 'NL1', 'dk-league': 'DK1',
     'gr-league': 'GR1', 'sco-league': 'SC1',
     'de-2': 'L2', 'es-2': 'ES2', 'it-2': 'IT2', 'fr-2': 'FR2', 'eng-2': 'GB2',
     '143': 'CDR', '137': 'CIT', '81': 'DFB',
@@ -33,7 +33,7 @@ ARCHIVE_COMPETITIONS = {
 
 def archive_competition_id(competition_id):
     key = str(competition_id)
-    code = ARCHIVE_COMPETITIONS.get(key)
+    code = ARCHIVE_COMPETITIONS.get(key.strip().casefold())
     return 'tm-' + code if code is not None else key
 
 

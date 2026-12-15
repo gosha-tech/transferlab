@@ -4,6 +4,9 @@ import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 from archive_seed_identity import REVIEWED_MEMBERSHIPS, reconcile_archive
 from club_identities import ClubIdentities
+from collections import defaultdict
+from datetime import date
+from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 
@@ -74,10 +77,34 @@ def test_archive_identity():
     assert invalid['status'] == 'rejected' and results['duplicate_rows'] == 1
     assert german['observation_id'] == duplicated['observation_id']
 
+def test_premier_fixture_merge():
+    resolver=PremierLeagueFixtures({})
+    when='2026-12-12'
+    assert resolver.identify(when,('Liverpool','Leeds'))=='148'
+    before={'as_of':when+'T03:00:46Z','team':'Liverpool','stats':{'minutes':1141}}
+    same_day={**before,'as_of':when+'T23:00:00Z'}
+    included={**same_day,'fixture_ids':['148'],'match_coverage':'complete_fixture_logs'}
+    missing={**same_day,'fixture_ids':['1'],'match_coverage':'complete_fixture_logs'}
+    assert resolver.outside_aggregate(before,when,'148',None)
+    assert not resolver.outside_aggregate(same_day,when,'148',None)
+    assert not resolver.outside_aggregate(included,when,'148',None)
+    assert resolver.outside_aggregate(missing,when,'148',None)
+    pid='494595'
+    players={pid:{'league':'Premier League'}}
+    data=defaultdict(list)
+    key=('2026/27',pid,'39')
+    day=date.fromisoformat(when)
+    assert resolver.add_official(data,{pid:before},players,day,None)[pid]['fixture_id']=='pl:148'
+    resolver.add_official(data,{pid:before},players,day,None)
+    assert data[key]==[('pl:148',{'minutes':90,'starts':1,'goals':0,'assists':0},when)]
+    assert not resolver.add_official(defaultdict(list),{pid:included},players,day,None)
+
 def main():
     test_archive_identity()
     test_club_identities()
+    test_premier_fixture_merge()
     assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
+    assert tournaments_build.archive_competition_id(' Eredivisie ') == 'tm-NL1'
     assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
     assert tournaments_build.archive_competition_id(2) == 'tm-CL'
     assert tournaments_build.archive_competition_id('tm-CLQ') == 'tm-CLQ'

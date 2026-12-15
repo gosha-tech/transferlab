@@ -18,6 +18,7 @@ from verified_competitions import add_verified_competitions, CUP_IDS
 from role_calibration import inject_role_calibration
 from european_exposure import inject_competition_exposure
 from verified_club_fixtures import inject as attach_verified_fixtures
+from verified_pl_fixtures import PremierLeagueFixtures
 from verified_current_contracts import apply as attach_current_contracts
 from transfer_history import attach as attach_verified_transfers,load as load_transfer_file
 from transfer_ui import inject_transfer_ui
@@ -432,6 +433,7 @@ def embed(html):
     domestic_club_mismatches=defaultdict(lambda:defaultdict(set))
     prior_domestic_candidates=defaultdict(list)
     verified_players={str(p.get('id')):p for p in original}
+    pl_fixtures=PremierLeagueFixtures(pl.get('fixtures') or {})
     for match in (pitch.get('matches') or {}).values():
         if not isinstance(match,dict):continue
         season=match.get('season')
@@ -453,14 +455,13 @@ def embed(html):
         played=match_day.isoformat()
         ident=str(cid) if cid else 'pitch-'+str(match.get('league_id') or '')
         fixture_teams=fixture_team_names(match)
+        fixture_id=pl_fixtures.identify(played,fixture_teams) if ident=='39' else None
         for row in match.get('players') or []:
             pid=str(row.get('player_id') or '')
             if not pid or not isinstance(row.get('stats'),dict):continue
-            if cid==39 and pid in pl_rows and season=='2026/27':
-                # Only append played matches strictly AFTER the export cutoff.
-                # Earlier league matches are already included in pl-catalogue.
-                cutoff=str(pl_rows[pid].get('as_of') or pl.get('published_at') or '')[:10]
-                if not cutoff or played<=cutoff:continue
+            if ident=='39' and pid in pl_rows and season=='2026/27':
+                if not pl_fixtures.outside_aggregate(pl_rows[pid],played,fixture_id,pl.get('published_at')):
+                    continue
             athlete=verified_players.get(pid)
             if athlete is None:continue
             team=team_norm(row.get('team'))
@@ -487,13 +488,17 @@ def embed(html):
                 if ident not in allowed and ident not in CUP_IDS:
                     continue
             pitch_names.setdefault(ident,str(match.get('league') or 'Турнир'))
-            pitch_groups[(season,pid,ident)].append((mid,row['stats'],played))
+            group_mid='pl:'+fixture_id if fixture_id and season=='2026/27' else mid
+            pitch_groups[(season,pid,ident)].append((group_mid,row['stats'],played))
     root['pitchRejectedFixtureTeamRows']=rejected_fixture_team_rows
     root['pitchRejectedFixtureDates']=rejected_fixture_dates
     root['pitchRejectedDomesticSeasonDates']=rejected_domestic_season_dates
     recovered_rpl=Counter(profiles=0,appearances=0)
     recovered_domestic=defaultdict(lambda:defaultdict(Counter))
     rejected_starts=defaultdict(Counter)
+    official_pl=pl_fixtures.add_official(pitch_groups,pl_rows,verified_players,club_evidence_day,
+                                        pl.get('published_at'))
+    root['verifiedPremierLeagueFixtureCoverage']=official_pl
     for (season,pid,ident),data in pitch_groups.items():
         cur=by_season.setdefault(season,{}).setdefault(pid,[])
         overlapping=next((row for row in cur if str(row.get('id'))==ident
@@ -544,12 +549,16 @@ def embed(html):
             merged.pop('starts',None)
             merged.update(starts)
             overlapping['stats']=merged
-            overlapping['source']='pl_catalogue_plus_pitch'
+            proof=official_pl.get(pid) if season=='2026/27' and ident=='39' else None
+            overlapping['source']='pl_catalogue_plus_official' if proof else 'pl_catalogue_plus_pitch'
             overlapping['is_complete']=False
             overlapping['matches_loaded']=int(totals['matches'])
             overlapping['as_of']=pitch.get('updated_at')
             overlapping['base_as_of']=pl_rows.get(pid,{}).get('as_of')
             overlapping['last_match_date']=last_game
+            if proof:
+                overlapping['official_fixture']=proof
+                overlapping['as_of']=max(str(overlapping.get('as_of') or '')[:10],proof['as_of'])
             overlapping['paired_finishing']=finishing
             overlapping['pl_advanced_metrics']=base_metrics
             overlapping['advanced_metric_coverage']={
@@ -619,17 +628,24 @@ def embed(html):
         for pid,history in player_map.items():
             recent=by_season.setdefault(season,{}).setdefault(pid,[])
             for record in history:
-                archive_id=str(record['id'])
+                archive_id=archive_competition_id(record['id'])
                 matching=next((q for q in recent
                                if archive_competition_id(q['id'])==archive_id),None)
                 if matching is None:
-                    recent.append(record)
+                    recent.append({**record,'id':archive_id})
+                elif matching.get('source')=='historical_appearances':
+                    # Canonical archived aggregate wins over an overlapping alias.
+                    # Both raw records remain in historical_stats.json for review.
+                    overlap_counts[archive_id]+=1
+                    if str(record['id'])==archive_id:
+                        recent[recent.index(matching)]=record
                 elif matching.get('source')=='pitchapi_partial':
                     overlap_counts[archive_id]+=1
                     # Incomplete PitchAPI coverage must not overwrite full
                     # archived minutes/goals/assists for the same competition.
                     # Merge only the advanced metrics absent from the archive.
                     archive=dict(record)
+                    archive['id']=archive_id
                     archive['stats']=dict(record.get('stats') or {})
                     additions={metric:value for metric,value in matching['stats'].items()
                                if metric in ADVANCED_METRICS and archive['stats'].get(metric) is None}
@@ -1587,6 +1603,11 @@ def embed(html):
           'PitchAPI: '+items.reduce((n,x)=>n+(x.matches_loaded||0),0)+' matched games; coverage still partial');
         return;
       }
+      const official=items.find(x=>x.source==='pl_catalogue_plus_official');
+      if(official&&items.length===1){
+        $('competitionStatus').textContent=title+' · '+(ru?'Срез АПЛ и проверенный матч ':'PL snapshot and verified fixture ')+official.official_fixture.as_of;
+        return;
+      }
       const boosted=items.every(x=>x.source==='pl_catalogue_plus_pitch');
      if(boosted){
        $('competitionStatus').textContent=title+' · '+(ru?'АПЛ: срез '+(ROOT.plCurrentAsOf||'—').slice(0,10)+' + проверенные более новые матчи PitchAPI':'PL snapshot + newer PitchAPI games; partial coverage');
@@ -1789,6 +1810,8 @@ def embed(html):
       $('statsSourceCaption').textContent='API-Football · '+(state.language==='ru'?'по загруженным турнирам (неполное покрытие)':'loaded competitions only (partial)');
     }else if(s?.source==='verified_multi_source_partial'){
       const sources={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
+        pl_catalogue_plus_pitch:'pl-catalogue + PitchAPI',
+        pl_catalogue_plus_official:state.language==='ru'?'pl-catalogue + официальный отчёт':'pl-catalogue + official match report',
         pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',thesportsdb_sample:'TheSportsDB'};
       const caption=$('statsSourceCaption');
       caption.textContent=(s.sourceNames||[]).map(source=>sources[source]||source).join(' + ')+

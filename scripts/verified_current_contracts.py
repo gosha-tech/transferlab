@@ -22,7 +22,7 @@ def apply(players,manifest,as_of=None):
     for p in players:
         names[norm(p.get('name'))].append(p)
         by_id[str(p.get('id'))]=p
-    verified=skipped=0
+    verified=skipped=provider_reconciled=0
     for entry in manifest.get('players') or []:
         player_id=entry.get('player_id')
         name=norm(entry.get('name'))
@@ -65,9 +65,17 @@ def apply(players,manifest,as_of=None):
         except ValueError:
             skipped+=1
             continue
-        if p.get('contractUntilCurrent') or (year and p.get('contractThroughYear')):
-            # Never replace newer club-certified evidence.
+        replaces_provider=(entry.get('club_disclosed') is True and
+                           p.get('contractSource')=='pl-catalogue')
+        if not replaces_provider and (p.get('contractUntilCurrent') or (year and p.get('contractThroughYear'))):
+            # A first-party update may supersede an aggregator's carried date.
+            # Preserve other club-certified terms already applied to the roster.
             continue
+        if replaces_provider:
+            p.pop('contractUntilCurrent',None)
+            p.pop('contractThroughYear',None)
+            p.pop('contractTermLabel',None)
+            provider_reconciled+=1
         if expiry:
             p['contractUntilCurrent']=expiry
             p.pop('contractThroughYear',None)
@@ -83,7 +91,8 @@ def apply(players,manifest,as_of=None):
             p['contractSourcePublishedOn']=published
         p['contractPrecision']='day_verified' if expiry else 'month_verified' if month else 'year_only'
         verified+=1
-    return {'added_current_verified':verified,'rejected_or_unmatched':skipped}
+    return {'added_current_verified':verified,'rejected_or_unmatched':skipped,
+            'provider_terms_reconciled':provider_reconciled}
 
 def selftest():
     ppl=[{'id':'a','name':'Nuno Mendes','team':'Paris Saint-Germain'},
@@ -109,5 +118,10 @@ def selftest():
     assert apply([dict(three)],monthly,dt.date(2027,7,1))['added_current_verified']==0
     assert apply([three],monthly,dt.date(2027,6,30))['added_current_verified']==1
     assert three['contractPrecision']=='month_verified' and 'contractUntilCurrent' not in three
+    stale={**three,'contractUntilCurrent':'2027-06-30','contractSource':'pl-catalogue'}
+    monthly['players'][0].update(expires_month='2028-06',club_disclosed=True)
+    assert apply([stale],monthly,dt.date(2026,12,15))['provider_terms_reconciled']==1
+    assert stale['contractPrecision']=='month_verified' and 'contractUntilCurrent' not in stale
+    assert stale['contractThroughYear']=='2028'
     print('Unique identity + verified current club contract checks PASS')
 if __name__=='__main__':selftest()

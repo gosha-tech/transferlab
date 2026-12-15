@@ -276,7 +276,7 @@ def verify_pitch_tournament_dates(root):
     for season,pool in (root.get('liveTournamentStats') or {}).items():
         for rows in pool.values():
             for row in rows:
-                if row.get('source') in ('pitchapi_partial','pl_catalogue_plus_pitch'):
+                if row.get('source') in ('pitchapi_partial','pl_catalogue_plus_pitch','pl_catalogue_plus_official'):
                     date_field='last_match_date'
                 elif row.get('advanced_partial_source')=='pitchapi_partial':
                     date_field='advanced_last_match_date'

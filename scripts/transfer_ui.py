@@ -101,6 +101,7 @@ def inject_transfer_ui(html):
           row.missing_reason=null;
           forecasts[id]={eur_m:row.eur_m,index:row.index,club:player.team,
             role:idx.role,league:player.league,age:derivedAge(player),
+            club_id:player.clubId??null,market_prior_used:Number(model.marketPriorWeight||0)>0,
             coverage:row.coverage,evidence_as_of:row.evidence_as_of,index_confidence:row.index_confidence};
         }else if(row.index!==null){row.status='index_only';row.missing_reason='valuation_inputs_incomplete';}
         else if(player.birth&&!row.weighted_minutes){row.missing_reason='no_measured_minutes';}
