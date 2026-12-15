@@ -132,11 +132,11 @@ def choices_for(p):
         items.append({'id':'uefa-super-cup','name':'Суперкубок УЕФА',
              'reason':'официальный матч 12.08.2026',
              'source':'https://www.uefa.com/uefasupercup/clubs/52747--paris-sg/matches/',
-             'data_available':True})
+             'data_available':False,'club_fixture_completed':True})
         items.append({'id':'fr-super-cup','name':'Суперкубок Франции',
              'reason':'официальный матч 16.08.2026',
              'source':'https://www.psg.fr/en/mens-football/fixtures/season/2026-2027?competition=French_Champions%27_Trophy',
-             'data_available':True})
+             'data_available':False,'club_fixture_completed':True})
     return items
 
 def add_choices(root):

@@ -341,6 +341,11 @@ def verify_card_competitions(root):
     for player in root['players']:
         pid = str(player['id'])
         expected = {str(c['id']) for c in choices_for(player)}
+        observed = {str(row['id']) for season in ('2026/27', '2026')
+                    for row in seasons.get(season, {}).get(pid, [])}
+        for choice in cards.get(pid, []):
+            if choice.get('data_available') and str(choice['id']) not in observed:
+                raise RuntimeError('Available card competition lacks player observations')
         for season in ('2026/27', '2026'):
             for row in seasons.get(season, {}).get(pid, []):
                 code = str(row['id'])
@@ -409,6 +414,15 @@ def selftest():
               'liveTournamentStats':{'2026/27':{'p':[row, dict(row, id=78)]}},
               'currentCompetitionByPlayer':cards}
     assert verify_card_competitions(sample) == {'p'}
+    cards['p'].append({'id':'fr-super-cup', 'club_fixture_completed':True, 'data_available':False})
+    assert verify_card_competitions(sample) == {'p'}
+    cards['p'][-1]['data_available'] = True
+    try:
+        verify_card_competitions(sample)
+    except RuntimeError as error:
+        assert 'lacks player observations' in str(error)
+    else:
+        raise AssertionError('Club fixture mistaken for player statistics')
     for broken in ([], [choice, choice], [dict(choice, data_available=False)]):
         cards['p'] = broken
         try:
