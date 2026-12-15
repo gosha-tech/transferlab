@@ -382,6 +382,8 @@ def verify_build(site, baseline=None, verify_club_cache=False):
     prior_domestic_matches=verify_prior_domestic_counts(root,matches)
     pitch_dates=verify_pitch_tournament_dates(root)
     from beta_readiness import read_priority_cohort
+    from verified_club_fixtures import verify_shield_lineups
+    verify_shield_lineups(root)
     checked = verify_card_competitions(root)
     cohort = read_priority_cohort()
     print('Verified competition choices for', len(checked), 'profiles, priority cohort',

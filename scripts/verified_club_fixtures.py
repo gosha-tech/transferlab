@@ -125,7 +125,56 @@ def inject(rows,players):
                         'stats':stats})
     return counters
 
+# Registry IDs in match-report order, independent of subsequent club changes.
+SHIELD_LINEUPS=(
+    (CITY_STARTERS, 1, ('204936','578153','171314','477424','472769','91651',
+                        '215379','437730','209244','248875','223094')),
+    (CITY_SUBS, 0, ('209036','465694','477064','466052','114283','438234')),
+    (ARSENAL_STARTERS, 1, ('154561','198869','226597','500040','466075','499169',
+                           '208706','184029','248857','439509','219847')),
+    (ARSENAL_SUBS, 0, ('448104','481655','204480','232413','223340','224117')),
+)
+
+def verify_shield_lineups(root):
+    players={str(p['id']):p for p in root['players']}
+    expected={}
+    for names,start,ids in SHIELD_LINEUPS:
+        for name,pid in zip(names,ids,strict=True):
+            if pid in expected or pid not in players or norm(players[pid]['name']) not in keys(name):
+                raise RuntimeError('Community Shield registry identity mismatch')
+            expected[pid]=start
+    pool=root['liveTournamentStats']['2026/27']
+    for pid,rows in pool.items():
+        fixtures=[r for r in rows if str(r['id'])==SHIELD_ID]
+        if not fixtures:
+            continue
+        if len(fixtures)!=1:
+            raise RuntimeError('Duplicate Community Shield observation')
+        stats=fixtures[0]['stats']
+        if pid not in expected and stats.get('matches')==0:
+            continue
+        if pid not in expected or stats.get('matches')!=1 or stats.get('starts')!=expected[pid]:
+            raise RuntimeError('Community Shield appearance or starting role mismatch')
+        del expected[pid]
+    if expected:
+        raise RuntimeError(f'Missing Community Shield appearances: {len(expected)}')
+
 def selftest():
+    sample={'players':[{'id':pid,'name':name} for names,_,ids in SHIELD_LINEUPS
+                       for name,pid in zip(names,ids)],'liveTournamentStats':{}}
+    for player in sample['players']:
+        player.update(league='Premier League',team='Arsenal' if norm(player['name']) in ARSENAL else 'Man City')
+    inject(sample['liveTournamentStats'],sample['players'])
+    verify_shield_lineups(sample)
+    pool=sample['liveTournamentStats']['2026/27']
+    original=pool['209244']
+    for broken in ([],original*2,[dict(original[0],stats={'matches':1,'starts':0})]):
+        pool['209244']=broken
+        try:
+            verify_shield_lineups(sample)
+        except RuntimeError:
+            continue
+        raise AssertionError('Invalid Community Shield lineup accepted')
     shield={}
     club={'team':'Arsenal','league':'Premier League'}
     inject(shield,[dict(club,id='full',name='Gabriel Magalhães'),
