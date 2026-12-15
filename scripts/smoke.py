@@ -87,6 +87,18 @@ def main():
         assert coverage['players']==registered,('Model census incomplete',coverage['players'],registered)
         assert coverage['with_valuation']<=coverage['with_index']<=registered
         assert census['errors']==0,('Unexpected player model exceptions',census['errors'])
+        # The same canonical club and model inputs must produce the same index
+        # and unrounded estimate with a different display label.
+        club_replay=page.evaluate("""() => {
+          const api=window.TransferLabTest;
+          const p=api.players.find(player=>String(player.id)==='494595');
+          const original=api.pricedPlayer(p);
+          const changed=api.pricedPlayer({...p,team:'  LIVERPOOL FC  '});
+          return { clubId:p.clubId, first:[original.index.score, original.rawEstimate, original.estimate],
+            second:[changed.index.score, changed.rawEstimate, changed.estimate] };
+        }""")
+        assert club_replay['clubId'] and club_replay['first']==club_replay['second'],club_replay
+        assert club_replay['first'][0] is not None and club_replay['first'][2] is not None,club_replay
         page.locator('#navCatalog').click()
         page.locator('.player-card').first.wait_for(timeout=15000)
         # Registration is opt-in; anonymous visitors must still be able to

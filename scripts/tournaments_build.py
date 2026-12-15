@@ -10,6 +10,7 @@ from audit_match_consistency import INDEX_ADVANCED_METRICS
 from math import isfinite
 from player_competitions import ADDITIONAL_DOMESTIC, add_choices, archive_competition_id, choices_for, domestic_season_contains_day
 from archive_seed_identity import reconcile_archive
+from club_identities import ClubIdentities
 from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS, LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE
 from uniform_cards import inject_uniform_cards
@@ -858,6 +859,11 @@ def embed(html):
     root['liveTournamentStats']=by_season
     root['archiveSeedObservations']=reconcile_archive(
         root.get('sampleStats25_26') or [], original, by_season.get('2025/26', {}))
+    club_registry=config.get('club_identities')
+    if club_registry:
+        clubs=ClubIdentities(club_registry)
+        root['clubIdentityCoverage']={'version':clubs.version,'players':clubs.attach(original)}
+        root['clubTiersById']=clubs.tiers
     root['freeMatchResults']=free.get('matches') or {}
     root['freeSourceSyncAt']=free.get('last_success_at')
     root['freeSourceIssues']=len(free.get('issues') or [])

@@ -3,8 +3,48 @@
 import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 from archive_seed_identity import REVIEWED_MEMBERSHIPS, reconcile_archive
+from club_identities import ClubIdentities
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+
+def test_club_identities():
+    data=json.loads((ROOT/'data'/'verified_roster.json').read_bytes())['club_identities']
+    index=ClubIdentities(data)
+    for entry in data['clubs']:
+        for name in (entry['name'],*entry['aliases']):
+            assert index.resolve(entry['association'],name)==(entry['id'],'verified_alias')
+        for namespace, value in entry.get('provider_ids',{}).items():
+            assert index.resolve(entry['association'],'Name from provider',namespace,value)==(entry['id'],'provider_id')
+    for association,tier,aliases in (
+            ('GER','elite',('Bayern München','FC Bayern München',' bayern münchen ')),
+            ('GER','strong',('Dortmund','BVB','Borussia Dortmund')),
+            ('GER','strong',('Leverkusen','Bayer Leverkusen','Bayer 04 Leverkusen')),
+            ('GER','upper',('Stuttgart','VfB Stuttgart')),
+            ('GER','upper',('Wolfsburg','VfL Wolfsburg')),
+            ('ENG','elite',('Manchester City','Man City')),
+            ('ENG','strong',('Newcastle United','Newcastle')),
+            ('ENG','strong',('Tottenham Hotspur','Spurs')),
+            ('ENG','upper',('Brighton & Hove Albion','Brighton')),
+            ('ENG','upper',('Nottingham Forest',"Nott'm Forest")),
+            ('FRA','elite',('PSG','Paris SG','Paris Saint-Germain')),
+            ('ITA','strong',('Inter','Inter Milan','Internazionale'))):
+        ids={index.resolve(association, alias)[0] for alias in aliases}
+        assert len(ids)==1 and index.tiers.get(ids.pop())==tier, (association,aliases)
+    for team in ('Stuttgart II','VfB Stuttgart II','Bayern Munich Women','Bayern München U19'):
+        assert index.tiers.get(index.resolve('GER',team)[0],'standard')=='standard'
+    assert index.resolve('ENG','Bayern Munich')[0] is None
+    sample={'version':data['version'],'tiers':{},'clubs':[
+        {'id':'tl:club:test:1','association':'FRA','name':'United','aliases':[],
+         'source':'https://example.invalid','provider_ids':{'test':'1'}},
+        {'id':'tl:club:test:2','association':'FRA','name':'United','aliases':[],
+         'source':'https://example.invalid'},
+        {'id':'tl:club:test:3','association':'ENG','name':'United','aliases':[],
+         'source':'https://example.invalid'}]}
+    collision=ClubIdentities(sample)
+    assert collision.resolve('FRA','United')==(None,'ambiguous_alias')
+    assert collision.resolve('ENG','United')[0]=='tl:club:test:3'
+    assert collision.resolve('FRA','United','test','1')[0]=='tl:club:test:1'
+    assert collision.resolve('ENG','United','test','1')==(None,'provider_conflict')
 
 def test_archive_identity():
     rows = [dict(zip(('name','team','league'), fields), matches=2, minutes=90)
@@ -36,6 +76,7 @@ def test_archive_identity():
 
 def main():
     test_archive_identity()
+    test_club_identities()
     assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
     assert tournaments_build.archive_competition_id('cup-netherlands') == 'tm-NLP'
     assert tournaments_build.archive_competition_id(2) == 'tm-CL'

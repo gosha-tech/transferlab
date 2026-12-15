@@ -14,43 +14,11 @@ def replace_between(s,start,end,new):
     if a<0 or b<0:raise RuntimeError('Missing code section '+start)
     return s[:a]+new+s[b:]
 with ZipFile(archive) as z:s=z.read('index.html').decode('utf-8')
-s=change(s, "function clubLevel(p){if(ELITE_CLUBS.has(p.team))return 'elite';if(STRONG_CLUBS.has(p.team))return 'strong';if(UPPER_CLUBS.has(p.team))return 'upper';return 'standard'}", '''const bundesligaClubAliases=new Map([
-    ['Bayern München','Bayern Munich'], ['Dortmund','Borussia Dortmund'],
-    ['Bayer 04 Leverkusen','Bayer Leverkusen'], ['Leverkusen','Bayer Leverkusen'],
-    ['VfB Stuttgart','Stuttgart'], ['VfL Wolfsburg','Wolfsburg'],
-  ]);
-  const laLigaClubAliases=new Map([
-    ['Athletic Bilbao','Athletic Club'], ['Atlético de Madrid','Atlético Madrid'],
-    ['FC Barcelona','Barcelona'], ['Real Betis Balompié','Real Betis'], ['Villarreal CF','Villarreal'],
-  ]);
-  const ligue1ClubAliases=new Map([
-    ['LOSC Lille','Lille'], ['OGC Nice','Nice'], ['Olympique Lyon','Olympique Lyonnais'],
-    ['RC Lens','Lens'], ['Stade Rennais FC','Rennes'],
-  ]);
-  const serieAClubAliases=new Map([
-    ['ACF Fiorentina','Fiorentina'], ['Associazione Sportiva Roma','Roma'],
-    ['Atalanta BC','Atalanta'], ['Juventus FC','Juventus'], ['Milan','AC Milan'], ['SSC Napoli','Napoli'],
-    ['Bologna Football Club 1909','Bologna'],
-  ]);
-  const premierLeagueClubAliases=new Map([
-    ['AFC Bournemouth','Bournemouth'], ['Brighton','Brighton & Hove Albion'],
-    ['Man City','Manchester City'], ['Man Utd','Manchester United'], ['Spurs','Tottenham Hotspur'],
-    ['Arsenal FC','Arsenal'], ['Brentford FC','Brentford'], ['Chelsea FC','Chelsea'],
-    ['Everton FC','Everton'], ['Fulham FC','Fulham'], ['Liverpool FC','Liverpool'],
-    ['Newcastle','Newcastle United'], ["Nott'm Forest",'Nottingham Forest'],
-  ]);
-  const clubAliasesByLeague=new Map([
-    ['Bundesliga',bundesligaClubAliases], ['La Liga',laLigaClubAliases], ['Ligue 1',ligue1ClubAliases],
-    ['Serie A',serieAClubAliases],
-    ['Premier League',premierLeagueClubAliases],
-  ]);
-  function clubLevel(p){
-    const team=clubAliasesByLeague.get(p.league)?.get(p.team) ?? p.team;
-    if(ELITE_CLUBS.has(team))return 'elite';
-    if(STRONG_CLUBS.has(team))return 'strong';
-    if(UPPER_CLUBS.has(team))return 'upper';
-    return 'standard';
-  }''')
+s=replace_between(s, '  const ELITE_CLUBS=', '  const clamp=', '')
+s=replace_between(s, '  function clubLevel(', '  function manualValueFloor(', '''  function clubLevel(p){
+    return ROOT.clubTiersById?.[p.clubId] ?? 'standard';
+  }
+''')
 s=replace_between(s, '  const normalizeLeague=', '  const playerMatchKey=', r'''  const knownLeagueLabels=new Map(KNOWN_LEAGUE_PAIRS);
   const normalizeLeague=value=>{
     const label=String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
