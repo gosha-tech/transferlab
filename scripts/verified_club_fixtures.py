@@ -57,6 +57,9 @@ def map_participants(starters,substitutes):
 
 CITY=map_participants(CITY_STARTERS,CITY_SUBS)
 ARSENAL=map_participants(ARSENAL_STARTERS,ARSENAL_SUBS)
+# SOURCE lists the substitute. PitchAPI m_3VaqwY (2026-08-23) links
+# p_0aKGHI to this registry ID at City. No minutes carry across fixtures.
+SHIELD_CITY_IDS={norm('Jack Grealish'):'114283'}
 ARSENAL_GOALS={key:1 for n in ('Riccardo Calafiori','Kai Havertz','Martin Odegaard') for key in keys(n)}
 ARSENAL_ASSISTS={**{key:1 for key in keys('Myles Lewis-Skelly')},
                  **{key:2 for key in keys('Christos Tzolis')}}
@@ -78,16 +81,19 @@ def inject(rows,players):
               'arsenal_appearances':0,'zero_appearances':0,'existing':0,
               'unmatched_known_players':[]}
     for p in players:
-        club=club_key(p.get('team'))
-        if club is None or p.get('league')!='Premier League':continue
-        participants=CITY if club=='city' else ARSENAL
+        pid=str(p['id'])
         identity=norm(p.get('name'))
+        club=club_key(p.get('team'))
+        if identity in SHIELD_CITY_IDS:
+            if pid!=SHIELD_CITY_IDS[identity]:continue
+            club='city'
+        elif club is None or p.get('league')!='Premier League':continue
+        participants=CITY if club=='city' else ARSENAL
         appeared=identity in participants
         # A July roster alone cannot establish membership at the August fixture.
         if not appeared and p.get('origin')=='transfermarkt_archived_2026' and not p.get('clubSource'):
             continue
         counters[club+'_players']+=1
-        pid=str(p['id'])
         current=rows.setdefault('2026/27',{}).setdefault(pid,[])
         if any(str(r.get('id'))==SHIELD_ID for r in current):
             counters['existing']+=1
@@ -129,10 +135,16 @@ def selftest():
     d={}
     roster=[{'id':str(i),'team':'Manchester City','league':'Premier League','name':n}
          for i,n in enumerate(CITY_STARTERS+CITY_SUBS)]
+    moved=next(p for p in roster if p['name']=='Jack Grealish')
+    roster.append(dict(moved,id='namesake'))
+    moved.update(id='114283',team='Everton')
     roster += [{'id':'not-played','team':'Manchester City','league':'Premier League','name':'Unused Player'}]
     roster[0]['origin']='transfermarkt_archived_2026'
     roster.append(dict(roster[-1],id='archive',origin='transfermarkt_archived_2026'))
     report=inject(d,roster)
+    assert moved['team']=='Everton' and 'namesake' not in d['2026/27']
+    sub=d['2026/27']['114283'][0]['stats']
+    assert sub['matches']==1 and sub['starts']==0 and sub.get('minutes') is None
     assert 'archive' not in d['2026/27']
     assert d['2026/27']['0'][0]['stats']['matches']==1
     assert report['city_players']==18 and report['city_appearances']==17
