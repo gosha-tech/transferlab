@@ -2,6 +2,18 @@
   "schema_version": 1,
   "as_of": "2026-12-02",
   "description": "Current club and contract overrides backed by named official club/verified published evidence. Review on schedule; never infer from archived rosters.",
+  "verified_match_club_changes": {
+    "470313": {
+      "birth": "2002-02-14", "from_club": "Newcastle United", "from_league": "Premier League",
+      "to_club": "Juventus", "to_league": "Serie A", "starts_on": "2026-09-01", "through": "2027-06-30",
+      "source": "https://jacademy.juventus.com/en/news/articles/nick-woltemade-joins-01-09-26"
+    },
+    "499721": {
+      "birth": "2007-08-11", "from_club": "Tottenham Hotspur", "from_league": "Premier League",
+      "to_club": "1. FC Köln", "to_league": "Bundesliga", "starts_on": "2026-08-31", "through": "2027-06-30",
+      "source": "https://www.tottenhamhotspur.com/news/1087833/mikey-joins-koln-on-loan"
+    }
+  },
   "players": {
     "Lamine Yamal": {
       "position": "Forward",

@@ -10,6 +10,7 @@ import pathlib
 import re
 from collections import defaultdict
 from player_competitions import norm
+from player_identity import identity_conflict
 from sync_pitchapi import team_norm
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def apply(players,manifest,as_of=None):
             p=candidates[0] if len(candidates)==1 else None
         else:
             p=by_id.get(str(player_id))
-        if (not p or norm(p.get('name'))!=name or
+        if (not p or norm(p.get('name'))!=name or identity_conflict(p,entry) or
             (entry.get('birth') and str(p.get('birth') or '')[:10]!=entry['birth'])):
             skipped+=1
             continue

@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from audit_coverage import club_evidence_status, load_site
 from audit_match_consistency import audit as audit_match_consistency
 from audit_match_consistency import INDEX_ADVANCED_METRICS
+from pitch_identity import apply_premier_league_identity, reconcile_pitch
 from player_competitions import archive_competition_id, domestic_season_contains_day
 from roster_freshness import (LEAGUE_NAMES, MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_SOURCE,
                               compare_catalog_match_evidence, reliable_current_membership)
@@ -369,6 +370,26 @@ def verify_card_competitions(root):
     return checked
 
 
+def replay_verified_match_cache(as_of):
+    # Rebuild the pre-reconciliation registry to avoid using the output club
+    # as evidence for accepting the same fixture during verification.
+    archive='TransferLab_RESTORED_2026-11-16.zip'
+    with TemporaryDirectory() as tmp:
+        folder=Path(tmp)
+        page=folder/'_site/index.html'
+        shutil.copyfile(ROOT/archive,folder/archive)
+        for script,args in (('prepare.py',()),('catalog_expansion.py',('--embed',str(page))),
+                            ('enrich_profiles.py',('--source-html',str(page)))):
+            subprocess.run([sys.executable,str(ROOT/'scripts'/script),*args],cwd=folder,check=True,
+                           stdout=subprocess.DEVNULL)
+        players=load_site(page)['players']
+    pl=load_json(ROOT/'data'/'pl_current.json').get('players') or {}
+    pl=apply_premier_league_identity(players,pl)
+    config=load_json(ROOT/'data'/'verified_roster.json')
+    matches,_,_,_,_=reconcile_pitch(normalize_snapshot(read_cache()),players,pl,config,as_of)
+    return matches
+
+
 def verify_build(site, baseline=None, verify_club_cache=False):
     root = load_site(site)
     ids = [str(p['id']) for p in root['players']]
@@ -376,7 +397,7 @@ def verify_build(site, baseline=None, verify_club_cache=False):
         raise RuntimeError('Missing or duplicate player IDs')
     if baseline and ids and set(ids)!={str(p['id']) for p in load_site(baseline)['players']}:
         raise RuntimeError('The refresh changed membership of the existing player registry')
-    matches=normalize_snapshot(read_cache()).get('matches',{}) if verify_club_cache else None
+    matches=replay_verified_match_cache(dt.date.fromisoformat(root['clubEvidenceAsOf'])) if verify_club_cache else None
     club_profiles=verify_match_club_evidence(root,matches)
     opponent_profiles=verify_opponent_strength_dates(root,set(ids))
     prior_domestic_matches=verify_prior_domestic_counts(root,matches)

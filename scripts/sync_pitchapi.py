@@ -23,6 +23,7 @@ from email.utils import parsedate_to_datetime
 from api_football import NoRedirect
 from ingest_priority import load_queue,prioritized_tasks,should_retry
 from player_competitions import ADDITIONAL_DOMESTIC
+from player_identity import birth_dates, identity_conflict, same_birth
 from snapshot_storage import read_snapshot, write_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -183,7 +184,10 @@ def team_norm(v):
        'atleticomadrid':'atleticodemadrid','intermilan':'internazionale',
        'inter':'internazionale','bayernmunchen':'bayernmunich',
        'barca':'barcelona','fcbarcelona':'barcelona',
-       'borussiadortmund':'dortmund','bvb':'dortmund'}.get(v,v)
+       'borussiadortmund':'dortmund','bvb':'dortmund',
+       'pfkcskamoskva':'cskamoscow','pfkcskamoscow':'cskamoscow','cskamoskva':'cskamoscow',
+       'alkhaleejclubsaihat':'alkhaleej','spurs':'tottenham','afcbournemouth':'bournemouth',
+       '1fckoln':'koln','newcastle':'newcastleunited'}.get(v,v)
     for prefix in ('fc','cf','ac','sc'):
         if v.startswith(prefix) and len(v)>6:v=v[len(prefix):]
     for suffix in ('fc','cf','afc','sc'):
@@ -420,7 +424,7 @@ def safe_fullname_match(fullname,roster):
     return matches[0] if len(matches)==1 else None
 
 def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,
-                         request_details,lookup=None):
+                         request_details,lookup=None,trusted_links=()):
     """Only confirmed team + unique person; never infer missing stats."""
     processed=[]
     lookup=lookup or build_roster_lookup(roster)
@@ -434,33 +438,41 @@ def aggregate_match_rows(match_rows,teams,roster,known,detail_cache,
             continue
         club=team_norm(team)
         known_id=str(known.get(pid) or '')
-        current=None if (pid,known_id) in REJECTED_PLAYER_LINKS else lookup['by_id'].get(known_id)
+        previous=None if (pid,known_id) in REJECTED_PLAYER_LINKS else lookup['by_id'].get(known_id)
+        detail=detail_cache.get(pid) or {}
+        current=lookup['by_club'].get((club,norm(player.get('name'))))
+        if current and previous and str(current['id'])!=known_id:
+            # A cached alias cannot overrule a different exact club identity.
+            continue
+        if current is None and previous and (team_norm(previous.get('team'))==club or
+                (pid,known_id) in trusted_links):
+            current=previous
         if current is None:
-            current=lookup['by_club'].get((club,norm(player.get('name'))))
-        # The match provider sometimes includes a complete legal name.
-        # Unique exact full names are sufficient even when the archive team
-        # is old; initials or ambiguous full names are never sufficient.
+            candidate=indexed_fullname_match(player.get('name'),lookup)
+            if candidate and same_birth(candidate,player):
+                current=candidate
         if current is None:
-            current=indexed_fullname_match(player.get('name'),lookup)
-        if current is None:
-            full=detail_cache.get(pid)
-            if full is None:
+            if pid not in detail_cache:
                 full=request_details(pid)
                 if isinstance(full,dict):
-                    detail_cache[pid]=full
-            if isinstance(full,dict):
-                current=lookup['by_club'].get((club,norm(full.get('short_name'))))
-                current=current or indexed_fullname_match(full.get('name'),lookup)
-        if current is None:
+                    detail_cache[pid]=detail=full
+            current=lookup['by_club'].get((club,norm(detail.get('short_name'))))
+            if current is None:
+                candidate=indexed_fullname_match(detail.get('name'),lookup)
+                if candidate and same_birth(candidate,detail):
+                    current=candidate
+        if (current is None or identity_conflict(current,player) or identity_conflict(current,detail)
+                or identity_conflict(player,detail)):
             continue
         sid=str(current['id'])
-        if (pid, sid) in REJECTED_PLAYER_LINKS:
+        if (pid,sid) in REJECTED_PLAYER_LINKS or (previous and str(previous['id'])!=sid):
             continue
         metrics=parse_groups(entry.get('stats'))
         if not metrics:
             continue
-        processed.append({'player_id':sid,'pitch_id':pid,'team':team,
-                          'stats':metrics})
+        birth=birth_dates(player)|birth_dates(detail)
+        processed.append({'player_id':sid,'pitch_id':pid,'team':team,'stats':metrics,
+                          **({'birth':next(iter(birth))} if birth else {})})
     providers=Counter(row['pitch_id'] for row in processed)
     people=Counter(row['player_id'] for row in processed)
     unique=[row for row in processed if providers[row['pitch_id']]==1 and people[row['player_id']]==1]
@@ -472,12 +484,12 @@ def merge_fixture_players(confirmed, incoming):
     """Keep source observations missed by a later partial response."""
     if not incoming:
         return confirmed
-    confirmed=[row for row in confirmed
-               if (row['pitch_id'], row['player_id']) not in REJECTED_PLAYER_LINKS]
     players=list(confirmed)
-    positions={row['player_id']:offset for offset,row in enumerate(confirmed)}
-    counts=Counter(row['player_id'] for row in confirmed)
-    provider_ids={str(row['pitch_id']):str(row['player_id']) for row in confirmed}
+    eligible=[(offset,row) for offset,row in enumerate(confirmed)
+              if (row['pitch_id'],row['player_id']) not in REJECTED_PLAYER_LINKS]
+    positions={row['player_id']:offset for offset,row in eligible}
+    counts=Counter(row['player_id'] for _,row in eligible)
+    provider_ids={str(row['pitch_id']):str(row['player_id']) for _,row in eligible}
     for row in incoming:
         sid=row['player_id']
         pid=row['pitch_id']
@@ -490,7 +502,8 @@ def merge_fixture_players(confirmed, incoming):
                 continue
             offset=positions[sid]
             previous=players[offset]
-            if (previous['pitch_id']!=pid or team_norm(previous.get('team'))!=team_norm(row['team'])):
+            if (previous['pitch_id']!=pid or team_norm(previous.get('team'))!=team_norm(row['team'])
+                    or identity_conflict(previous,row)):
                 continue
             players[offset]=dict(previous,stats={**previous['stats'],**row['stats']})
         else:
@@ -538,6 +551,17 @@ def sync(roster=None):
     if roster is None:
         roster=read_roster()
     lookup=build_roster_lookup(roster)
+    trusted_links=set()
+    for match in cached.values():
+        if not isinstance(match,dict):continue
+        clubs=fixture_team_names(match)
+        for row in match.get('players') or ():
+            external,pid=row.get('pitch_id'),str(row.get('player_id') or '')
+            person=lookup['by_id'].get(pid)
+            team=team_norm(row.get('team'))
+            if (person and known.get(external)==pid and team in clubs and team_norm(person.get('team'))==team
+                    and not identity_conflict(person,row) and not identity_conflict(person,details.get(external) or {})):
+                trusted_links.add((external,pid))
     # The rolling Free window advertises the current and previous seasons.
     # Retain the older verified cache and avoid sending known blocked queries.
     budget=max(1,min(int(os.getenv('PITCHAPI_REQUEST_BUDGET','2400')),5000))
@@ -713,7 +737,7 @@ def sync(roster=None):
                 if not isinstance(rows,list):
                     errors.append(task['canonical']+': invalid player stat payload')
                     continue
-                processed=aggregate_match_rows(rows,teams,roster,known,details,request_details,lookup)
+                processed=aggregate_match_rows(rows,teams,roster,known,details,request_details,lookup,trusted_links)
                 confirmed=previous.get('players') or []
                 retained=merge_fixture_players(confirmed,processed)
                 if retained!=confirmed:
@@ -792,7 +816,7 @@ def test():
         'xG':{'key':'xg','stat':{'type':'double','value':1.32}},
         'Missing':{'key':'assists','stat':{'type':'integer','value':None}}}}])=={'goals':2,'xg':1.32}
     roster=[{'id':'9','name':'Erling Haaland','team':'Manchester City'},
-            {'id':'10','name':'Phil Foden','team':'Manchester City'},
+            {'id':'10','name':'Phil Foden','team':'Manchester City','birth':'2000-05-28'},
             {'id':'99','name':'Erling Haaland','team':'Paris Saint-Germain'}]
     assert roster_match('E. Haaland','Manchester City',roster)['id']=='9'
     assert roster_match('E. Haaland','Paris Saint-Germain',roster)['id']=='99'
@@ -862,16 +886,14 @@ def test():
     assert indexed_fullname_match('Phil Foden',lookup)['id']=='10'
     assert indexed_fullname_match('Erling Haaland',lookup) is None
     assert lookup['by_club'][(team_norm('Man City'),norm('P. Foden'))]['id']=='10'
-    # An exact provider name can identify a new club after an archive transfer
-    # without guessing based on surname or old club data.
-    mapped=aggregate_match_rows(
-      [{'player':{'id':'p_a12345','name':'Phil Foden'},
-        'team_id':'s_1',
-        'stats':[{'stats':{'minutes':{'key':'minutes',
-                          'stat':{'value':90}},
-                          'goals':{'key':'goals','stat':{'value':1}}}}]}],
-      {'s_1':'New Club'},roster,{}, {},lambda _:None,lookup)
-    assert len(mapped)==1 and mapped[0]['player_id']=='10'
+    # The provider's birth date can corroborate a new club; the name alone cannot.
+    player={'id':'p_a12345','name':'Phil Foden'}
+    appearance={'team_id':'s_1','stats':[{'stats':{'minutes':{'key':'minutes_played','stat':{'value':90}}}}]}
+    for birth,known,expected in ((None,{},[]),('1990-05-28',{'p_a12345':'10'},[]),
+                                 ('2000-05-28',{},['10'])):
+        mapped=aggregate_match_rows([{**appearance,'player':{**player,'birth':birth}}],
+            {'s_1':'New Club'},roster,known,{},lambda _:None,lookup)
+        assert [row['player_id'] for row in mapped]==expected
     # Ambiguous names cannot be inferred from club changes.
     ambiguous=aggregate_match_rows(
       [{'player':{'id':'p_b12345','name':'Erling Haaland'},
@@ -899,7 +921,7 @@ def test():
     matched=aggregate_match_rows([row],clubs,[miami,sporting],cached_link,{},lambda _:None)
     assert matched[0]['player_id']==sporting['id']
     conflict=dict(matched[0],player_id='unrelated-profile')
-    assert merge_fixture_players([bad],matched+[conflict])==matched
+    assert merge_fixture_players([bad],matched+[conflict])==[bad,*matched]
     assert merge_fixture_players([conflict],matched)==[conflict]
     assert merge_fixture_players(matched,matched)==matched
     incoming=[{'player_id':'10','pitch_id':'p_a12345','team':'Man City',

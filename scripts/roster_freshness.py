@@ -12,6 +12,7 @@ import json,pathlib,unicodedata,re
 from profile_consistency import canonical_group
 from player_competitions import domestic_season_contains_day
 from sync_pitchapi import fixture_team_names, team_norm
+from player_identity import identity_conflict
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 VERIFIED=ROOT/'data/verified_roster.json'
@@ -133,7 +134,7 @@ def current_membership_review(matches,as_of=None):
                       'previous_match':max(same_days-{last_match}).isoformat(),
                       'games':len(same_days),'source':MATCH_CLUB_SOURCE}
     return trusted,rejected
-def apply_verified(players,match_cache,config,as_of=None):
+def apply_verified(players,match_cache,config,as_of=None,registrations=None,club_changes=None):
     today=as_of or dt.date.today()
     by_name=defaultdict(list)
     by_id={str(p['id']):p for p in players}
@@ -147,7 +148,7 @@ def apply_verified(players,match_cache,config,as_of=None):
         else:
             if len(matches)!=1:continue
             p=matches[0]
-        if fields.get('birth') and p.get('birth') and str(p['birth'])[:10]!=fields['birth']:continue
+        if identity_conflict(fields,p):continue
         if fields.get('player_id') and fields.get('birth') and not p.get('birth'):
             try:
                 born=dt.date.fromisoformat(fields['birth'])
@@ -163,6 +164,12 @@ def apply_verified(players,match_cache,config,as_of=None):
     for p in players:
         pid=str(p.get('id'))
         evidence=current.get(pid)
+        registered=(registrations or {}).get(pid)
+        move=(club_changes or {}).get(pid)
+        if (evidence and registered and not (move and move['starts_on']<=today.isoformat()<=move['through'])
+                and evidence['last_match']<=registered[2]
+                and (team_norm(evidence['team']),evidence['league'])!=registered[:2]):
+            evidence=None
         fields=manual.get(pid)
         loan=(fields.get('loan') or {}) if fields else {}
         valid_loan=False

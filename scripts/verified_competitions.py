@@ -10,6 +10,7 @@ import pathlib
 from collections import defaultdict
 from sync_pitchapi import team_norm
 from player_competitions import norm
+from player_identity import identity_conflict
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'data'/'verified_competition_totals.json'
@@ -31,7 +32,7 @@ def add_verified_competitions(players,by_season,manifest):
         named=by_name.get(norm(entry.get('name')),[])
         if len(named)!=1:continue
         person=named[0]
-        if team_norm(person.get('team'))!=team_norm(entry.get('club')):
+        if identity_conflict(person,entry) or team_norm(person.get('team'))!=team_norm(entry.get('club')):
             continue
         pid=str(person.get('id'))
         season=str(entry.get('season') or '')
@@ -41,7 +42,9 @@ def add_verified_competitions(players,by_season,manifest):
             code=str(item.get('id') or '')
             if not code:continue
             stats=item.get('stats') or {}
-            if int(stats.get('matches') or 0)<1 or int(stats.get('minutes') or 0)<1:
+            known_minutes=int(stats.get('minutes') or 0)>0
+            known_count=any(type(stats.get(metric)) is int and stats[metric]>=0 for metric in ('goals','assists'))
+            if int(stats.get('matches') or 0)<1 or not (known_minutes or known_count):
                 continue
             rows=by_season.setdefault(season,{}).setdefault(pid,[])
             current=next((r for r in rows if str(r.get('id'))==code),None)
@@ -52,6 +55,9 @@ def add_verified_competitions(players,by_season,manifest):
             if current:
                 existing=int((current.get('stats') or {}).get('matches') or 0)
                 if existing>int(stats['matches']):continue
+                # A less complete source must not overwrite a known minute total.
+                if not known_minutes and (current.get('stats') or {}).get('minutes') is not None:
+                    continue
                 # If current was already complete and accurate, avoid
                 # needlessly replacing other provider-backed advanced stats.
                 if (existing==int(stats['matches']) and
@@ -90,6 +96,10 @@ def self_test():
     x=src['2026/27']['a']
     assert changes['rows_verified']==2 and sum(v['stats']['matches'] for v in x)==10,x
     assert add_verified_competitions(people,src,first)['rows_verified']==0
+    goal_only={'id':'fr-super-cup','name':'Trophée des Champions','stats':{'matches':1,'goals':1,'assists':0}}
+    evidence={'as_of':'2026-11-22','players':[{**first['players'][0],'competition_totals':[goal_only]}]}
+    assert add_verified_competitions(people,src,evidence)['rows_verified']==1
+    assert next(r['stats'] for r in src['2026/27']['a'] if r['id']=='fr-super-cup')==goal_only['stats']
     x[0]['stats']['matches']=11;x[0]['last_match_date']='2026-11-26'
     assert add_verified_competitions(people,src,first)['rows_verified']==0
     print('Verified competition snapshots, dates and dedup PASS')

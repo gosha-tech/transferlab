@@ -31,18 +31,25 @@ s=replace_between(s, '  const normalizeLeague=', '  const playerMatchKey=', r'''
   };
 '''.replace('KNOWN_LEAGUE_PAIRS', json.dumps([(name.lower(), name) for name in LEAGUES.values()],
                                             ensure_ascii=False)))
-s=replace_between(s, '  function findMatchingPlayer(', '  function addExternalPlayer(', '''  function findMatchingPlayer(name,team,league){
+s=replace_between(s, '  function findMatchingPlayer(', '  function initSeedStats(){', r'''  function birthEvidence(row){
+    const fields=[row.birth,row.dob,row.birth_date,row.date_of_birth];
+    return new Set(fields.map(value=>String(value||'').slice(0,10)).filter(value=>{
+      if(!/^\d{4}-\d\d-\d\d$/.test(value))return false;
+      const parsed=new Date(value+'T00:00:00Z');
+      return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+    }));
+  }
+  function findMatchingPlayer(name,team,league,evidence){
     if(!league)return null;
     const key=playerMatchKey(name,team,league);
     const exact=players.filter(p=>playerMatchKey(p.name,p.team,p.league)===key);
-    if(exact.length)return exact.length===1 ? exact[0] : null;
-    const candidates=players.filter(p=>normalize(p.name)===normalize(name));
-    return candidates.length===1 && candidates[0].league===league ? candidates[0] : null;
-  }
-  function addImportedPlayer(row){
-    const name=normalize(row.name);
-    if(players.some(player=>normalize(player.name)===name))return null;
-    return addExternalPlayer(row);
+    const candidates=exact.filter(p=>{
+      const dates=birthEvidence(p), input=birthEvidence(evidence);
+      const oldId=String(p.sofaId||''), incoming=String(evidence.sofaId||'');
+      if(new Set([...dates,...input]).size>1||(oldId&&incoming&&oldId!==incoming))return false;
+      return dates.size===1&&input.size===1||Boolean(oldId&&oldId===incoming);
+    });
+    return candidates.length===1?candidates[0]:null;
   }
 ''')
 s=replace_between(s, '  function initSeedStats(){', '\n  function ', '''  function initSeedStats(){
@@ -56,10 +63,17 @@ s=replace_between(s, '  function initSeedStats(){', '\n  function ', '''  functi
       }
     }
   }\n''')
-s=change(s, "if(!p){p=addExternalPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});created++;}",
-         "if(!p){p=addImportedPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});if(!p)continue;created++;}")
-s=change(s, 'p=addExternalPlayer({name:rec.name,team:rec.team,league,pos:rec.pos,age:rec.age});',
-         'p=addImportedPlayer({name:rec.name,team:rec.team,league,pos:rec.pos,age:rec.age});\n        if(!p)continue;')
+s=change(s,'let p=findMatchingPlayer(name,team,league);',
+  "const p=findMatchingPlayer(name,team,league,{birth:read(row,'DOB')||read(row,'Date of birth')});")
+s=change(s,"if(!p){p=addExternalPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});created++;}",
+         'if(!p)continue;')
+s=replace_between(s,'  function matchMasterPlayer(', '  function compactMasterCsv(', '')
+s=change(s,"age:masterNum(pick(r,['age','fb_age'])),",
+         "age:masterNum(pick(r,['age','fb_age'])), birth:pick(r,['birth','dob','birth_date','date_of_birth']),")
+master_start='      let p=matchMasterPlayer(rec.name,league,rec.team);'
+master_end="      if(!p.team || seasonRank(season)>seasonRank(p.season)){p.team=rec.team;p.league=league;p.season=season;}"
+s=replace_between(s,master_start,master_end,
+  '      const p=findMatchingPlayer(rec.name,rec.team,league,rec);\n      if(!p)continue;\n')
 s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
     const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
     const has=(...labels)=>labels.some(label=>tokens.includes(label));

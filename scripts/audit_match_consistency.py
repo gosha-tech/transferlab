@@ -134,6 +134,15 @@ def audit(data):
                         row['basic_metric_minutes'],coverage,minutes
                     )):
                         reason='invalid_basic_metric_minutes'
+                if 'basic_aggregate_metric_minutes' in row:
+                    denominators_checked+=1
+                    evidence=row['basic_aggregate_metric_minutes']
+                    if (source not in ('api_football_authenticated','pl_catalogue_plus_pitch','pl_catalogue_plus_official')
+                            or not isinstance(evidence,dict) or not evidence.keys()<=set(('goals','assists'))
+                            or any(numeric(stats.get(metric)) is None or (value is not None and
+                                   (type(value) not in (int,float) or minutes is None or not 0<value<=minutes+0.001))
+                                   for metric,value in evidence.items())):
+                        reason=reason or 'invalid_basic_aggregate_metric_minutes'
                 if stats.get('starts_min') is not None or stats.get('starts_verified_matches') is not None:
                     starts_coverage_checked+=1
                     if not valid_start_coverage(stats,appearances):

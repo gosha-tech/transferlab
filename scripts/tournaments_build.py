@@ -8,9 +8,11 @@ import json, pathlib, re, unicodedata, datetime as dt
 from collections import Counter, defaultdict
 from audit_match_consistency import INDEX_ADVANCED_METRICS
 from math import isfinite
-from player_competitions import ADDITIONAL_DOMESTIC, add_choices, archive_competition_id, choices_for, domestic_season_contains_day
+from player_competitions import ADDITIONAL_DOMESTIC, DOMESTIC, add_choices, archive_competition_id, choices_for, domestic_season_contains_day
 from archive_seed_identity import reconcile_archive
 from club_identities import ClubIdentities
+from pitch_identity import apply_premier_league_identity, player_registrations, reconcile_pitch
+from player_identity import identity_conflict, same_birth, same_provider_id
 from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS, LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE
 from uniform_cards import inject_uniform_cards
@@ -150,6 +152,42 @@ def merge_start_totals(base, delta):
         return {'starts':before+after}
     known=[value for value in (before,after,delta.get('starts_min')) if value is not None]
     return {'starts_min':sum(known)} if known else {}
+
+
+def basic_metric_evidence(events,metric):
+    """Return a denominator for the measured count and whether it is a lower bound."""
+    denominators=[]
+    incomplete=False
+    for item in events:
+        stats=item.get('stats') or {}
+        played=any(measured(stats.get(key)) and stats[key]>0 for key in
+                   ('matches','matches_min','minutes','starts','starts_min','goals','assists'))
+        # A documented nonappearance cannot reduce coverage or contaminate a rate.
+        if not played and stats.get('matches')==0:
+            continue
+        if stats.get(metric) is None:
+            incomplete|=played
+            continue
+        incomplete|=stats.get(metric+'_min') is not None
+        coverage=(item.get('basic_metric_match_coverage') or {}).get(metric)
+        if measured(coverage) and measured(stats.get('matches')) and coverage<stats['matches']:
+            incomplete=True
+        minutes=item.get('basic_metric_minutes',item.get('basic_aggregate_metric_minutes'))
+        denominators.append(minutes.get(metric) if minutes is not None else stats.get('minutes'))
+    total=round(sum(denominators),3) if denominators and all(measured(n) and n>0 for n in denominators) else 0
+    return total,incomplete
+
+def merged_basic_metric_minutes(base,delta,totals):
+    minutes={}
+    for metric in ('goals','assists'):
+        if totals.get(metric) is None:
+            continue
+        denominator,incomplete=basic_metric_evidence((base,delta),metric)
+        minutes[metric]=denominator or None
+        if incomplete:
+            totals[metric+'_min']=totals[metric]
+    return minutes
+
 
 def club_mismatch_timing(player, match_day):
     previous=player.get('clubMatchPreviousDate')
@@ -296,14 +334,13 @@ def embed(html):
             p['commonsPhotoContext']=photo.get('context')
     # Current-season EPL IDs are matched by the upstream fetcher on unique official
     # Premier League code AND player name. Never fuzzy-join across clubs here.
-    pl_rows=pl.get('players') or {}
+    p_by_id={str(p['id']):p for p in original}
+    pl_rows=apply_premier_league_identity(original,pl.get('players') or {})
     for p in original:
         live=pl_rows.get(str(p['id']))
         if not live or p.get('league')!='Premier League':continue
-        if live.get('team'):p['team']=live['team']
         if live.get('height_cm') and not p.get('height'):p['height']=live['height_cm']
         if live.get('foot') and not p.get('foot'):p['foot']=live['foot']
-        if live.get('dob') and not p.get('birth'):p['birth']=live['dob']
         contract=str(live.get('contract_until') or '')
         if re.fullmatch(r'20\d{2}-\d{2}-\d{2}',contract):
             p['contractUntilCurrent']=contract
@@ -327,7 +364,12 @@ def embed(html):
     config_path=ROOT/'data'/'verified_roster.json'
     config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     club_evidence_day=dt.date.today()
-    corrected=apply_verified(original,pitch.get('matches') or {},config,club_evidence_day)
+    registrations,_=player_registrations(original,pl_rows,config)
+    approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
+        pitch,original,pl_rows,config,club_evidence_day)
+    pitch={**pitch,'matches':approved_matches}
+    root['pitchIdentityAudit']=identity_audit
+    corrected=apply_verified(original,approved_matches,config,club_evidence_day,registrations,club_changes)
     root['clubEvidenceAsOf']=club_evidence_day.isoformat()
     root['clubMatchEvidenceIncludesPreviousDate']=True
     root['clubEvidenceMaxAgeDays']={
@@ -352,6 +394,7 @@ def embed(html):
         if p.get('contractUntilCurrent') or p.get('contractThroughYear'):continue
         year=str(evidence.get('contractThroughYear') or '')
         if (len(year)==4 and year.isdigit() and year.startswith('20') and
+            not identity_conflict(p,evidence) and
             int(year)>dt.date.today().year and
             evidence.get('team') and team_norm(evidence['team'])==team_norm(p.get('team'))):
             p['contractThroughYear']=year
@@ -369,8 +412,11 @@ def embed(html):
     current_by_id={str(p['id']):p for p in original}
     # Do not assign a fresh Premier League snapshot to footballers who have
     # moved away (Salah to Trabzonspor, etc). Archived EPL years are untouched.
-    pl_rows={pid:row for pid,row in pl_rows.items()
-             if current_by_id.get(str(pid),{}).get('league')=='Premier League'}
+    parent_pl={pid for pid,move in club_changes.items() if pid in pl_rows
+               and move['starts_on']<=club_evidence_day.isoformat()<=move['through']
+               and team_norm(move['from_club'])==team_norm(pl_rows[pid].get('team'))}
+    pl_rows={pid:row for pid,row in pl_rows.items() if pid in parent_pl or
+             current_by_id.get(str(pid),{}).get('league')=='Premier League'}
     print('Current club, position and contract corrections:',corrected)
     match_by_name_club=defaultdict(list)
     for player in original:
@@ -388,20 +434,16 @@ def embed(html):
             candidates=[r.get('first','')+' '+r.get('last',''),r['name']]
             for cand in candidates:
                 choices.extend(match_by_name_club.get((norm(cand),norm(r.get('team'))),[]))
-            choices={p['id']:p for p in choices}
-            if len(choices)==1:
-                p=next(iter(choices.values()))
-            else:
-                pid='api-football-'+str(api_id)
-                p=next((x for x in original if x['id']==pid),None)
-                if p is None:
-                    p={'id':pid,'name':(r.get('first','')+' '+r.get('last','')).strip() or r['name'],
-                       'web':r['name'],'team':r.get('team') or '—',
-                       'league':LEAGUES.get(cid,'Other competitions'),'pos':POSITIONS.get(r.get('position'),'Midfielder'),
-                       'season':season,'origin':'API-Football: competition team, not independently confirmed current club'}
-                    original.append(p)
-            assigned[api_id]=p
+            existing=p_by_id.get('api-football-'+str(api_id))
+            if existing:
+                choices.append({**existing,'api_football_id':api_id})
+            choices={str(p['id']) for p in choices if not identity_conflict(p,r)
+                     and (same_birth(p,r) or same_provider_id(p,r))}
+            if len(choices)!=1:
+                continue
+            assigned[api_id]=p_by_id[choices.pop()]
         player=assigned[api_id]
+        if identity_conflict(player,r):continue
         if r.get('photo') and re.fullmatch(r'https://media\.api-sports\.io/football/players/\d+\.png',str(r['photo'])):
             player['apiPhoto']=r['photo']
         if r.get('birth') and not player.get('birth'):player['birth']=r['birth']
@@ -409,16 +451,18 @@ def embed(html):
         record={'id':int(cid),'name':r.get('competition') or dict(COMPETITIONS).get(int(cid),'Турнир'),
                 'source':'api_football_authenticated','as_of':snapshot.get('updated_at'),
                 'source_url':'https://www.api-football.com/documentation-v3',
-                'stats':r.get('games') or {}}
+                'stats':dict(r.get('games') or {})}
         # Multiple clubs from a transfer in the same tournament must be summed, not overwritten.
         key=(season,str(player['id']),int(cid))
         old=records.get(key)
         if old is None:records[key]=record
         else:
+            totals=dict(old['stats'])
             for name,value in record['stats'].items():
                 if value is not None:
-                    previous=old['stats'].get(name)
-                    old['stats'][name]=value+(previous or 0)
+                    totals[name]=value+(totals.get(name) or 0)
+            old['basic_aggregate_metric_minutes']=merged_basic_metric_minutes(old,record,totals)
+            old['stats']=totals
     by_season={}
     for (season,pid,_),entry in records.items():
         by_season.setdefault(season,{}).setdefault(pid,[]).append(entry)
@@ -428,22 +472,24 @@ def embed(html):
         if not isinstance(entry,dict):continue
         if not any(str(p.get('id'))==str(pid) for p in original):continue
         games=entry.get('stats') or {}
-        if not games or games.get('minutes') is None:continue
+        if not any(measured(games.get(key)) for key in ('minutes','goals','assists')):continue
         cur=by_season.setdefault('2026/27',{}).setdefault(str(pid),[])
         if not any(str(x.get('id'))=='39' for x in cur):
             cur.append({'id':39,'name':'Premier League','source':'pl_catalogue',
                         'as_of':entry.get('as_of'),'is_complete':True,
-                        'stats':games})
+                        'stats':games,**({'verified_previous_club':True,'team_verified':True,
+                                           'club_spell_source':club_changes[pid]['source']} if pid in parent_pl else {})})
     # Optional free PitchAPI per-match source. An API key is required but free;
     # no new rows are assumed until a real successful provider fetch exists.
     # Full EPL data from pl-catalogue takes priority over partial match imports.
     pitch_groups=defaultdict(list)
     pitch_names={}
-    rejected_fixture_team_rows=0
-    rejected_fixture_dates=0
-    rejected_domestic_season_dates=0
+    rejected_fixture_team_rows=identity_audit['reasons'].get('club_not_in_fixture',0)
+    rejected_fixture_dates=identity_audit['invalid_fixtures']
+    rejected_domestic_season_dates=identity_audit['fixtures_outside_season']
     domestic_club_mismatches=defaultdict(lambda:defaultdict(set))
     prior_domestic_candidates=defaultdict(list)
+    prior_competitions=set()
     verified_players={str(p.get('id')):p for p in original}
     pl_fixtures=PremierLeagueFixtures(pl.get('fixtures') or {})
     for match in (pitch.get('matches') or {}).values():
@@ -481,7 +527,8 @@ def embed(html):
                 rejected_fixture_team_rows+=1
                 continue
             current_season='2026' if athlete.get('league') in ('MLS','Brasileirão','Argentine Primera División','Eliteserien','Allsvenskan','J1 League','K League 1') else '2026/27'
-            if season==current_season:
+            previous_club=(pid,mid) in dated_prior
+            if season==current_season and not previous_club:
                 # Never let a name-only cross-club match put Foden in
                 # Bundesliga/Ligue 1. The current club is authoritative.
                 allowed={str(x['id']) for x in choices_for(athlete)}
@@ -497,8 +544,11 @@ def embed(html):
                     continue
                 # Real UEFA match evidence can add Europa/Conference, even if
                 # the pre-season club qualification catalogue did not list it.
-                if ident not in allowed and ident not in CUP_IDS:
+                domestic_ids={str(x[0]) for x in DOMESTIC.get(athlete.get('league'),())}
+                if ident not in allowed and ident not in CUP_IDS and ident not in domestic_ids:
                     continue
+            if previous_club:
+                prior_competitions.add((season,pid,ident))
             pitch_names.setdefault(ident,str(match.get('league') or 'Турнир'))
             group_mid='pl:'+fixture_id if fixture_id and season=='2026/27' else mid
             pitch_groups[(season,pid,ident)].append((group_mid,row['stats'],played))
@@ -552,7 +602,7 @@ def embed(html):
                     continue
                 if field in START_FIELDS:
                     continue
-                if field not in ADVANCED_METRICS and merged.get(field) is None:
+                if field not in ADVANCED_METRICS and merged.get(field) is None and field not in ('goals','assists'):
                     # A delta cannot establish an unknown season total.
                     continue
                 merged[field]=round(float(merged.get(field) or 0)+value,3)
@@ -560,6 +610,8 @@ def embed(html):
             starts=merge_start_totals(merged,totals)
             merged.pop('starts',None)
             merged.update(starts)
+            overlapping['basic_aggregate_metric_minutes']=merged_basic_metric_minutes(overlapping,
+                {'stats':totals,'basic_metric_minutes':basic_minutes,'basic_metric_match_coverage':basic_coverage},merged)
             overlapping['stats']=merged
             proof=official_pl.get(pid) if season=='2026/27' and ident=='39' else None
             overlapping['source']='pl_catalogue_plus_official' if proof else 'pl_catalogue_plus_pitch'
@@ -587,6 +639,8 @@ def embed(html):
                     'as_of':pitch.get('updated_at'),
                     'team_verified':True,'last_match_date':last_game,
                     'source_url':'https://pitchapi.dev/'}
+        if (season,pid,ident) in prior_competitions:
+            record.update(verified_previous_club=True,club_spell_source=club_changes[pid]['source'])
         if prior:
             record['prior_club_matches_loaded']=len(prior)
             record['prior_club_evidence']={
@@ -678,8 +732,8 @@ def embed(html):
     # Transfermarkt appearance totals.
     for pid,profile in (free.get('players') or {}).items():
         if not isinstance(profile,dict):continue
-        p=next((p for p in original if str(p.get('id'))==str(pid)),None)
-        if p is None:continue
+        p=p_by_id.get(str(pid))
+        if p is None or identity_conflict(p,profile):continue
         picture=str(profile.get('photo') or '')
         if profile.get('photo_rights_checked') is True and re.fullmatch(r'https://r2\.thesportsdb\.com/images/media/player/(?:cutout|thumb)/[a-zA-Z0-9._-]+\.(?:png|jpg|webp)',picture):
             if not p.get('apiPhoto'):
@@ -796,18 +850,12 @@ def embed(html):
             # measured it. A finished cup with no xG must not dilute xG/90.
             source_minutes={}
             for metric in ('goals','assists'):
-                contributions=[item for item in events if item.get('stats',{}).get(metric) is not None]
-                if not any('basic_metric_minutes' in item for item in contributions):
+                if metric not in collected:
                     continue
-                observed_minutes=[item['basic_metric_minutes'].get(metric)
-                                  if 'basic_metric_minutes' in item else item['stats'].get('minutes')
-                                  for item in contributions]
-                if all(measured(n) and n>0 for n in observed_minutes):
-                    source_minutes[metric]=round(sum(observed_minutes),3)
-                else:
-                    # The value remains in the tournament table. Its rate
-                    # cannot be inferred without the matching minutes.
-                    collected.pop(metric,None)
+                denominator,incomplete=basic_metric_evidence(events,metric)
+                source_minutes[metric]=denominator
+                if incomplete:
+                    collected[metric+'_min']=collected[metric]
             for metric in INDEX_ADVANCED_METRICS:
                 contributions=[item for item in events
                     if item.get('stats',{}).get(metric) is not None
@@ -942,10 +990,13 @@ def embed(html):
                     allowed[code]['data_available']=True
                     continue
                 # Update existing league choices, but never add a previous club's league.
-                if code not in CUP_IDS and (code not in allowed or row.get('source')!='pitchapi_partial'):
+                club_league={str(item[0]) for item in DOMESTIC.get(current_by_id.get(pid,{}).get('league'),())}
+                previous=row.get('verified_previous_club') is True
+                if not previous and code not in CUP_IDS and (
+                        code not in (allowed.keys() | club_league) or row.get('source')!='pitchapi_partial'):
                     continue
                 if row.get('source') not in ('pitchapi_partial',
-                   'externally_verified_competition_total', 'official_club_match_report'):continue
+                   'externally_verified_competition_total', 'official_club_match_report') and not previous:continue
                 if row.get('team_verified') is not True or int(row.get('stats',{}).get('matches') or 0)<1:
                     continue
                 if code in allowed:
@@ -954,7 +1005,7 @@ def embed(html):
                 root['currentCompetitionByPlayer'].setdefault(str(pid), choices).append({
                     'id':code,'name':row.get('name') or code,
                     'reason':'подтверждено выступление игрока',
-                    'source':row.get('source_url') or 'https://pitchapi.dev/',
+                    'source':row.get('club_spell_source') or row.get('source_url') or 'https://pitchapi.dev/',
                     'data_available':True})
                 allowed[code]=choices[-1]
     root['leagueCatalog']=list(dict.fromkeys(root.get('leagueCatalog',[])+[p.get('league') for p in original if p.get('league')]))
@@ -1040,9 +1091,10 @@ def embed(html):
     # These minutes must count for availability, NOT dilute xG or xA / 90.
     html=patch(html,
       "totals[key]+=value*decay.factor;metricMinutes[key]+=weightedMm;metricCoverage[key]=true;",
-      """totals[key]+=value*decay.factor;
-        const measuredMinutes=ROOT.liveIndexStats?.[season]?.[id]?.metricMinutes?.[key] ??
+      """const measuredMinutes=ROOT.liveIndexStats?.[season]?.[id]?.metricMinutes?.[key] ??
           seasonStat.metricMinutes?.[key];
+        if(measuredMinutes===0)continue;
+        totals[key]+=value*decay.factor;
         metricMinutes[key]+=(measuredMinutes==null?weightedMm:
           Math.max(0,Math.min(mm,Number(measuredMinutes)||0))*decay.factor);
         metricCoverage[key]=true;""")
@@ -1050,7 +1102,8 @@ def embed(html):
     html=patch(html,
       "const gv=nval(seasonStat.goals),xv=nval(seasonStat.xg);",
       """const paired=ROOT.liveIndexStats?.[season]?.[id]?.pairedFinishing;
-      const gv=nval(paired?paired.goals:seasonStat.goals);
+      const unpaired=seasonStat.metricMinutes?.goals===0||seasonStat.metricMinutes?.xg===0;
+      const gv=nval(paired?paired.goals:unpaired?null:seasonStat.goals);
       const xv=nval(paired?paired.xg:seasonStat.xg);""")
     html=patch(html,
       "pairedFinishing.minutes+=weightedMm;}",
@@ -1278,6 +1331,7 @@ def embed(html):
     // An unverified current competition from a community sample must not
     // add unrelated leagues/cups. Allow authenticated match appearances.
     return pool.filter(x=>permitted.has(String(x.id))||
+      x.verified_previous_club===true||
       (x.source==='pitchapi_partial'&&x.team_verified===true&&
        Number(x.matches_loaded)>0&&['2','3','848'].includes(String(x.id)))||
       (x.source==='api_football_authenticated'&&x.team_verified===true));
@@ -1303,11 +1357,11 @@ def embed(html):
       if(playedRows.some(row=>{
         const covered=row.basic_metric_match_coverage?.[metric];
         const matches=row.stats?.matches;
-        return row.stats?.[metric]==null ||
+        return row.stats?.[metric]==null || row.stats?.[metric+'_min']!=null ||
           (Number.isInteger(covered) && Number.isInteger(matches) && covered<matches);
       })){
-        if(metric==='minutes' && result.minutes>0)result.minutes_min=result.minutes;
-        result[metric]=null;
+        if(result[metric]!=null)result[metric+'_min']=result[metric];
+        if(metric==='minutes')result.minutes=null;
       }
     }
     // The number of reported appearances must cover the SAME tournaments as
@@ -1343,10 +1397,13 @@ def embed(html):
     // total season minutes to compute partial xG or recoveries per 90.
     result.metricMinutes={};
     for(const metric of ['goals','assists']){
-      const observed=rows.filter(row=>row.stats?.[metric]!=null);
-      if(!observed.some(row=>row.basic_metric_minutes!=null))continue;
-      const minutes=observed.map(row=>row.basic_metric_minutes==null?
-        row.stats.minutes:row.basic_metric_minutes[metric]);
+      const observed=rows.filter(row=>row.stats?.[metric]!=null &&
+        (hasTournamentParticipation(row)||row.stats?.matches!==0));
+      if(!observed.length)continue;
+      const minutes=observed.map(row=>{
+        const measured=row.basic_metric_minutes??row.basic_aggregate_metric_minutes;
+        return measured==null?row.stats.minutes:measured[metric];
+      });
       // A zero denominator suppresses the per-90 rate without erasing the count.
       result.metricMinutes[metric]=minutes.every(n=>Number.isFinite(n)&&n>0)?
         minutes.reduce((sum,n)=>sum+n,0):0;
@@ -1797,6 +1854,13 @@ def embed(html):
       minutes.title=s?.minutes_min>0?(state.language==='ru'?
         'Минимум по матчам с подтверждёнными минутами':'Minimum from matches with verified minutes'):'';
     }""")
+    for field,node in (('goals','statGoals'),('assists','statAssists')):
+        html=patch(html,f"$('{node}').textContent=nf(s?.{field});",f"""{{
+      const cell=$('{node}');
+      const lower=s?.{field}_min;
+      cell.textContent=lower!=null?'≥'+nf(lower):nf(s?.{field});
+      cell.title=lower==null?'':(state.language==='ru'?'Подтверждённый минимум':'Verified minimum');
+    }}""")
     html=patch(html,
       "$('valueMain').textContent=model.index.proxy?(ru?'Нет данных':'No data'):euroM(model.estimate);",
       "$('valueMain').textContent=model.index.proxy||!Number.isFinite(model.estimate)||model.estimate<=0?(ru?'Нет данных':'No data'):(model.index.exact?'':'≈ ')+euroM(model.estimate);")

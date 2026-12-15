@@ -11,6 +11,8 @@ import datetime as dt
 import json,os,pathlib,re,time,unicodedata,urllib.error,urllib.parse,urllib.request
 from collections import defaultdict
 from zipfile import ZipFile
+from pitch_identity import apply_premier_league_identity, player_registrations, reconcile_pitch
+from player_identity import identity_conflict, same_birth, same_provider_id
 from roster_freshness import apply_verified,normalize
 from sync_pitchapi import normalize_snapshot, read_cache, team_norm
 
@@ -33,18 +35,18 @@ def input_roster():
     except (OSError,ValueError):
         pass
     extra=ROOT/'data/verified_roster.json'
-    cfg=json.loads(extra.read_text()) if extra.exists() else {}
+    cfg=json.loads(extra.read_bytes()) if extra.exists() else {}
+    pl_path=ROOT/'data'/'pl_current.json'
+    pl=json.loads(pl_path.read_bytes()).get('players',{}) if pl_path.exists() else {}
+    today=dt.date.today()
     try:
         pitch=normalize_snapshot(read_cache())
-        matches=pitch.get('matches') or {}
-    except (OSError,ValueError):matches={}
-    apply_verified(players,matches,cfg)
+    except (OSError,ValueError):pitch={}
+    pl=apply_premier_league_identity(players,pl)
+    registrations,_=player_registrations(players,pl,cfg)
+    matches,moves,_,_,_=reconcile_pitch(pitch,players,pl,cfg,today)
+    apply_verified(players,matches,cfg,today,registrations,moves)
     return players
-
-def parse_birth(value):
-    value=str(value or '')[:10]
-    try:return dt.date.fromisoformat(value).isoformat()
-    except ValueError:return None
 
 def get(url,params):
     request=urllib.request.Request(url+'?'+urllib.parse.urlencode(params),
@@ -61,16 +63,14 @@ def match_identity(results,player,tm_id):
         str(r.get('strSport') or 'Soccer').lower() in ('soccer','football')]
     if not candidates:return None
     confirmed=[]
+    expected={**player,'transfermarkt_id':tm_id or player.get('transfermarkt_id')}
     for r in candidates:
-        tm=str(r.get('idTransferMkt') or '')
-        by_tm=bool(tm_id and tm==str(tm_id))
-        dob=parse_birth(r.get('dateBorn'))
-        by_birth=bool(player.get('birth') and parse_birth(player['birth'])==dob)
+        if identity_conflict(expected,r):continue
         # Some public profiles have no DOB/TM ID. A UNIQUE exact full name
         # and exact verified current team is sufficiently strong identity
         # evidence for a year-only contract lookup (never name alone).
         by_club=len(candidates)==1 and r.get('strTeam') and team_norm(r['strTeam'])==team_norm(player.get('team'))
-        if by_tm or by_birth or by_club:confirmed.append(r)
+        if same_provider_id(expected,r) or same_birth(expected,r) or by_club:confirmed.append(r)
     return confirmed[0] if len(confirmed)==1 else None
 
 def parse_contract(payload,player,player_id,today):
@@ -184,6 +184,8 @@ def selftest():
              'strSport':'Soccer','idTransferMkt':'126664'}
     assert match_identity([profile],p,'126664')==profile
     assert match_identity([dict(profile,dateBorn='1988-01-01',idTransferMkt='',strTeam='Chelsea')],p,'126664') is None
+    assert match_identity([dict(profile,dateBorn='1988-01-01',strTeam='Aston Villa')],p,'126664') is None
+    assert match_identity([dict(profile,idTransferMkt='999',strTeam='Aston Villa')],p,'126664') is None
     assert match_identity([dict(profile,dateBorn='',idTransferMkt='',strTeam='Aston Villa')],p,None) is not None
     payload={'contracts':[{'idPlayer':'34152565','strTeam':'Aston Villa',
                            'strSport':'Soccer','strYearStart':'2025','strYearEnd':'2028'}]}

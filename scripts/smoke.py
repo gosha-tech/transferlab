@@ -9,6 +9,8 @@ import shutil
 import threading
 import json
 import time
+from hashlib import sha256
+from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -79,10 +81,32 @@ def main():
             assert len(ids)==len(set(ids)),('Duplicate player IDs',label)
             assert set(registry_ids)==set(ids),('Player ID mismatch',label,
                 sorted(set(ids)-set(registry_ids))[:20],sorted(set(registry_ids)-set(ids))[:20])
+        # Dot's independently frozen ID list, including the archive-only profiles.
+        assert len(registry_ids)==10557
+        assert sha256(('\n'.join(sorted(registry_ids))+'\n').encode()).hexdigest()==(
+            '818a66a086c4267604574ccda7f4e4bdf190187109ec2174310222f33b137772')
         link_rows=registry['archiveSeedObservations']['rows']
+        with ZipFile('TransferLab_RESTORED_2026-11-16.zip') as archive:
+            html=archive.read('index.html').decode('utf-8')
+        original=json.loads(re.search(r'<script id="embeddedData" type="application/json">(.*?)</script>',html,re.S)[1])
+        raw=registry['sampleStats25_26']
+        assert len(raw)==48 and raw==original['sampleStats25_26']
         assert [row['row_index'] for row in link_rows]==list(range(len(registry['sampleStats25_26'])))
         assert all(row['status'] in {'linked','unresolved','rejected'} and row['reason'] for row in link_rows)
         assert {row['player_id'] for row in link_rows if row['status']=='linked'} <= set(registry_ids)
+        unresolved={(raw[link['row_index']]['name'],raw[link['row_index']]['team'])
+                    for link in link_rows if link['status']=='unresolved'}
+        assert unresolved=={('Himad Abdelli','Angers'),('Julen Agirrezabala','Valencia'),
+                            ('Tosin Adarabioyo','Chelsea'),('Vasilije Adžić','Juventus')},unresolved
+        checked_metrics=0
+        for season,pool in registry['liveIndexStats'].items():
+            for pid,stats in pool.items():
+                events=registry['liveTournamentStats'][season][pid]
+                for metric in ('goals','assists'):
+                    observed=[row['stats'][metric] for row in events if row['stats'].get(metric) is not None]
+                    assert stats.get(metric)==(sum(observed) if observed else None),(season,pid,metric)
+                    checked_metrics+=bool(observed)
+        print('Archive preservation and absolute goal/assist totals PASS',checked_metrics)
         registered=len(registry_ids)
         assert coverage['players']==registered,('Model census incomplete',coverage['players'],registered)
         assert coverage['with_valuation']<=coverage['with_index']<=registered
@@ -99,6 +123,37 @@ def main():
         }""")
         assert club_replay['clubId'] and club_replay['first']==club_replay['second'],club_replay
         assert club_replay['first'][0] is not None and club_replay['first'][2] is not None,club_replay
+        current_stats=registry['liveTournamentStats']['2026/27']
+        current_index=registry['liveIndexStats']['2026/27']
+        for pid,league,club,games,minutes,goals,excluded in (
+            ('457569','Premier League','Bournemouth',14,1260,0,('Serbian SuperLiga',)),
+            ('561245','Premier League','Bournemouth',1,74,0,('La Liga','Segunda División')),
+            ('tm-player-671145','Russian Premier League','PFK CSKA Moskva',1,90,0,('K League 1',)),
+            ('tm-player-257062','La Liga','Rayo Vallecano',7,384,1,('Segunda División',)),
+            ('tm-player-91059','Saudi Pro League','Al-Khaleej Club (Saihat)',9,704,5,('Premier League',)),
+        ):
+            registered_player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert registered_player['team']==club,(pid,registered_player['team'])
+            assert set(excluded).isdisjoint(x['name'] for x in current_stats[pid]),(pid,current_stats[pid])
+            domestic=next(x['stats'] for x in current_stats[pid] if x['name']==league)
+            assert domestic['matches']>=games and domestic['minutes']>=minutes and domestic['goals']>=goals,(pid,domestic)
+        for pid,league,club in (('470313','Serie A','Juventus'),('499721','Bundesliga','1. FC Köln')):
+            player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert player['team']==club,(pid,player['team'])
+            assert any(x['name']==league and x['stats']['minutes']>0 for x in current_stats[pid])
+            assert any(x['name']=='Premier League' and x.get('verified_previous_club') and
+                       x['stats']['minutes']>0 for x in current_stats[pid])
+        for pid,name,goals,assists in (('223094','Haaland',19,0),('448047','Fernández',4,1)):
+            page.evaluate('(pid) => window.TransferLabTest.choosePlayer(pid)',pid)
+            assert name in page.locator('#pName').inner_text()
+            for metric,selector,minimum in (('goals','#statGoals',goals),('assists','#statAssists',assists)):
+                shown=page.locator(selector).inner_text().strip()
+                assert current_index[pid][metric]>=minimum and int(shown.lstrip('≥ '))>=minimum,(pid,metric,shown)
+            if pid=='223094':
+                assert current_index[pid]['metricMinutes']['goals']==0
+                goals_rate=page.locator('#advancedRows .metric-row').filter(has_text=re.compile(r'Голы / 90|Goals / 90'))
+                assert goals_rate.locator('strong').text_content()=='—'
+        print('Independent acceptance controls for player identity, loan spells and scoring PASS')
         page.locator('#navCatalog').click()
         page.locator('.player-card').first.wait_for(timeout=15000)
         # Registration is opt-in; anonymous visitors must still be able to

@@ -7,6 +7,7 @@ Do not infer stats from team scores; do not turn blank metrics into zeroes.
 """
 from __future__ import annotations
 import csv,datetime as dt,io,json,pathlib,re,unicodedata,urllib.request
+from player_identity import identity_conflict
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DEST=ROOT/'data'/'pl_current.json'
 BASE='https://raw.githubusercontent.com/oladeeayo/pl-catalogue/main/data/2026-27/'
@@ -35,7 +36,7 @@ def match(row,known):
     # The public code is the Premier League identity, not FPL's changing season ID.
     code=str(row.get('code') or '')
     p=known.get(code)
-    if not p:return None
+    if not p or identity_conflict(p,row):return None
     if p.get('league')!='Premier League':return None
     name=norm(p.get('name'))
     candidates=[norm(row.get('full_name')),norm((row.get('first_name') or '')+' '+(row.get('second_name') or '')),

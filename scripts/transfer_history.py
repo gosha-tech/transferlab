@@ -12,6 +12,7 @@ import json
 import pathlib
 import re
 from player_competitions import norm
+from player_identity import identity_conflict
 from sync_pitchapi import team_norm
 from snapshot_storage import read_snapshot
 
@@ -82,7 +83,8 @@ def attach(players,transfers,history,profiles,now=None):
             named=by_name.get(norm(name),[])
             if len(named)==1 and team_norm(named[0].get('team'))==team_norm(item.get('to_club')):
                 candidates=named
-        if len(candidates)!=1 or norm(candidates[0].get('name'))!=norm(name):
+        if (len(candidates)!=1 or norm(candidates[0].get('name'))!=norm(name) or
+                identity_conflict(candidates[0],item)):
             rejected+=1;continue
         player=candidates[0]
         event_day=day(item.get('date'))

@@ -2,10 +2,11 @@
 """Pure synthetic tests: never publish fabricated test statistics."""
 import json, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
-from archive_seed_identity import REVIEWED_MEMBERSHIPS, reconcile_archive
+from archive_seed_identity import REVIEWED_FALLBACKS, REVIEWED_MEMBERSHIPS, reconcile_archive
 from club_identities import ClubIdentities
 from collections import defaultdict
 from datetime import date
+from pitch_identity import reconcile_pitch
 from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -57,10 +58,10 @@ def test_archive_identity():
                for fields in REVIEWED_MEMBERSHIPS]
     rows += [{'name':'Test Player', 'team':'Former Club', 'league':'Ligue 1'},
              {'name':'Test Player', 'team':'Shared Club', 'league':'Ligue 1'},
-             {'name':'Test Player', 'team':'Same Club', 'league':'Ligue 1'},
-             {'name':'Test Player', 'team':'Same Club', 'league':'Bundesliga'},
+             {'name':'Test Player', 'team':'Same Club', 'league':'Ligue 1', 'dob':'2004-02-03'},
+             {'name':'Test Player', 'team':'Same Club', 'league':'Bundesliga', 'dob':'2004-02-03'},
              {'name':'Invalid Player'}]
-    players += [{'id': pid, 'name':'Test Player', 'team':club, 'league':league}
+    players += [{'id': pid, 'name':'Test Player', 'team':club, 'league':league, 'birth':'2004-02-03'}
                 for pid,club,league in [('a','Shared Club','Ligue 1'),('b','Shared Club','Ligue 1'),
                                        ('c','Same Club','Ligue 1'),('d','Same Club','Bundesliga')]]
     rows.append(rows[-2].copy())
@@ -68,7 +69,8 @@ def test_archive_identity():
     results = reconcile_archive(rows, players, {'c':[{'stats':{'matches':1}}]})
     ledger = results['rows']
     assert json.dumps(rows) == before and len(ledger) == len(rows)
-    assert all(link['player_id'] == REVIEWED_MEMBERSHIPS[fields][0] and not link['use_for_fallback']
+    assert all(link['player_id'] == REVIEWED_MEMBERSHIPS[fields][0] and
+               link['use_for_fallback'] == (link['player_id'] in REVIEWED_FALLBACKS)
                for link, fields in zip(ledger, REVIEWED_MEMBERSHIPS))
     former, shared, french, german, invalid, duplicated = ledger[len(REVIEWED_MEMBERSHIPS):]
     assert former['status'] == shared['status'] == 'unresolved'
@@ -76,6 +78,82 @@ def test_archive_identity():
     assert german['player_id'] == duplicated['player_id'] == 'd' and not german['use_for_fallback']
     assert invalid['status'] == 'rejected' and results['duplicate_rows'] == 1
     assert german['observation_id'] == duplicated['observation_id']
+    # Dot's negative controls apply equally to exact and reviewed assignments.
+    manual={**players[0], 'birth':'2004-02-03', 'tm_player_id':'701'}
+    raw={'name':'Test Player','team':'Same Club','league':'Ligue 1'}
+    exact={**players[-2], 'tm_player_id':'701'}
+    for observation,player in ((rows[0],manual),(raw,exact)):
+        errors=[{**observation,'dob':'1990-02-03'},
+                {**observation,'dob':'2004-02-03','transfermarkt_id':'702'}]
+        links=reconcile_archive(errors,[player],{})['rows']
+        assert [(link['status'],link['reason']) for link in links]==[
+            ('unresolved','conflicting_birth_dates'),('unresolved','conflicting_external_ids')]
+    assert reconcile_archive([raw],[exact],{})['rows'][0]['status']=='unresolved'
+    proof={**raw,'transfermarkt_id':'701'}
+    assert reconcile_archive([proof],[exact],{})['rows'][0]['player_id']=='c'
+    other={**exact,'id':'e','tm_player_id':'702'}
+    assert reconcile_archive([proof],[exact,other],{})['rows'][0]['player_id']=='c'
+    assert reconcile_archive([{**raw,'dob':'2004-02-03'}],[exact,other],{})['rows'][0]['status']=='unresolved'
+
+
+def test_pitch_identity():
+    players=[{'id':'a','name':'Alex Test','team':'Original','league':'Premier League','dob':'2004-02-03'},
+             {'id':'b','name':'Alex Test','team':'Other','league':'Premier League','dob':'1990-02-03'},
+             {'id':'c','name':'Casey Test','team':'Original','league':'Premier League'},
+             {'id':'d','name':'Another Test','team':'Original','league':'Premier League'}]
+    move={'from_club':'Original','from_league':'Premier League','to_club':'Target',
+          'to_league':'Bundesliga','starts_on':'2026-09-01','through':'2027-06-30',
+          'source':'https://example.invalid/loan'}
+    config={'verified_match_club_changes':{'a':move},'players':{'Another Test':{
+        'player_id':'d','club':'Original','league':'Premier League',
+        'source':'https://example.invalid/registration','source_as_of':'2026-11-01'}}}
+
+    def row(pid,external,team,**evidence):
+        return {'player_id':pid,'pitch_id':external,'team':team,'stats':{'minutes':90},**evidence}
+
+    before=row('a','p_FIXED1','Original',birth_date='2004-02-03')
+    after=row('a','p_FIXED1','Target')
+    foreign=row('a','p_WRONG1','Other')
+    wrong_birth=row('b','p_FIXED1','Other')
+    first=row('c','p_FIRST1','Original')
+    second=row('c','p_SECON1','Original')
+
+    def match(day,home,away,*rows,league='Premier League'):
+        return {'date':day,'home_team_name':home,'away_team_name':away,
+                'season':'2026/27','league':league,'players':rows}
+
+    snapshot={'player_details':{'p_FIXED1':{'birth':{'date':'2004-02-03'}}},'matches':{
+        'before':match('2026-08-29','Original','Other',before,foreign),
+        'after':match('2026-09-05','Target','Opponent',after,league='Bundesliga'),
+        'legacy':match('2026-09-12',None,None,after,league='Bundesliga'),
+        'outside':match('2026-09-05','Original','Other',before,wrong_birth),
+        'ambiguous':match('2026-10-03','Original','Opponent',first,second),
+        'unverified':match('2026-10-03','Other','Opponent',row('d','p_STRAY1','Other')),
+    }}
+    untouched=json.dumps(snapshot)
+    trusted,moves,dated_prior,audit,review=reconcile_pitch(snapshot,players,{},config,date(2026,12,15))
+    assert json.dumps(snapshot)==untouched
+    assert trusted['before']['players']==[before] and ('a','before') in dated_prior
+    assert trusted['after']['players']==trusted['legacy']['players']==[after]
+    assert moves['a']==move and audit['accepted']==3
+    assert all(not trusted[mid]['players'] for mid in ('outside','ambiguous','unverified'))
+    assert {e[-1] for e in review}=={'ambiguous_external_link','conflicting_birth_dates',
+                                   'outside_verified_club_spell','unverified_person_club_link'}
+
+
+def test_goal_assist_evidence():
+    known={'stats':{'matches':4,'minutes':360,'goals':3,'assists':1}}
+    missing_minutes={'stats':{'matches':1,'goals':2,'assists':0}}
+    missing_assists={'stats':{'matches':1,'minutes':45,'goals':0}}
+    unused={'stats':{'matches':0,'minutes':0,'goals':0,'assists':0}}
+    partial={'stats':{'matches':2,'minutes':120,'goals':1},
+             'basic_metric_match_coverage':{'goals':1},'basic_metric_minutes':{'goals':45}}
+    evidence=tournaments_build.basic_metric_evidence
+    assert evidence([known,unused],'goals')==(360,False)
+    assert evidence([known,missing_minutes],'goals')==(0,False)
+    assert evidence([known,missing_assists],'assists')==(360,True)
+    assert evidence([known,missing_minutes,missing_assists],'assists')==(0,True)
+    assert evidence([known,partial],'goals')==(405,True)
 
 def test_premier_fixture_merge():
     resolver=PremierLeagueFixtures({})
@@ -107,6 +185,8 @@ def main():
                    {'stats':{'minutes':None}},{'stats':{'minutes':0}}):
         assert not tournaments_build.dated_league_minutes('2026',{**mls,**change})
     test_archive_identity()
+    test_pitch_identity()
+    test_goal_assist_evidence()
     test_club_identities()
     test_premier_fixture_merge()
     assert tournaments_build.archive_competition_id('nl-league') == 'tm-NL1'
@@ -196,7 +276,9 @@ def main():
         other_pid=str(pl_other['id'])
         (root/'data'/'pl_current.json').write_text(json.dumps({
             'published_at':'2026-11-10T10:00:00',
-            'players':{other_pid:{'name':pl_other['name'],'team':pl_other['team'],
+            'players':{foden_id:{'name':'Phil Foden','team':'Manchester City',
+                       'pl_code':foden_id,'dob':'2000-05-28','as_of':'2026-11-10T10:00:00'},
+                       other_pid:{'name':pl_other['name'],'team':pl_other['team'],
                 'as_of':'2026-11-10T10:00:00','stats':{'minutes':200,'starts':2,'goals':2,'assists':1}}}
         }),encoding='utf-8')
         (root/'data'/'pitchapi.json').write_text(json.dumps({
@@ -229,7 +311,7 @@ def main():
                               'stats':{'minutes':75,'goals':3,'assists':1}}]},
                 **{mid:{'id':mid,'date':day,'season':'2026/27','league':'Premier League',
                         'league_id':'l_PL1','competition_id':39,
-                        'players':[{'player_id':other_pid,'team':pl_other['team'],
+                        'players':[{'player_id':other_pid,'pitch_id':'p_Xy1abc','team':pl_other['team'],
                                     'stats':{'minutes':90,'goals':4}}]}
                    for mid,day in (('m_D4tE01',None),('m_D4tE02','2026-11-31'),('m_D4tE03','2099-01-01'),
                                    ('m_D4tE04','2026-06-30'))},
@@ -257,8 +339,13 @@ def main():
                 'id':'m_A1b2C3','date':'2026-11-16','season':'2026/27','league':'FA Cup',
                 'league_id':'l_aB32dq','competition_id':45,'source':'PitchAPI',
                 'players':[{'player_id':foden_id,'pitch_id':'p_xx0aB1',
-                            'team':'Manchester City','stats':{'minutes':80,'goals':1,'xg':0.38}}]
-            }}}),encoding='utf-8')
+                            'team':'Manchester City','stats':{'minutes':80,'goals':1,'xg':0.38}}]},
+                'm_C9dE0f':{
+                'id':'m_C9dE0f','date':'2026-11-21','season':'2026/27','league':'EFL Cup',
+                'league_id':'l_EFLL','competition_id':48,'source':'PitchAPI',
+                'players':[{'player_id':foden_id,'pitch_id':'p_xx0aB1',
+                            'team':'Manchester City','stats':{'goals':2,'assists':1}}]},
+            }}),encoding='utf-8')
         # A trusted external season total can supply the single-match 2026
         # UEFA/French super cups, even if PitchAPI does not index the cups.
         (root/'data'/'verified_competition_totals.json').write_text(json.dumps({
@@ -297,8 +384,11 @@ def main():
         assert len(foden)==1,'Must match a single existing player'
         pid=foden[0]['id']
         loaded=d['liveTournamentStats']['2026/27'][pid]
-        assert {t['id'] for t in loaded}=={2,39,45,'tsdb-5999','eng-community-shield'},loaded
+        assert {t['id'] for t in loaded}=={2,39,45,48,'tsdb-5999','eng-community-shield'},loaded
         combined=d['liveIndexStats']['2026/27'][pid]
+        assert combined['goals']==8 and combined['assists']==2,combined
+        assert combined['assists_min']==2 and 'goals_min' not in combined,combined
+        assert combined['metricMinutes']['goals']==combined['metricMinutes']['assists']==0,combined
         assert combined['source']=='verified_multi_source_partial' and combined['source_url'] is None,combined
         assert set(combined['sourceNames'])=={t['source'] for t in loaded},combined
         assert combined['as_of']==max(str(t.get('last_match_date') or t.get('as_of') or '')[:10]
@@ -358,9 +448,8 @@ def main():
         assert d['pitchRejectedFixtureTeamRows']==1
         assert d['pitchRejectedFixtureDates']==3
         assert d['pitchRejectedDomesticSeasonDates']==1
-        assert d['pitchDomesticClubMismatchCoverage']=={'2026/27':{'tm-L1':{
-            'appearances':1,'profiles':1,'appearances_by_timing':{'without_match_based_club_dates':1}
-        }}}
+        assert d['pitchIdentityAudit']['reasons']['ambiguous_external_link']>=1
+        assert not d['pitchDomesticClubMismatchCoverage'],d['pitchDomesticClubMismatchCoverage']
         assert d['pitchRejectedStartFlagsByCompetition']=={'2026/27':{'tm-GB1':1}}
         assert "function europeanAppearanceEvidence(player)" in result
         assert "weightedEuropeanMinutes/totalMinutes" in result
@@ -427,8 +516,8 @@ def main():
         assert 'freeMatchesPanel' in result
         assert d['freeMatchResults']['Premier League'][0]['home_goals']==2
         assert d['freeSourcePlayerStats']==1
-        assert len([p for p in d['players'] if p['id']=='api-football-99999999'])==1
-        assert len(d['liveTournamentStats']['2026/27']['api-football-99999999'])==2
+        assert all(p['id']!='api-football-99999999' for p in d['players'])
+        assert 'api-football-99999999' not in d['liveTournamentStats']['2026/27']
         assert len({p['id'] for p in d['players']})==len(d['players'])
     print('Competition integration tests: synthetic UCL + Premier League, identity, dedup OK')
 if __name__=='__main__':main()

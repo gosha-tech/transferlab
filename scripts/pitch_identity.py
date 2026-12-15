@@ -1,0 +1,225 @@
+"""Build the trusted view of cached PitchAPI observations without rewriting the cache."""
+from collections import Counter, defaultdict
+from datetime import date
+import re
+
+from player_competitions import DOMESTIC, domestic_season_contains_day
+from player_identity import birth_dates, identity_conflict, same_birth, same_provider_id
+from sync_pitchapi import REJECTED_PLAYER_LINKS, fixture_team_names, norm, team_norm
+
+
+def apply_premier_league_identity(players,rows):
+    registry={str(p['id']):p for p in players}
+    verified={}
+    for pid,row in rows.items():
+        p=registry.get(pid)
+        if (p is None or not isinstance(row,dict) or
+                (row.get('pl_code') and str(row['pl_code'])!=pid) or identity_conflict(p,row)):
+            continue
+        verified[pid]=row
+        if p.get('league')=='Premier League':
+            if row.get('team'):p['team']=row['team']
+            if row.get('dob') and not p.get('birth'):p['birth']=row['dob']
+    return verified
+
+
+def player_registrations(players, pl_rows, config):
+    registry={str(p['id']):p for p in players}
+    confirmed={}
+    moves={}
+    for pid,row in pl_rows.items():
+        if pid in registry and str(row.get('pl_code') or '')==pid and not identity_conflict(registry[pid],row):
+            confirmed[pid]=(team_norm(row.get('team')),'Premier League',str(row.get('as_of') or '')[:10])
+    for name,entry in (config.get('players') or {}).items():
+        pid=str(entry.get('player_id') or '')
+        if (pid in registry and entry.get('club') and entry.get('league') and
+                norm(name)==norm(registry[pid].get('name')) and
+                str(entry.get('source') or '').startswith('https://') and
+                not identity_conflict(registry[pid],entry)):
+            confirmed[pid]=(team_norm(entry['club']),entry['league'],str(entry.get('source_as_of') or '')[:10])
+    for pid,move in (config.get('verified_match_club_changes') or {}).items():
+        if pid not in registry or not str(move.get('source') or '').startswith('https://'):
+            continue
+        if identity_conflict(registry[pid],move) or any(not move.get(field) for field in (
+                'from_club','to_club','from_league','to_league')):
+            continue
+        try:
+            start=date.fromisoformat(move['starts_on'])
+            end=date.fromisoformat(move['through'])
+        except (KeyError,TypeError,ValueError):
+            continue
+        if start<=end:
+            moves[pid]=move
+    return confirmed,moves
+
+
+def club_matches(team, league, registration):
+    return team==registration[0] and (league==registration[1] or league not in DOMESTIC)
+
+
+def move_club(move,day):
+    if day<move['starts_on']:
+        return team_norm(move['from_club']),move['from_league']
+    if day<=move['through']:
+        return team_norm(move['to_club']),move['to_league']
+    return None
+
+
+def positive_appearance(row):
+    return any(type(row['stats'].get(k)) in (int,float) and row['stats'][k]>0
+               for k in ('minutes','goals','assists','starts'))
+
+
+def reconcile_pitch(snapshot,players,pl_rows,config,today):
+    people={str(p['id']):p for p in players}
+    registered,moves=player_registrations(players,pl_rows,config)
+    details=snapshot.get('player_details') or {}
+    observations=defaultdict(list)
+    by_person=defaultdict(set)
+    by_external=defaultdict(set)
+    by_day=defaultdict(list)
+    known_fixture_teams=set()
+    complete_fixtures=set()
+    provider_births=defaultdict(set)
+    reasons=Counter()
+    review=[]
+
+    def reject(mid,pid,external,day,team,reason):
+        reasons[reason]+=1
+        review.append((mid,pid,external,day,team,reason))
+
+    for mid,match in (snapshot.get('matches') or {}).items():
+        day=str(match.get('date') or '')[:10]
+        league=match.get('league')
+        season=match.get('season')
+        clubs=fixture_team_names(match)
+        if len(clubs)==2:
+            complete_fixtures.add(mid)
+        date_error=None
+        try:
+            observed_day=date.fromisoformat(day)
+            if observed_day>today:
+                date_error='invalid_fixture_date'
+            elif league in DOMESTIC and not domestic_season_contains_day(season,observed_day):
+                date_error='outside_fixture_season'
+        except (TypeError,ValueError):
+            date_error='invalid_fixture_date'
+        for row in match.get('players') or ():
+            if not isinstance(row,dict) or not isinstance(row.get('stats'),dict):
+                continue
+            pid=str(row.get('player_id') or '')
+            external=str(row.get('pitch_id') or '')
+            team=team_norm(row.get('team'))
+            if date_error:
+                reject(mid,pid,external,day,team,date_error)
+                continue
+            if pid not in people or not re.fullmatch(r'p_[A-Za-z0-9]{6}',external):
+                reject(mid,pid,external,day,team,'unverified_provider_key')
+                continue
+            if not team or (len(clubs)==2 and team not in clubs):
+                reject(mid,pid,external,day,team,'club_not_in_fixture')
+                continue
+            profile=people[pid]
+            detail=details.get(external) or {}
+            provider_births[external].update(birth_dates(row)|birth_dates(detail))
+            conflict=identity_conflict(profile,row) or identity_conflict(profile,detail) or identity_conflict(row,detail)
+            if conflict or (external,pid) in REJECTED_PLAYER_LINKS:
+                reject(mid,pid,external,day,team,conflict or 'reviewed_identity_mismatch')
+                continue
+            pair=(pid,external)
+            observed=(mid,day,team,league,row)
+            observations[pair].append(observed)
+            if len(clubs)==2 and positive_appearance(row):
+                known_fixture_teams.add((pid,external,team,league,season))
+            by_person[pid].add(external)
+            by_external[external].add(pid)
+            if positive_appearance(row):
+                by_day[pid,day].append((mid,team,external))
+
+    def rank(pid,external):
+        profile=people[pid]
+        detail=details.get(external) or {}
+        entries=observations[pid,external]
+        if same_provider_id(profile,{'pitch_id':external}):
+            return 3
+        if same_birth(profile,detail) or any(same_birth(profile,row) for _,_,_,_,row in entries):
+            return 2
+        fallback=(team_norm(profile.get('team')),profile.get('league'))
+        for _,day,team,league,row in entries:
+            registration=move_club(moves[pid],day) if pid in moves and day>='2026-07-01' else None
+            registration=registration or registered.get(pid) or fallback
+            if positive_appearance(row) and club_matches(team,league,registration):
+                return 1
+        return 0
+
+    scores={pair:rank(*pair) for pair in observations}
+    def select(table,fixed_index):
+        result={}
+        for owner,values in table.items():
+            if len(values)==1:
+                result[owner]=next(iter(values))
+                continue
+            point={value:scores[(owner,value) if fixed_index==0 else (value,owner)] for value in values}
+            maximum=max(point.values())
+            best=[value for value,score in point.items() if score==maximum]
+            if len(best)==1 and maximum>0:
+                result[owner]=best[0]
+        return result
+
+    person_key=select(by_person,0)
+    external_owner=select(by_external,1)
+    accepted=defaultdict(list)
+    dated_prior=set()
+    for (pid,external),entries in observations.items():
+        for mid,day,team,league,row in entries:
+            cause=None
+            day_events=by_day[pid,day]
+            move=moves.get(pid)
+            active_move=move if move and today.isoformat()<=move['through'] else None
+            dated=move_club(active_move,day) if active_move and day>='2026-07-01' else None
+            profile=people[pid]
+            anchor=dated or registered.get(pid) or (team_norm(profile.get('team')),profile.get('league'))
+            fixture=snapshot['matches'][mid]
+            legacy_club_confirmed=club_matches(team,league,anchor) or (
+                pid,external,team,league,fixture.get('season')) in known_fixture_teams
+            if len(provider_births[external])>1:
+                cause='conflicting_provider_birth_dates'
+            elif person_key.get(pid)!=external or external_owner.get(external)!=pid:
+                cause='ambiguous_external_link'
+            elif not scores[pid,external] and pid in registered:
+                # Earlier matches can reflect a real transfer, but an unrelated
+                # provider ID with no corroboration cannot inherit this registration.
+                cause='unverified_person_club_link'
+            elif mid not in complete_fixtures and not legacy_club_confirmed and scores[pid,external]<2:
+                cause='unverified_legacy_fixture_club'
+            elif dated and not club_matches(team,league,dated):
+                cause='outside_verified_club_spell'
+            elif len({event[1] for event in day_events if event[2]==external})>1:
+                anchor=dated or registered.get(pid)
+                if anchor is None or not club_matches(team,league,anchor):
+                    cause='conflicting_clubs_same_day'
+            elif pid in registered and registered[pid][2] and day>=registered[pid][2] and not dated:
+                if not club_matches(team,league,registered[pid]) and scores[pid,external]<2:
+                    cause='conflicts_with_verified_registration'
+            if cause:
+                reject(mid,pid,external,day,team,cause)
+                continue
+            if dated and day<active_move['starts_on']:
+                dated_prior.add((pid,mid))
+            accepted[mid].append(row)
+    matches={mid:{**m,'players':accepted.get(mid,[])} for mid,m in snapshot.get('matches',{}).items()}
+    match_owners=defaultdict(set)
+    for (pid,ext),rows in observations.items():
+        for mid,_,_,_,row in rows:
+            if positive_appearance(row):
+                match_owners[pid,mid].add(ext)
+    audit={'observations':sum(len(m.get('players') or ()) for m in snapshot.get('matches',{}).values()),
+           'accepted':sum(map(len,accepted.values())), 'unresolved':sum(reasons.values()),
+           'reasons':dict(sorted(reasons.items())),
+           'invalid_fixtures':len({e[0] for e in review if e[-1]=='invalid_fixture_date'}),
+           'fixtures_outside_season':len({e[0] for e in review if e[-1]=='outside_fixture_season'}),
+           'profiles_with_multiple_external_ids':sum(len(ids)>1 for ids in by_person.values()),
+           'profiles_with_multiple_clubs_on_a_day':len({pid for (pid,_),events in by_day.items()
+               if len({e[1] for e in events})>1}),
+           'profiles_with_multiple_external_ids_in_a_match':len({pid for (pid,_),ids in match_owners.items() if len(ids)>1})}
+    return matches,moves,dated_prior,audit,review

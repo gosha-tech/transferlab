@@ -9,6 +9,7 @@ as partial. football-data.org token is optional for delayed fixtures/results.
 from __future__ import annotations
 import argparse,datetime as dt,hashlib,json,os,pathlib,re,time,unicodedata
 import urllib.error,urllib.parse,urllib.request
+from player_identity import identity_conflict, same_birth, same_provider_id
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'free_sources.json'
@@ -163,11 +164,9 @@ def verify_identity(profile,player,tmid=None):
     if profile.get('strSport') not in ('Soccer','Football'):return False
     names=[profile.get('strPlayer'),profile.get('strPlayerAlternate')]
     if not any(norm(player.get('name'))==norm(name) for name in names if name):return False
-    external=str(profile.get('idTransferMkt') or '').strip()
-    if tmid and external and str(tmid)==external:return True
-    birth=str(player.get('birth') or '').strip()
-    if birth and str(profile.get('dateBorn') or '').strip()==birth:return True
-    return False
+    expected={**player,'transfermarkt_id':tmid or player.get('transfermarkt_id')}
+    if identity_conflict(expected,profile):return False
+    return same_birth(expected,profile) or same_provider_id(expected,profile)
 def licensed_photo(profile):
     # A Creative Commons "Yes" flag applies to a record and is NOT proof
     # that a particular cutout or thumb is cleared for redistribution.
@@ -350,6 +349,8 @@ def selftest():
     player={'id':'p123','name':'John A Player','birth':'2000-01-01'}
     assert verify_identity({'strSport':'Soccer','strPlayer':'John A Player','dateBorn':'2000-01-01'},player)
     assert not verify_identity({'strSport':'Soccer','strPlayer':'John A Player','dateBorn':'2001-01-01'},player)
+    assert not verify_identity({'strSport':'Soccer','strPlayer':'John A Player','dateBorn':'2001-01-01',
+                                'idTransferMkt':'123'},player,'123')
     assert not verify_identity({'strSport':'Soccer','strPlayer':'John A Player','dateBorn':'2000-01-01'},
                                {'name':'Somebody Else','birth':'2000-01-01'})
     stats=[{'idPlayer':'123','idLeague':'4328','strSeason':'2026-2027','strLeague':'English Premier League',
