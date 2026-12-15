@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Pure synthetic tests: never publish fabricated test statistics."""
-import json, pathlib, re, shutil, subprocess, sys, tempfile
+"""Tournament integration tests and independent acceptance controls."""
+import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 import tournaments_build
 from archive_seed_identity import REVIEWED_FALLBACKS, REVIEWED_MEMBERSHIPS, reconcile_archive
 from club_identities import ClubIdentities
 from collections import defaultdict
 from datetime import date
-from pitch_identity import apply_premier_league_identity, player_registrations, reconcile_pitch
+from pitch_identity import apply_premier_league_identity, club_season_divisions, player_registrations, reconcile_pitch
+from roster_freshness import apply_club_divisions, apply_verified
 from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -106,7 +107,7 @@ def test_pitch_identity():
              {'id':'d','name':'Another Test','team':'Original','league':'Premier League'}]
     move={'from_club':'Original','from_league':'Premier League','to_club':'Target',
           'to_league':'Bundesliga','starts_on':'2026-09-01','through':'2027-06-30',
-          'source':'https://example.invalid/loan'}
+          'parent_club':'Contract Owner','source':'https://example.invalid/loan'}
     config={'verified_match_club_changes':{'a':move},'players':{'Another Test':{
         'player_id':'d','club':'Original','league':'Premier League',
         'source':'https://example.invalid/registration','source_as_of':'2026-11-01'}}}
@@ -145,6 +146,119 @@ def test_pitch_identity():
     # The same loan remains part of historical statistics after expiration.
     expired,_,past,_,_=reconcile_pitch(snapshot,players,{},config,date(2027,7,3))
     assert expired==trusted and past==dated_prior
+    profile=dict(players[0])
+    apply_verified([profile],trusted,config,date(2026,12,15),club_changes=moves)
+    assert profile['team']=='Target'
+    assert profile['registrationEvidence']['parent_club']=='Contract Owner'
+    assert profile['registrationEvidence']['through']=='2027-06-30'
+    profile=dict(players[0])
+    apply_verified([profile],expired,config,date(2027,7,3),club_changes=moves)
+    assert 'registrationEvidence' not in profile
+
+
+def test_club_season_eligibility():
+    player={'id':'a','name':'Example Player','team':'RCD Mallorca','league':'La Liga',
+            'birth':'2004-02-03','clubSource':'https://example.invalid/registration'}
+    row={'player_id':'a','pitch_id':'p_123ABC','team':'Mallorca','stats':{'goals':1}}
+    prior={'date':'2026-04-11','season':'2025/26','league':'La Liga','competition_id':140,
+           'home_team_name':'Mallorca','away_team_name':'Previous Opponent','players':[row]}
+    recent={**prior,'date':'2026-08-21','season':'2026/27','league':'Segunda División','competition_id':'es-2'}
+    corroborating={**recent,'date':'2026-08-27','away_team_name':'Another Opponent','players':[]}
+    matches={'prior':prior,'recent':recent,'corroborating':corroborating}
+    today=date(2026,12,15)
+    divisions=club_season_divisions(matches,today)
+    assert ('ESP','mallorca','2025/26') not in divisions
+    assert divisions['ESP','mallorca','2026/27']['league']=='Segunda División'
+    assert not club_season_divisions({'one':recent,'same_day':{**corroborating,'date':recent['date']}},today)
+    assert not club_season_divisions({**matches,'conflict':{**recent,'league':'La Liga','competition_id':140}},today)
+    apply_club_divisions([player],divisions,today)
+    assert player['team']=='RCD Mallorca' and player['league']=='Segunda División'
+    assert player['clubLeagueEvidence']['season']=='2026/27'
+    identity={**player,'league':'La Liga'}
+    catalogue={'Example Player':{'player_id':'a','club':'RCD Mallorca','league':'La Liga',
+                                 'source_as_of':'2026-08-20','source':'https://example.invalid/snapshot'}}
+    trusted,_,_,_,_=reconcile_pitch({'matches':matches},[identity],{}, {'players':catalogue},today)
+    assert trusted['prior']['players']==trusted['recent']['players']==[row]
+    assert 'minutes' not in trusted['recent']['players'][0]['stats']
+    only_one={'prior':prior,'recent':recent}
+    rejected,_,_,_,_=reconcile_pitch({'matches':only_one},[identity],{}, {'players':catalogue},today)
+    assert rejected['prior']['players']==[row] and not rejected['recent']['players']
+
+
+def test_dot_snapshot(site):
+    from refresh_guard import load_site, replay_verified_match_cache
+    from sync_pitchapi import team_norm
+
+    root=load_site(site)
+    players={str(p['id']):p for p in root['players']}
+    assert len(players)==len(root['players'])==10557
+    registry=('\n'.join(sorted(players))+'\n').encode()
+    assert hashlib.sha256(registry).hexdigest()=='818a66a086c4267604574ccda7f4e4bdf190187109ec2174310222f33b137772'
+    season=root['liveTournamentStats']['2026/27']
+
+    def competition(pid,code):
+        rows=[row for row in season.get(pid,()) if str(row['id'])==code or row['name']==code]
+        assert len(rows)==1,(pid,code,rows)
+        return rows[0]
+
+    for pid,team,league,code,minimums in (
+        ('489580','St Mirren','Scottish Premiership','sco-league',(15,1195,1,0)),
+        ('569577','Sporting Charleroi','Belgian Pro League','144',(3,193,0,1)),
+        ('549653','Westerlo','Belgian Pro League','144',(3,244,1,0)),
+        ('tm-player-510396','UD Las Palmas','Segunda División','es-2',(13,1121,1,0)),
+        ('tm-player-513031','RCD Mallorca','Segunda División','es-2',(9,415,0,0)),
+        ('tm-player-546212','PAOK Thessaloniki','Greek Super League','gr-league',(3,270,0,0)),
+        ('tm-player-941867','Excelsior','Eredivisie','nl-league',(6,235,1,0)),
+        ('tm-player-908936','Gil Vicente','Primeira Liga','94',(10,330,0,0)),
+        ('tm-player-357165','Universitatea Craiova','Romanian SuperLiga','Romanian SuperLiga',(3,134,0,0)),
+    ):
+        player=players[pid]
+        if (player.get('clubSourceAsOf') or '')<='2026-12-15' and root['clubEvidenceAsOf']<='2027-06-30':
+            assert (team_norm(player['team']),player['league'])==(team_norm(team),league),(pid,player)
+        stats=competition(pid,code)['stats']
+        assert all(stats.get(key) is not None and stats[key]>=minimum for key,minimum in
+                   zip(('matches','minutes','goals','assists'),minimums)),(pid,code,stats)
+        row=competition(pid,code)
+        if root['clubEvidenceAsOf']<='2027-06-30':
+            assert any(str(choice['id'])==str(row['id']) and choice['data_available']
+                       for choice in root['currentCompetitionByPlayer'][pid]),(pid,code)
+    for pid,parent in (('489580','Liverpool'),('569577','Aston Villa'),('549653','Coventry City')):
+        if (players[pid].get('clubSourceAsOf') or '')<='2026-12-15' and root['clubEvidenceAsOf']<='2027-06-30':
+            loan=players[pid]['registrationEvidence']
+            assert loan['status']=='on_loan' and loan['parent_club']==parent,(pid,loan)
+            assert loan['starts_on']<=loan['as_of'] and loan['through_season']=='2026/27',(pid,loan)
+    assert competition('tm-player-357165','848')['stats']['minutes']>=207
+    for pid,code,min_minutes in (('tm-player-670710','94',209),('tm-player-911985','144',270)):
+        assert competition(pid,code)['stats']['minutes']>=min_minutes
+    hull=competition('232905','39')
+    assert hull['verified_previous_club'] and (hull['stats']['matches'],hull['stats']['minutes'])==(2,50)
+    rejected={
+        ('115556','p_1ocsah'),('457569','p_3z8YIB'),('457569','p_0HRcb9'),('561245','p_0U2ULu'),
+        ('tm-player-671145','p_4Ib6wy'),('tm-player-671145','p_3DGM5p'),
+        ('tm-player-257062','p_0tEC3b'),('tm-player-91059','p_4Xos2q'),('tm-player-879236','p_0Ba9vW'),
+        ('tm-player-1294052','p_2q4CXs'),('tm-player-1296876','p_3TZ3o5'),
+        ('tm-player-308989','p_3wSjK2'),('tm-player-526111','p_1vCJaN'),
+        ('tm-player-608382','p_29xFOf'),('tm-player-670710','p_2nvpAR'),
+        ('tm-player-814306','p_09rYFN'),('tm-player-911985','p_1teYIk'),('tm-player-908936','p_0IGUYL'),
+    }
+    matches=replay_verified_match_cache(date.fromisoformat(root['clubEvidenceAsOf']))
+    by_player=defaultdict(set)
+    by_external=defaultdict(set)
+    by_day=defaultdict(set)
+    for match in matches.values():
+        for row in match['players']:
+            pid=str(row['player_id'])
+            external=row['pitch_id']
+            assert (pid,external) not in rejected,(pid,external)
+            by_player[pid].add(external)
+            by_external[external].add(pid)
+            if tournaments_build.positive_appearance(row):
+                by_day[pid,match['date'][:10]].add(team_norm(row['team']))
+    assert all(len(keys)==1 for pool in (by_player,by_external,by_day) for keys in pool.values())
+    for mid in ('m_42kFUf','m_0pAhUR','m_0xpfP6'):
+        aliased=[row for row in matches[mid]['players'] if row['player_id']=='tm-player-357165']
+        assert len(aliased)==1 and aliased[0]['pitch_id']=='p_0uK9RA',mid
+    print('Dot acceptance: 10,557 stable IDs, verified loans, club divisions, match history and namesakes')
 
 
 def test_premier_registration_evidence():
@@ -214,6 +328,7 @@ def main():
         assert not tournaments_build.dated_league_minutes('2026',{**mls,**change})
     test_archive_identity()
     test_pitch_identity()
+    test_club_season_eligibility()
     test_premier_registration_evidence()
     test_goal_assist_evidence()
     test_club_identities()
@@ -549,4 +664,12 @@ def main():
         assert 'api-football-99999999' not in d['liveTournamentStats']['2026/27']
         assert len({p['id'] for p in d['players']})==len(d['players'])
     print('Competition integration tests: synthetic UCL + Premier League, identity, dedup OK')
-if __name__=='__main__':main()
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    # Existing Actions jobs run this script after building the site.
+    default_site=ROOT/'_site'/'index.html' if os.environ.get('GITHUB_ACTIONS')=='true' else None
+    parser.add_argument('--site',type=pathlib.Path,default=default_site)
+    arguments=parser.parse_args()
+    main()
+    if arguments.site:
+        test_dot_snapshot(arguments.site)

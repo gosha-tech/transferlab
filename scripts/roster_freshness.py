@@ -10,7 +10,8 @@ from collections import Counter,defaultdict
 import datetime as dt
 import json,pathlib,unicodedata,re
 from profile_consistency import canonical_group
-from player_competitions import domestic_season_contains_day
+from club_identities import ASSOCIATIONS
+from player_competitions import domestic_season_at, domestic_season_contains_day
 from sync_pitchapi import fixture_team_names, team_norm
 from player_identity import identity_conflict
 from pitch_identity import club_matches, club_move_active, move_club, move_end_day
@@ -87,8 +88,7 @@ def current_membership_review(matches,as_of=None):
         if not isinstance(m,dict) or m.get('league') not in LEAGUE_NAMES:
             continue
         league=m['league']
-        season='2026' if league in ('MLS','Brasileirão','Argentine Primera División',
-             'Eliteserien','Allsvenskan','J1 League','K League 1') else '2026/27'
+        season=domestic_season_at(league,today)
         if m.get('season')!=season:continue
         try:
             day=dt.date.fromisoformat(str(m.get('date'))[:10])
@@ -135,7 +135,19 @@ def current_membership_review(matches,as_of=None):
                       'previous_match':max(same_days-{last_match}).isoformat(),
                       'games':len(same_days),'source':MATCH_CLUB_SOURCE}
     return trusted,rejected
-def apply_verified(players,match_cache,config,as_of=None,registrations=None,club_changes=None):
+def apply_club_divisions(players,divisions,today):
+    for player in players:
+        league=player.get('league')
+        if not league or not player.get('clubSource'):
+            continue
+        season=domestic_season_at(league,today)
+        facts=divisions.get((ASSOCIATIONS.get(league),team_norm(player.get('team')),season))
+        if facts:
+            player['league']=facts['league']
+            player['clubLeagueEvidence']={**facts,'season':season,'source':'PitchAPI: domestic fixtures'}
+
+
+def apply_verified(players,match_cache,config,as_of=None,registrations=None,club_changes=None,divisions=None):
     today=as_of or dt.date.today()
     by_name=defaultdict(list)
     by_id={str(p['id']):p for p in players}
@@ -191,7 +203,8 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
         if active_move:
             registration=move_club(active_move,today_key)
             matching_matches=(evidence and evidence['last_match']>=move['starts_on'] and
-                              club_matches(team_norm(evidence['team']),evidence['league'],registration))
+                              club_matches(team_norm(evidence['team']),evidence['league'],registration,
+                                           divisions,domestic_season_at(evidence['league'],today)))
             manual_club=False
             if not matching_matches:
                 p.update(team=move['to_club'],league=move['to_league'],clubSource=move['source'],
@@ -201,15 +214,17 @@ def apply_verified(players,match_cache,config,as_of=None,registrations=None,club
                 count+=1
             if move.get('through') or move.get('through_season'):
                 p['registrationEvidence']={'status':'on_loan','club':move['to_club'],
-                    'parent_club':move['from_club'],
-                    'source':move['source'],'as_of':move['starts_on']}
+                    'parent_club':move.get('parent_club') or move['from_club'],
+                    'source':move['source'],'as_of':move['starts_on'],'starts_on':move['starts_on']}
                 if move.get('through'):
-                    p['registrationEvidence']['through_month']=move['through'][:7]
+                    p['registrationEvidence'].update(through=move['through'],through_month=move['through'][:7])
                 else:
                     p['registrationEvidence']['through_season']=move['through_season']
             else:
                 p['registrationEvidence']={'status':'permanent_transfer','club':move['to_club'],
-                    'from_club':move['from_club'],'source':move['source'],'as_of':move['starts_on']}
+                    'from_club':move.get('transfer_from_club') or move['from_club'],
+                    'previous_playing_club':move['from_club'],
+                    'source':move['source'],'as_of':move['starts_on']}
         consistent_loan=(valid_loan and evidence
                          and team_norm(evidence['team'])==team_norm(fields['club']))
         if evidence and (not manual_club

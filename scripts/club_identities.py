@@ -5,7 +5,8 @@ import unicodedata
 
 
 ASSOCIATIONS = {
-    'Premier League':'ENG', 'Championship':'ENG', 'League One':'ENG', 'League Two':'ENG',
+    'Premier League':'ENG', 'Championship':'ENG', 'EFL Championship':'ENG',
+    'League One':'ENG', 'League Two':'ENG',
     'Bundesliga':'GER', '2. Bundesliga':'GER', '3. Liga':'GER', 'Austrian Bundesliga':'AUT',
     'La Liga':'ESP', 'Segunda División':'ESP', 'Ligue 1':'FRA', 'Ligue 2':'FRA',
     'Serie A':'ITA', 'Serie B':'ITA', 'Primeira Liga':'POR', 'Liga Portugal 2':'POR',

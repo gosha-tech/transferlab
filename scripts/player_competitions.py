@@ -7,7 +7,20 @@ for the player explicitly prove an appearance after a transfer.
 """
 import re,unicodedata
 
+CALENDAR_LEAGUES = frozenset(('MLS','Brasileirão','Argentine Primera División',
+                             'Eliteserien','Allsvenskan','J1 League','K League 1'))
+
+
+def domestic_season_at(league, day):
+    if league in CALENDAR_LEAGUES:
+        return str(day.year)
+    first_year=day.year if day.month>=7 else day.year-1
+    return f'{first_year}/{(first_year+1)%100:02d}'
+
+
 def domestic_season_contains_day(season, day):
+    if not isinstance(season,str):
+        return False
     if '/' not in season:
         return season==str(day.year)
     first_year=day.year if day.month>=7 else day.year-1

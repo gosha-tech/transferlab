@@ -32,6 +32,48 @@
       "through_season": "2026/27",
       "source": "https://www.bcfc.com/pages/en/media-article/blues-complete-loan-signing-of-liam-millar"
     },
+    "489580": {
+      "birth": "2003-07-31", "from_club": "Liverpool", "from_league": "Premier League",
+      "to_club": "St Mirren", "to_league": "Scottish Premiership", "starts_on": "2026-08-25",
+      "parent_club": "Liverpool", "through_season": "2026/27",
+      "source": "https://www.liverpoolfc.com/news/calvin-ramsay-makes-loan-move-st-mirren"
+    },
+    "569577": {
+      "birth": "2006-10-02", "from_club": "Aston Villa", "from_league": "Premier League",
+      "to_club": "Sporting Charleroi", "to_league": "Belgian Pro League", "starts_on": "2026-09-01",
+      "parent_club": "Aston Villa", "through_season": "2026/27",
+      "source": "https://www.sporting-charleroi.be/news/triston-rowe-prete-au-sporting-de-charleroi/"
+    },
+    "549653": {
+      "birth": "2004-11-09", "from_club": "Coventry City", "from_league": "Premier League",
+      "to_club": "Westerlo", "to_league": "Belgian Pro League", "starts_on": "2026-07-22",
+      "parent_club": "Coventry City", "through_season": "2026/27",
+      "source": "https://kvcwesterlo.be/2026/07/22/welkom-norman-bassette/"
+    },
+    "tm-player-546212": {
+      "birth": "1999-07-21", "from_club": "FK Krasnodar", "from_league": "Russian Premier League",
+      "to_club": "PAOK Thessaloniki", "to_league": "Greek Super League", "starts_on": "2026-09-05",
+      "parent_club": "FK Krasnodar", "through": "2027-06-30",
+      "source": "https://www.fckrasnodar.ru/team/news/object/?object_id=153858"
+    },
+    "tm-player-941867": {
+      "birth": "2004-02-10", "from_club": "Valencia CF", "from_league": "La Liga",
+      "to_club": "Excelsior", "to_league": "Eredivisie", "starts_on": "2026-08-08",
+      "parent_club": "Valencia CF", "through_season": "2026/27",
+      "source": "https://excelsiorrotterdam.nl/2026/08/excelsior-huurt-mario-dominguez-van-valencia-cf-mestalla-veel-goals-en-hard-werken-voor-het-team/"
+    },
+    "tm-player-670710": {
+      "birth": "2004-10-20", "to_club": "Casa Pia AC", "to_league": "Primeira Liga",
+      "from_club": "FC Alverca", "from_league": "Primeira Liga", "transfer_from_club": "Benfica",
+      "starts_on": "2026-07-21", "kind": "permanent_transfer",
+      "source": "https://www.slbenfica.pt/pt-pt/agora/noticias/2026/07/21/futebol-benfica-andre-gomes-transferencia-casa-pia"
+    },
+    "tm-player-357165": {
+      "birth": "1999-04-19", "from_club": "Oțelul Galați", "from_league": "Romanian SuperLiga",
+      "to_club": "Universitatea Craiova", "to_league": "Romanian SuperLiga", "starts_on": "2026-09-03",
+      "kind": "permanent_transfer",
+      "source": "https://www.ucv1948.ro/Joao-Lameira-la-Universitatea-Craiova-Pe-ce-perioada-a-semnat"
+    },
     "536694": {
       "birth": "2004-04-01", "from_club": "Crystal Palace", "from_league": "Premier League",
       "to_club": "Alverca", "to_league": "Primeira Liga", "starts_on": "2026-09-04", "through_season": "2026/27",
@@ -161,6 +203,17 @@
       "birth": "2007-08-11", "from_club": "Tottenham Hotspur", "from_league": "Premier League",
       "to_club": "1. FC Köln", "to_league": "Bundesliga", "starts_on": "2026-08-31", "through": "2027-06-30",
       "source": "https://www.tottenhamhotspur.com/news/1087833/mikey-joins-koln-on-loan"
+    }
+  },
+  "verified_pitch_fixture_aliases": {
+    "tm-player-357165": {
+      "birth": "1999-04-19", "canonical_id": "p_0uK9RA", "reported_id": "p_4XSwZq",
+      "club": "Universitatea Craiova", "league": "UEFA Conference League", "season": "2026/27",
+      "fixtures": {
+        "m_42kFUf": {"day": "2026-11-05", "opponent": "Egnatia", "source": "https://www.uefa.com/uefaconferenceleague/match/2050358--univ-craiova-vs-egnatia/lineups/"},
+        "m_0pAhUR": {"day": "2026-11-26", "opponent": "Brighton & Hove Albion", "source": "https://www.uefa.com/newsfiles/uefaeuropaconferenceleague/2027/2050368_FR.pdf"},
+        "m_0xpfP6": {"day": "2026-12-10", "opponent": "Kairat Almaty", "source": "https://www.uefa.com/uefaconferenceleague/match/2050390--kairat-almaty-vs-univ-craiova/lineups/"}
+      }
     }
   },
   "players": {

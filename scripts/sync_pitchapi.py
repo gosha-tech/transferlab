@@ -193,7 +193,9 @@ def team_norm(v):
        'cdsantaclara':'santaclara','cagliaricalcio':'cagliari','kaagent':'gent',
        'angerssco':'angers','gdestorilpraia':'estoril','estorilpraia':'estoril',
        'oudheverleeleuven':'ohleuven','1fcunionberlin':'unionberlin',
-       'vitoriadeguimaraes':'vitoriaguimaraes'}.get(v,v)
+       'vitoriadeguimaraes':'vitoriaguimaraes',
+       'rcdmallorca':'mallorca','udlaspalmas':'laspalmas',
+       'royalcharleroisportingclub':'sportingcharleroi','rcsportingcharleroi':'sportingcharleroi'}.get(v,v)
     for prefix in ('fc','cf','ac','sc'):
         if v.startswith(prefix) and len(v)>6:v=v[len(prefix):]
     for suffix in ('fc','cf','afc','sc'):
@@ -344,6 +346,15 @@ REJECTED_PLAYER_LINKS = {
     ('p_29uBW5', '475168'),  # Kyoto João Pedro
     ('p_0ymh8S', '475168'),  # Casa Pia João Pedro
     ('p_3MNk5l', '475168'),  # Grêmio João Pedro
+    ('p_2q4CXs', 'tm-player-1294052'),  # HamKam senior signing / Boavista academy João Barros
+    ('p_3TZ3o5', 'tm-player-1296876'),  # Andorra midfielder / Mallorca forward Marc Domènech
+    ('p_3wSjK2', 'tm-player-308989'),  # Burgos 1997 / Al-Riyadh 1992 Sergio González
+    ('p_1vCJaN', 'tm-player-526111'),  # Asteras left back 2001 / Vizela midfielder 2000 Alex Méndez
+    ('p_29xFOf', 'tm-player-608382'),  # Las Palmas defender 2005 / Alavés goalkeeper 2000 Adrián Rodríguez
+    ('p_2nvpAR', 'tm-player-670710'),  # Columbus midfielder 1993 / Casa Pia goalkeeper 2004 André Gomes
+    ('p_09rYFN', 'tm-player-814306'),  # Tijuana Mexican player / Baník's Colombian Pablo Ortiz
+    ('p_0IGUYL', 'tm-player-908936'),  # Rio Ave 1998 / Gil Vicente 2001 Zé Carlos
+    ('p_1teYIk', 'tm-player-911985'),  # Annecy midfielder / Charleroi goalkeeper Mohamed Koné
 }
 
 
