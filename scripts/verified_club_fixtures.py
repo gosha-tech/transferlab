@@ -69,7 +69,7 @@ def club_key(team):
     return None
 
 def inject(rows,players):
-    """Add a source-backed shield record to every player of both competing clubs.
+    """Attach Shield records without inferring non-participation from archived clubs.
 
     Return counts, for explicit audit. Existing match evidence is never replaced.
     """
@@ -79,15 +79,18 @@ def inject(rows,players):
     for p in players:
         club=club_key(p.get('team'))
         if club is None or p.get('league')!='Premier League':continue
+        participants=CITY if club=='city' else ARSENAL
+        identity=norm(p.get('name'))
+        appeared=identity in participants
+        # A July roster alone cannot establish membership at the August fixture.
+        if not appeared and p.get('origin')=='transfermarkt_archived_2026' and not p.get('clubSource'):
+            continue
         counters[club+'_players']+=1
         pid=str(p['id'])
         current=rows.setdefault('2026/27',{}).setdefault(pid,[])
         if any(str(r.get('id'))==SHIELD_ID for r in current):
             counters['existing']+=1
             continue
-        participants=CITY if club=='city' else ARSENAL
-        identity=norm(p.get('name'))
-        appeared=identity in participants
         played=1 if appeared else 0
         if played:counters[club+'_appearances']+=1
         else:counters['zero_appearances']+=1
@@ -119,7 +122,11 @@ def selftest():
     roster=[{'id':str(i),'team':'Manchester City','league':'Premier League','name':n}
          for i,n in enumerate(CITY_STARTERS+CITY_SUBS)]
     roster += [{'id':'not-played','team':'Manchester City','league':'Premier League','name':'Unused Player'}]
+    roster[0]['origin']='transfermarkt_archived_2026'
+    roster.append(dict(roster[-1],id='archive',origin='transfermarkt_archived_2026'))
     report=inject(d,roster)
+    assert 'archive' not in d['2026/27']
+    assert d['2026/27']['0'][0]['stats']['matches']==1
     assert report['city_players']==18 and report['city_appearances']==17
     assert report['zero_appearances']==1
     assert len(d['2026/27'])==18
