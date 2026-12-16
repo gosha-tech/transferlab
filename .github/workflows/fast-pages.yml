@@ -25,6 +25,8 @@ jobs:
         with:
           ref: main
       - name: Build from verified cached match snapshots (no provider calls)
+        env:
+          TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED: ${{ vars.TRANSFERLAB_TRAFFIC_ANALYTICS_ENABLED }}
         run: |
           python scripts/prepare.py
           python scripts/catalog_expansion.py --embed _site/index.html
@@ -33,7 +35,7 @@ jobs:
           python scripts/hidden_gems.py _site/index.html
           python scripts/account_build.py _site/index.html
           mkdir -p _site/assets _site/data
-          cp assets/site.css assets/site.js assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css _site/assets/
+          cp assets/site.css assets/site.js assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css assets/site_analytics.js _site/assets/
           cp data/live.json data/free_sources.json _site/data/
           for filename in pl_current.json commons_photos.json pitchapi.json; do
             if [ -f "data/$filename" ]; then cp "data/$filename" _site/data/; fi

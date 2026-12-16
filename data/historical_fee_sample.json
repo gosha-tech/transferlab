@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "purpose": "Hand-verified sample for checking historical market and forecast matching",
+  "deals": [
+    {
+      "event_id": "sancho-2021",
+      "tm_player_id": "401173",
+      "from_club": "Borussia Dortmund",
+      "to_club": "Manchester United",
+      "date": "2021-07-23",
+      "announcement_date": "2021-07-01",
+      "deal_kind": "permanent",
+      "reported_fee_eur_m": 85,
+      "fee_status": "audited_fixed_consideration",
+      "fee_source": "https://report.bvb.de/annual-report/2020-2021/consolidated-financial-statements/notes-to-the-consolidated-financial-statements/other-disclosures/events-after-the-end-of-the-reporting-period.html",
+      "announcement_source": "https://www.manutd.com/en/news/man-utd-statement-on-transfer-of-jadon-sancho-from-borussia-dortmund",
+      "official_source": "https://www.manutd.com/en/news/statement-man-utd-complete-transfer-of-jadon-sancho-from-borussia-dortmund"
+    },
+    {
+      "event_id": "aubameyang-2022",
+      "tm_player_id": "58864",
+      "from_club": "FC Barcelona",
+      "to_club": "Chelsea FC",
+      "date": "2022-09-01",
+      "deal_kind": "permanent",
+      "reported_fee_eur_m": 12,
+      "fee_status": "club_disclosed_guaranteed_fee",
+      "fee_source": "https://www.fcbarcelona.com/en/news/2759749/pierre-emerick-aubameyang-leaves-for-chelsea",
+      "official_source": "https://www.fcbarcelona.com/en/news/2759749/pierre-emerick-aubameyang-leaves-for-chelsea"
+    },
+    {
+      "event_id": "bellingham-2023",
+      "tm_player_id": "581678",
+      "from_club": "Borussia Dortmund",
+      "to_club": "Real Madrid",
+      "date": "2023-06-14",
+      "announcement_date": "2023-06-07",
+      "deal_kind": "permanent",
+      "reported_fee_eur_m": 103,
+      "fee_status": "club_disclosed_guaranteed_fee",
+      "fee_source": "https://aktie.bvb.de/news/jude-bellingham-close-to-move-to-real-madrid/c4ab8fb5-f463-400f-abbe-9dff8628a6b7",
+      "announcement_source": "https://aktie.bvb.de/news/jude-bellingham-close-to-move-to-real-madrid/c4ab8fb5-f463-400f-abbe-9dff8628a6b7",
+      "official_source": "https://www.realmadrid.com/en-US/news/club/announcements/official-announcement-bellingham"
+    },
+    {
+      "event_id": "kessie-2023",
+      "tm_player_id": "294808",
+      "from_club": "FC Barcelona",
+      "to_club": "Al-Ahli SC",
+      "date": "2023-08-09",
+      "deal_kind": "permanent",
+      "reported_fee_eur_m": 12.5,
+      "fee_status": "club_disclosed_guaranteed_fee",
+      "fee_source": "https://www.fcbarcelona.com/en/news/3621056/kessie-transfer-to-al-ahli-sc-agreed",
+      "official_source": "https://www.fcbarcelona.com/en/news/3621056/kessie-transfer-to-al-ahli-sc-agreed"
+    }
+  ]
+}

@@ -82,6 +82,7 @@ def convert(row):
         pass
     return out
 def map_profiles(players,rows):
+    from player_identity import identity_conflict, same_birth, same_provider_id
     candidates=defaultdict(list)
     for row in rows:
         name=normalize(row.get('name'))
@@ -90,7 +91,7 @@ def map_profiles(players,rows):
     result={}; skipped=0
     for p in players:
         name=normalize(p.get('name'))
-        options=candidates.get(name,[])
+        options=[r for r in candidates.get(name,[]) if not identity_conflict(p,r)]
         if not options:continue
         # Exact name + exact club is safer. With a single unique recent profile,
         # accept identity but DO NOT replace an archive club with the dataset club.
@@ -98,7 +99,8 @@ def map_profiles(players,rows):
         matches=[r for r in options if normalize(r.get('current_club_name'))==club and club]
         if len(matches)==1:
             row=matches[0];confidence='name+club'
-        elif len(options)==1 and not matches:
+        elif (len(options)==1 and not matches and
+              (same_birth(p,options[0]) or same_provider_id(p,options[0]))):
             row=options[0];confidence='unique-name-only'
         else:
             skipped+=1;continue
@@ -120,11 +122,12 @@ def load_rows(source):
     with gzip.GzipFile(fileobj=io.BytesIO(raw)) as z:
         return list(csv.DictReader(io.TextIOWrapper(z,encoding='utf-8-sig')))
 def enrich(players,cache):
+    from player_identity import identity_conflict
     mapped={str(k):v for k,v in (cache.get('profiles') or {}).items() if isinstance(v,dict)}
     count=0
     for p in players:
         fields=mapped.get(str(p.get('id'))) or {}
-        if fields:
+        if fields and not identity_conflict(p,fields):
             for k in ('birth','height','foot','source_url','archive_as_of','match_confidence'):
                 if fields.get(k) is not None and not p.get(k):p[k]=fields[k]
             if fields.get('contract_until_archive'):

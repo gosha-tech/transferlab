@@ -3,6 +3,7 @@
 from pathlib import Path
 from zipfile import ZipFile
 import re,json,collections
+from sync_pitchapi import read_cache
 
 ROOT=Path(__file__).resolve().parents[1]
 html=ZipFile(ROOT/'TransferLab_RESTORED_2026-11-16.zip').read('index.html').decode('utf-8')
@@ -54,8 +55,8 @@ for k in root.keys():
     if any(x in k.lower() for x in ('formula','model','index','season','weight','market')):
         v=root[k];print(k,str(v)[:650])
 pitchfile=ROOT/'data/pitchapi.json'
-if pitchfile.exists():
-    pitch=json.loads(pitchfile.read_text())
+if pitchfile.exists() or pitchfile.with_suffix('.json.gz').exists():
+    pitch=read_cache(pitchfile)
     print('=== PitchAPI fresh cache status ===')
     print('updated_at',pitch.get('updated_at'),'configured',pitch.get('key_configured'),
           'matches',len(pitch.get('matches') or {}),'coverage',pitch.get('season_player_coverage'),

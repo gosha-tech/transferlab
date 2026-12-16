@@ -2,6 +2,7 @@
 """Build TransferLab from the user's uploaded ZIP; preserve sourced football data."""
 from pathlib import Path
 from zipfile import ZipFile
+from catalog_expansion import LEAGUES
 import re,json,shutil
 archive=Path('TransferLab_RESTORED_2026-11-16.zip')
 out=Path('_site')
@@ -13,6 +14,76 @@ def replace_between(s,start,end,new):
     if a<0 or b<0:raise RuntimeError('Missing code section '+start)
     return s[:a]+new+s[b:]
 with ZipFile(archive) as z:s=z.read('index.html').decode('utf-8')
+s=replace_between(s, '  const ELITE_CLUBS=', '  const clamp=', '')
+s=replace_between(s, '  function clubLevel(', '  function manualValueFloor(', '''  function clubLevel(p){
+    return ROOT.clubTiersById?.[p.clubId] ?? 'standard';
+  }
+''')
+s=replace_between(s, '  const normalizeLeague=', '  const playerMatchKey=', r'''  const knownLeagueLabels=new Map(KNOWN_LEAGUE_PAIRS);
+  const normalizeLeague=value=>{
+    const label=String(value||'').trim().replace(/\s+/g,' ').toLowerCase();
+    const sourceLabels=new Map([
+      ['eng premier league','Premier League'], ['es la liga','La Liga'],
+      ['de bundesliga','Bundesliga'], ['it serie a','Serie A'], ['fr ligue 1','Ligue 1'],
+    ]);
+    const catalogMatch=ROOT.leagueCatalog.find(league=>league.toLowerCase()===label);
+    return sourceLabels.get(label) ?? catalogMatch ?? knownLeagueLabels.get(label) ?? null;
+  };
+'''.replace('KNOWN_LEAGUE_PAIRS', json.dumps([(name.lower(), name) for name in LEAGUES.values()],
+                                            ensure_ascii=False)))
+s=replace_between(s, '  function findMatchingPlayer(', '  function initSeedStats(){', r'''  function birthEvidence(row){
+    const fields=[row.birth,row.dob,row.birth_date,row.date_of_birth];
+    return new Set(fields.map(value=>String(value||'').slice(0,10)).filter(value=>{
+      if(!/^\d{4}-\d\d-\d\d$/.test(value))return false;
+      const parsed=new Date(value+'T00:00:00Z');
+      return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===value;
+    }));
+  }
+  function findMatchingPlayer(name,team,league,evidence){
+    if(!league)return null;
+    const key=playerMatchKey(name,team,league);
+    const exact=players.filter(p=>playerMatchKey(p.name,p.team,p.league)===key);
+    const candidates=exact.filter(p=>{
+      const dates=birthEvidence(p), input=birthEvidence(evidence);
+      const oldId=String(p.sofaId||''), incoming=String(evidence.sofaId||'');
+      if(new Set([...dates,...input]).size>1||(oldId&&incoming&&oldId!==incoming))return false;
+      return dates.size===1&&input.size===1||Boolean(oldId&&oldId===incoming);
+    });
+    return candidates.length===1?candidates[0]:null;
+  }
+''')
+s=replace_between(s, '  function initSeedStats(){', '\n  function ', '''  function initSeedStats(){
+    for(const link of ROOT.archiveSeedObservations?.rows||[]){
+      if(link.status!=='linked'||!link.use_for_fallback)continue;
+      const record=ROOT.sampleStats25_26?.[link.row_index];
+      const p=playerMap.get(link.player_id);
+      if(record&&p&&!statsBySeason['2025/26'][p.id]){
+        statsBySeason['2025/26'][p.id]={...record,xg:null,xa:null,tackles:null,recoveries:null,
+          clean_sheets:null,source:'cross5',gw:null};
+      }
+    }
+  }\n''')
+s=change(s,'let p=findMatchingPlayer(name,team,league);',
+  "const p=findMatchingPlayer(name,team,league,{birth:read(row,'DOB')||read(row,'Date of birth')});")
+s=change(s,"if(!p){p=addExternalPlayer({name,team,league,pos,age:parseInt(read(row,'Age'),10)||null});created++;}",
+         'if(!p)continue;')
+s=replace_between(s,'  function matchMasterPlayer(', '  function compactMasterCsv(', '')
+s=change(s,"age:masterNum(pick(r,['age','fb_age'])),",
+         "age:masterNum(pick(r,['age','fb_age'])), birth:pick(r,['birth','dob','birth_date','date_of_birth']),")
+master_start='      let p=matchMasterPlayer(rec.name,league,rec.team);'
+master_end="      if(!p.team || seasonRank(season)>seasonRank(p.season)){p.team=rec.team;p.league=league;p.season=season;}"
+s=replace_between(s,master_start,master_end,
+  '      const p=findMatchingPlayer(rec.name,rec.team,league,rec);\n      if(!p)continue;\n')
+s=replace_between(s, '  function canonicalPos(value){', '  function applyPlayerFixes', r'''  function canonicalPos(value){
+    const tokens=String(value||'').toUpperCase().match(/[A-Z]+/g)||[];
+    const has=(...labels)=>labels.some(label=>tokens.includes(label));
+    if(has('GK','GOALKEEPER'))return 'Goalkeeper';
+    if(has('FW','FORWARD'))return 'Forward';
+    if(has('MF','MIDFIELDER'))return 'Midfielder';
+    if(has('DF','DEFENDER'))return 'Defender';
+    return value||'Unknown';
+  }
+''')
 m=re.search(r'<script id="embeddedData" type="application/json">(.*?)</script>',s,re.S)
 if not m:raise RuntimeError('Embedded registry missing')
 d=json.loads(m.group(1))
@@ -39,6 +110,9 @@ s=s[:m.start(1)]+json.dumps(d,ensure_ascii=False,separators=(',',':')).replace('
 s=re.sub(r'<title>.*?</title>','<title>TransferLab — футбол и аналитика</title>',s,count=1)
 s=change(s,'</head>','<link rel="stylesheet" href="assets/site.css">\n<link rel="stylesheet" href="assets/feedback.css">\n<meta name="theme-color" content="#071321">\n</head>')
 s=change(s,'</body>','<script src="assets/site.js" defer></script>\n<script src="assets/feedback.js" defer></script>\n</body>')
+root_parse = "  const ROOT = JSON.parse(document.getElementById('embeddedData').textContent);"
+s = change(s, root_parse, root_parse +
+    "\n  window.transferLabSiteData = {freeMatchResults: ROOT.freeMatchResults, siteBuiltAtUTC: ROOT.siteBuiltAtUTC};")
 s=change(s,'<section id="viewCatalog" class="hidden">','<section id="viewCatalog" class="hidden"><div class="quality-note">Архивная база · данные не обновляются в реальном времени · клубы и контракты могут измениться.</div>')
 s=change(s,'<span class="pill" id="visibleCount">0</span>','<select id="sortBy" class="filter" aria-label="Сортировка"><option value="name">По алфавиту</option><option value="position">По позиции</option><option value="minutes">По минутам</option></select><span class="pill" id="visibleCount">0</span>')
 # Describe the actual number of leagues instead of the older five-league scope.

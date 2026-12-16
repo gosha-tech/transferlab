@@ -14,6 +14,20 @@ import hidden_gems as gems
 class HiddenGemsTests(unittest.TestCase):
     TODAY = dt.date(2026, 11, 22)
 
+    def test_current_evidence_date_belongs_to_counted_minutes(self):
+        row = {'id': 1, 'source': 'pitchapi_partial', 'source_as_of': '2026-11-12',
+               'stats': {'minutes': 450, 'matches': 5}}
+        rows = [row, dict(row, source_as_of='2026-11-20', stats={'minutes': 90, 'matches': 1}),
+                dict(row, last_match_date='2026-11-23'),
+                dict(row, source_as_of='2026-11-23', last_match_date='2026-11-21'),
+                dict(row, source_as_of='2026-11-21', last_match_date='2026-09-01')]
+        root = {'players': [{'id': 'p'}], 'liveTournamentStats': {'2026/27': {'p': rows}}}
+        expected = {'minutes': 450, 'as_of': '2026-11-12', 'club_as_of': None}
+        self.assertEqual(gems.current_stat_evidence(root, self.TODAY)['p'], expected)
+        rows.append(dict(row, as_of='2026-11-13', source_as_of=None))
+        expected['as_of'] = '2026-11-13'
+        self.assertEqual(gems.current_stat_evidence(root, self.TODAY)['p'], expected)
+
     def test_archived_market_signal_cannot_use_future_index(self):
         js=(pathlib.Path(__file__).resolve().parents[1]/'assets'/'hidden_gems.js').read_text(encoding='utf-8')
         start=js.index('    // Dated archival screening.')
@@ -96,7 +110,7 @@ class HiddenGemsTests(unittest.TestCase):
         self.assertEqual(len(embedded['players']),1)
         self.assertEqual(embedded['hiddenGemsMarket'],{})
         self.assertEqual(embedded['marketHistory5Y'],root['marketHistory5Y'])
-        self.assertEqual(report['young_players_with_450_current_minutes'],1)
+        self.assertEqual(report['young_players_with_450_current_minutes'],0)
         self.assertEqual(report['with_fresh_value_under_15m_and_450_minutes'],0)
         with self.assertRaises(RuntimeError):
             gems.inject(built,self.TODAY)

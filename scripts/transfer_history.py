@@ -12,7 +12,9 @@ import json
 import pathlib
 import re
 from player_competitions import norm
+from player_identity import identity_conflict
 from sync_pitchapi import team_norm
+from snapshot_storage import read_snapshot
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MANIFEST=ROOT/'data'/'verified_transfers.json'
@@ -21,7 +23,7 @@ PROFILES=ROOT/'data'/'profile_enrichment.json'
 
 def load(path):
     try:
-        return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+        return read_snapshot(path)
     except (OSError,ValueError):
         return {}
 
@@ -52,7 +54,9 @@ def before_transfer(history,pid,deal_date,from_club,max_age_days=45):
             winner={'as_of':captured,'eur_m':round(float(amount),2),
                 'model_version':str(snapshot.get('model_version') or 'undated-model'),
                 'model_commit':str(snapshot.get('model_commit') or ''),
-                'rating_index':prediction.get('index')}
+                'rating_index':prediction.get('index'),
+                'role':prediction.get('role'),'league':prediction.get('league'),
+                'age':prediction.get('age')}
     return winner
 
 def attach(players,transfers,history,profiles,now=None):
@@ -79,7 +83,8 @@ def attach(players,transfers,history,profiles,now=None):
             named=by_name.get(norm(name),[])
             if len(named)==1 and team_norm(named[0].get('team'))==team_norm(item.get('to_club')):
                 candidates=named
-        if len(candidates)!=1 or norm(candidates[0].get('name'))!=norm(name):
+        if (len(candidates)!=1 or norm(candidates[0].get('name'))!=norm(name) or
+                identity_conflict(candidates[0],item)):
             rejected+=1;continue
         player=candidates[0]
         event_day=day(item.get('date'))
@@ -94,11 +99,17 @@ def attach(players,transfers,history,profiles,now=None):
             not source.startswith('https://') or not official.startswith('https://') or
             item.get('status')!='completed'):
             rejected+=1;continue
-        previous=before_transfer(history,player['id'],event_day,from_club)
+        announced=day(item.get('announcement_date'))
+        cutoff=min(event_day,announced) if announced else event_day
+        previous=before_transfer(history,player['id'],cutoff,from_club)
         results.setdefault(str(player['id']),[]).append({
             'event_id':str(item.get('id') or ''),
             'date':event_day,'from_club':from_club,'to_club':to_club,
             'reported_fee_eur_m':round(float(fee),2),
+            'deal_kind':str(item.get('deal_kind') or ''),
+            'announcement_date':announced,
+            'cutoff_evidence':item.get('cutoff_evidence'),
+            'market_benchmark':item.get('market_benchmark'),
             'fee_status':str(item.get('fee_status') or 'reported'),
             'fee_qualifier':str(item.get('fee_qualifier') or ''),
             'fee_source':source,'official_source':official,

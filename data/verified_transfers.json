@@ -2,6 +2,7 @@
   "schema_version": 1,
   "as_of": "2026-11-22",
   "methodology": "Fees from published reports are NOT club-certified accounting prices. Stored valuation snapshots must predate deal to qualify as pre-transfer predictions.",
+  "winter_2027_observations": [],
   "transfers": [
     {
       "id": "summerville-2026-07-24",

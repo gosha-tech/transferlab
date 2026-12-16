@@ -1,6 +1,13 @@
 name: Verify TransferLab code and season aggregation
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/**
+      - assets/**
+      - data/**
+      - .github/workflows/verify.yml
   push:
     branches: [main]
     paths:
@@ -13,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: transferlab-verification
+  group: transferlab-verification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,8 +28,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
       - name: Validate Python source and provider parsers
         run: |
           python -m compileall -q scripts
@@ -48,9 +53,9 @@ jobs:
           python scripts/enrich_profiles.py --self-test
           python scripts/import_historical_appearances.py --self-test
           python scripts/commons_photos.py --self-test
-      - name: Build from verified snapshots (refresh only if cache schema changed)
+          python scripts/research_11footy.py --self-test
+      - name: Build from checked-in provider snapshots
         run: |
-          python scripts/catalog_expansion.py --download
           python scripts/prepare.py
           python scripts/catalog_expansion.py --embed _site/index.html
           python scripts/enrich_profiles.py
@@ -73,6 +78,8 @@ jobs:
           python scripts/audit_match_consistency.py --self-test
           python scripts/audit_match_consistency.py
           python scripts/forecast_backtest.py _site/index.html
+          python scripts/test_scouting_export.py
+          python scripts/scouting_export.py --summary _site/data/scouting-coverage.json
           python - <<'PY'
           import re,pathlib,json
           html=pathlib.Path('_site/index.html').read_text(encoding='utf-8')
@@ -82,6 +89,11 @@ jobs:
           assert pathlib.Path('_site/data/coverage.json').exists()
           print('Verified player-season coverage and unique registry')
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scouting-coverage
+          path: _site/data/scouting-coverage.json
+          if-no-files-found: error
       - name: Check market chart template and current price model
         run: python scripts/diagnose_source.py
       - name: Inspect catalog card data and contract wiring
@@ -91,7 +103,7 @@ jobs:
       - name: Check current-season player profiles in Chromium
         run: |
           mkdir -p _site/assets
-          cp assets/site.js assets/site.css assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css _site/assets/
+          cp assets/site.js assets/site.css assets/hidden_gems.js assets/hidden_gems.css assets/account.js assets/account.css assets/site_analytics.js assets/feedback.js assets/feedback.css _site/assets/
           python -m pip install --quiet playwright==1.56.0
           python scripts/smoke.py
       - name: JavaScript syntax

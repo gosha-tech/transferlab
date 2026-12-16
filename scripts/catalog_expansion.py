@@ -13,6 +13,7 @@ from datetime import date,datetime,timezone
 from pathlib import Path
 import argparse,csv,gzip,io,json,re,unicodedata,urllib.request
 from zipfile import ZipFile
+from import_historical_appearances import add_complete_count
 
 ROOT=Path(__file__).resolve().parents[1]
 CACHE=ROOT/'data'/'catalog_expansion.json'
@@ -138,14 +139,17 @@ def aggregate(profiles, rows):
         bucket=totals[pid].setdefault((season,comp),
                    {'id':'tm-'+comp,'name':LEAGUES.get(comp,comp),
                     'source':'historical_appearances','source_as_of':'2026-06-28',
+                    'last_match_date':day.isoformat(),
                     'stats':{'matches':0,'minutes':0,'goals':0,'assists':0,
                              'yellow_cards':0,'red_cards':0}})
+        bucket['last_match_date']=max(bucket['last_match_date'],day.isoformat())
         stats=bucket['stats']
         stats['matches']+=1
-        for dst,src in (('minutes','minutes_played'),('goals','goals'),
-                        ('assists','assists'),('yellow_cards','yellow_cards'),
+        for dst,src in (('minutes','minutes_played'),('yellow_cards','yellow_cards'),
                         ('red_cards','red_cards')):
             stats[dst]+=numeric(a.get(src))
+        for metric in ('goals','assists'):
+            stats[metric]=add_complete_count(stats[metric],a.get(metric))
     return totals
 def select(profiles, totals, limit=MAX_NEW, exclude_tm=None, exclude_names=None):
     eligible=[]
@@ -355,7 +359,9 @@ def selftest():
     assert len(data['players'])==2
     season=data['by_season']['2025/26']['tm-player-1'][0]
     assert season['stats']['minutes']==540
-    assert season['stats']['goals']==2
+    assert season['stats']['goals'] is None and season['stats']['assists'] is None
+    complete=aggregate({'1':one},appearances[:2])['1']['2025/26','NL1']['stats']
+    assert complete['goals']==2 and complete['assists']==1 and complete['matches']==1
     assert season['stats']['matches']==6
     assert len({p['id'] for p in data['players']})==len(data['players'])
     assert data['players'][0]['archiveLastSeasonMinutes']==540

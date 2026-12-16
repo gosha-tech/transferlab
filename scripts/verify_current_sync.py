@@ -42,7 +42,7 @@ def classify(snapshots, outcomes, start, now):
     published = instant(pl.get('published_at'))
     year = now.year - (now.month < 7)
     season = f'{year}/{(year + 1) % 100:02d}'
-    pitch_ok = (in_run(pitch.get('updated_at'), start, now) and
+    pitch_ok = (in_run(pitch.get('current_retrieval_at'), start, now) and
                 current_match(pitch.get('latest_current_match'), now) and
                 bool(pitch.get('current_reports_verified')))
     pl_ok = (in_run(pl.get('retrieved_at'), start, now) and published is not None and
@@ -55,6 +55,7 @@ def classify(snapshots, outcomes, start, now):
                live.get('season_year') == year and bool(live.get('updated_competitions')))
     rows = {
         'pitchapi': {'snapshot_as_of': pitch.get('updated_at'),
+                     'retrieved_at': pitch.get('current_retrieval_at'),
                      'recent_match_as_of': pitch.get('latest_current_match'),
                      'verified_match_reports': pitch.get('current_reports_verified'),
                      'changed_match_reports': pitch.get('current_reports_changed'),
@@ -90,7 +91,7 @@ def selftest():
     now = datetime(2026, 12, 8, 20, 20, tzinfo=timezone.utc)
     start = now - timedelta(hours=1)
     today = now.isoformat()
-    pitch = {'updated_at': today, 'current_reports_verified': 3,
+    pitch = {'updated_at': today, 'current_retrieval_at': today, 'current_reports_verified': 3,
              'latest_current_match': '2026-12-07'}
     pl = {'retrieved_at': today, 'published_at': '2026-12-06T10:00:00',
           'season': '2026/27', 'matched_players': 250,
@@ -115,19 +116,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--provider-reports', type=Path)
     args = parser.parse_args()
     if args.self_test:
         selftest()
         return
     start = instant(os.environ.get('REFRESH_STARTED_AT'))
-    if start is None or args.output is None:
-        parser.error('REFRESH_STARTED_AT and --output are required')
+    if start is None or args.output is None or args.provider_reports is None:
+        parser.error('REFRESH_STARTED_AT, --output and --provider-reports are required')
+    from snapshot_storage import read_snapshot
     snapshots = {}
     for name, filename in zip(PLAYER_PROVIDERS, ('pitchapi', 'pl_current', 'live')):
         path = DATA / (filename + '.json')
-        snapshots[name] = json.loads(path.read_bytes()) if path.is_file() else {}
-    outcomes = {name: os.environ.get(name.upper() + '_OUTCOME', 'not_run')
-                for name in PLAYER_PROVIDERS + AUXILIARY_PROVIDERS}
+        try:
+            snapshots[name] = read_snapshot(path)
+        except FileNotFoundError:
+            snapshots[name] = {}
+    outcomes = {}
+    for name, provider in zip(PLAYER_PROVIDERS + AUXILIARY_PROVIDERS,
+                              ('pitch','pl','api','free','photos','contracts','lineups')):
+        result = args.provider_reports / (provider + '.json')
+        if result.is_file():
+            reported = json.loads(result.read_bytes()).get('result')
+            outcomes[name] = 'success' if reported in ('updated','unchanged') else 'failure'
     report = classify(snapshots, outcomes, start, datetime.now(timezone.utc))
     body = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     args.output.parent.mkdir(parents=True, exist_ok=True)

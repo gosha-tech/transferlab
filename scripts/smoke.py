@@ -9,6 +9,8 @@ import shutil
 import threading
 import json
 import time
+from hashlib import sha256
+from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -24,7 +26,8 @@ def main():
     url='http://127.0.0.1:'+str(server.server_port)
     screenshot=pathlib.Path('smoke_screenshots');screenshot.mkdir(exist_ok=True)
     errors=[]
-    chrome=shutil.which('google-chrome') or shutil.which('chromium') or shutil.which('chromium-browser')
+    chrome=(os.getenv('TRANSFERLAB_CHROMIUM') or shutil.which('google-chrome')
+            or shutil.which('chromium') or shutil.which('chromium-browser'))
     with sync_playwright() as playwright:
         options={'headless':True,'args':['--no-sandbox','--disable-dev-shm-usage']}
         if chrome:options['executable_path']=chrome
@@ -43,20 +46,166 @@ def main():
         static_context.close()
         print('Hidden Gems first paint without JavaScript PASS')
         page=browser.new_page(viewport={'width':1440,'height':900})
+        page.add_init_script("""(() => {
+          const parse = JSON.parse;
+          window.transferLabEmbeddedParseCount = 0;
+          JSON.parse = function(text, ...args) {
+            const value = parse.call(this, text, ...args);
+            if (Array.isArray(value?.players) && value?.liveTournamentStats
+                && typeof text === 'string' && text.length > 1000000) {
+              window.transferLabEmbeddedParseCount += 1;
+            }
+            return value;
+          };
+        })()""")
         started=time.perf_counter()
         page.on('pageerror',lambda error:errors.append(str(error)))
         page.route('**/*',lambda route: route.abort() if route.request.url.startswith(('https://','http://')) and '127.0.0.1' not in route.request.url else route.continue_())
         page.goto(url,wait_until='domcontentloaded',timeout=25000)
         page.locator('#pName').wait_for(timeout=15000)
+        parse_count=page.evaluate('window.transferLabEmbeddedParseCount')
+        assert parse_count==1, ('The catalogue payload must be parsed once at startup', parse_count)
         # Measure the entire model, not just the rendered first page of cards.
         # Do this before UI checks so a later UI regression cannot hide gaps.
         from capture_forecasts import publish_coverage
         census=page.evaluate('window.transferLabForecastExport(true)')
         coverage=publish_coverage(census)
-        registered=page.evaluate("JSON.parse(document.querySelector('#embeddedData').textContent).players.length")
+        from audit_coverage import load_site
+        with (root/'data'/'player_model_coverage.csv').open(encoding='utf-8',newline='') as exported:
+            import csv
+            export_ids=[row['id'] for row in csv.DictReader(exported)]
+        registry=load_site(root/'index.html')
+        registry_ids=[str(p['id']) for p in registry['players']]
+        browser_ids=[str(row['id']) for row in census['census']]
+        for label, ids in (('HTML',registry_ids),('browser',browser_ids),('export',export_ids)):
+            assert len(ids)==len(set(ids)),('Duplicate player IDs',label)
+            assert set(registry_ids)==set(ids),('Player ID mismatch',label,
+                sorted(set(ids)-set(registry_ids))[:20],sorted(set(registry_ids)-set(ids))[:20])
+        # Dot's independently frozen ID list, including the archive-only profiles.
+        assert len(registry_ids)==10557
+        assert sha256(('\n'.join(sorted(registry_ids))+'\n').encode()).hexdigest()==(
+            '818a66a086c4267604574ccda7f4e4bdf190187109ec2174310222f33b137772')
+        link_rows=registry['archiveSeedObservations']['rows']
+        with ZipFile('TransferLab_RESTORED_2026-11-16.zip') as archive:
+            html=archive.read('index.html').decode('utf-8')
+        original=json.loads(re.search(r'<script id="embeddedData" type="application/json">(.*?)</script>',html,re.S)[1])
+        raw=registry['sampleStats25_26']
+        assert len(raw)==48 and raw==original['sampleStats25_26']
+        assert [row['row_index'] for row in link_rows]==list(range(len(registry['sampleStats25_26'])))
+        assert all(row['status'] in {'linked','unresolved','rejected'} and row['reason'] for row in link_rows)
+        assert {row['player_id'] for row in link_rows if row['status']=='linked'} <= set(registry_ids)
+        unresolved={(raw[link['row_index']]['name'],raw[link['row_index']]['team'])
+                    for link in link_rows if link['status']=='unresolved'}
+        assert {('Himad Abdelli','Angers'),('Julen Agirrezabala','Valencia'),
+                ('Tosin Adarabioyo','Chelsea'),('Vasilije Adžić','Juventus')} <= unresolved,unresolved
+        linked=[link for link in link_rows if link['status']=='linked']
+        assert len(linked)==16 and len(unresolved)==32
+        for link in linked:
+            if link['reason']=='reviewed_club_membership':
+                assert link['evidence_url'].startswith('https://')
+            else:
+                # With the frozen rows, the only other links are each profile's
+                # original standalone archive observation.
+                assert link['player_id'].startswith('archive-'),link
+        checked_metrics=0
+        for season,pool in registry['liveIndexStats'].items():
+            for pid,stats in pool.items():
+                events=registry['liveTournamentStats'][season][pid]
+                for metric in ('goals','assists'):
+                    observed=[row['stats'][metric] for row in events if row['stats'].get(metric) is not None]
+                    assert stats.get(metric)==(sum(observed) if observed else None),(season,pid,metric)
+                    checked_metrics+=bool(observed)
+        print('Archive preservation and absolute goal/assist totals PASS',checked_metrics)
+        registered=len(registry_ids)
         assert coverage['players']==registered,('Model census incomplete',coverage['players'],registered)
         assert coverage['with_valuation']<=coverage['with_index']<=registered
         assert census['errors']==0,('Unexpected player model exceptions',census['errors'])
+        # The same canonical club and model inputs must produce the same index
+        # and unrounded estimate with a different display label.
+        club_replay=page.evaluate("""() => {
+          const api=window.TransferLabTest;
+          const p=api.players.find(player=>String(player.id)==='494595');
+          const original=api.pricedPlayer(p);
+          const changed=api.pricedPlayer({...p,team:'  LIVERPOOL FC  '});
+          return { clubId:p.clubId, first:[original.index.score, original.rawEstimate, original.estimate],
+            second:[changed.index.score, changed.rawEstimate, changed.estimate] };
+        }""")
+        assert club_replay['clubId'] and club_replay['first']==club_replay['second'],club_replay
+        assert club_replay['first'][0] is not None and club_replay['first'][2] is not None,club_replay
+        current_stats=registry['liveTournamentStats']['2026/27']
+        current_index=registry['liveIndexStats']['2026/27']
+        for pid,league,club,games,minutes,goals,excluded in (
+            ('457569','Premier League','Bournemouth',14,1260,0,('Serbian SuperLiga',)),
+            ('561245','Premier League','Bournemouth',1,74,0,('La Liga','Segunda División')),
+            ('tm-player-671145','Russian Premier League','PFK CSKA Moskva',1,90,0,('K League 1',)),
+            ('tm-player-257062','La Liga','Rayo Vallecano',7,384,1,('Segunda División',)),
+            ('tm-player-91059','Saudi Pro League','Al-Khaleej Club (Saihat)',9,704,5,('Premier League',)),
+        ):
+            registered_player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert registered_player['team']==club,(pid,registered_player['team'])
+            assert set(excluded).isdisjoint(x['name'] for x in current_stats[pid]),(pid,current_stats[pid])
+            domestic=next(x['stats'] for x in current_stats[pid] if x['name']==league)
+            assert domestic['matches']>=games and domestic['minutes']>=minutes and domestic['goals']>=goals,(pid,domestic)
+        for pid,league,club in (('470313','Serie A','Juventus'),('499721','Bundesliga','1. FC Köln')):
+            player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert player['team']==club,(pid,player['team'])
+            assert any(x['name']==league and x['stats']['minutes']>0 for x in current_stats[pid])
+            assert any(x['name']=='Premier League' and x.get('verified_previous_club') and
+                       x['stats']['minutes']>0 for x in current_stats[pid])
+        # Positive controls from the same frozen snapshot used for the namesakes.
+        for pid,club,league,minimums in (
+            ('220566','Barcelona','La Liga',{'140':(14,927),'2':(5,338)}),
+            ('206915','Inter','Serie A',{'135':(8,323),'2':(2,111)}),
+            ('232905','Birmingham City','EFL Championship',{'eng-2':(16,1118)}),
+            ('536694','Alverca','Primeira Liga',{'94':(9,204)}),
+            ('tm-player-337799','CD Santa Clara','Primeira Liga',{'94':(11,832)}),
+        ):
+            player=next(p for p in registry['players'] if str(p['id'])==pid)
+            assert (player['team'],player['league'])==(club,league),(pid,player['team'],player['league'])
+            for competition,(matches,minutes) in minimums.items():
+                rows=[r['stats'] for r in current_stats[pid] if str(r['id'])==competition]
+                assert len(rows)==1 and rows[0]['matches']>=matches and rows[0]['minutes']>=minutes,(pid,rows)
+        hull=[r for r in current_stats['232905'] if str(r['id'])=='39']
+        assert len(hull)==1 and hull[0]['verified_previous_club']
+        assert (hull[0]['stats']['matches'],hull[0]['stats']['minutes'])==(2,50),hull
+        millar_birmingham=next(r['stats'] for r in current_stats['232905'] if str(r['id'])=='eng-2')
+        assert millar_birmingham['goals']>=5 and millar_birmingham['assists']>=4
+        for pid,goals,assists in (('536694',1,0),('tm-player-337799',0,0),('561245',1,0),('477424',1,5)):
+            assert current_index[pid]['goals']>=goals and current_index[pid]['assists']>=assists,(pid,current_index[pid])
+        assert not any(r['name']=='Brasileirão' for r in
+                       registry['liveTournamentStats'].get('2026',{}).get('tm-player-337799',[]))
+        assert not any(r['name']=='EFL Championship' for r in current_stats.get('115556',[]))
+        yalco=[r for r in current_stats['611695'] if str(r['id'])=='39']
+        assert len(yalco)==1 and yalco[0]['stats']['minutes']>=322,yalco
+        zé=next(r for r in current_stats['tm-player-879236'] if str(r['id'])=='94')
+        assert zé['stats']['minutes']>=855 and not any(r['name']=='Brasileirão' for r in
+                       registry['liveTournamentStats'].get('2026',{}).get('tm-player-879236',[]))
+        for pid in ('220566','206915'):
+            assert not any(str(r['id'])=='39' for r in current_stats[pid]),(pid,current_stats[pid])
+        for pid,name,goals,assists in (('223094','Haaland',19,0),('448047','Fernández',4,1)):
+            page.evaluate('(pid) => window.TransferLabTest.choosePlayer(pid)',pid)
+            assert name in page.locator('#pName').inner_text()
+            for metric,selector,minimum in (('goals','#statGoals',goals),('assists','#statAssists',assists)):
+                shown=page.locator(selector).inner_text().strip()
+                assert current_index[pid][metric]>=minimum and int(shown.lstrip('≥ '))>=minimum,(pid,metric,shown)
+            if pid=='223094':
+                assert current_index[pid]['metricMinutes']['goals']==0
+                goals_rate=page.locator('#advancedRows .metric-row').filter(has_text=re.compile(r'Голы / 90|Goals / 90'))
+                assert goals_rate.locator('strong').text_content()=='—'
+        print('Independent acceptance controls for player identity, loan spells and scoring PASS')
+        page.evaluate("window.TransferLabTest.choosePlayer('roster-0141-20261026')")
+        assert 'Boudri' in page.locator('#pName').inner_text()
+        for year,competition,expected in (
+            ('2024','se-league',(871,2,0)),('2025','se-league',(2036,6,2)),
+            ('2026','se-league',(295,0,2)),('2026','253',(104,0,0)),
+        ):
+            page.locator('#seasonSelect').select_option(year)
+            page.locator('#competitionSelect').select_option(competition)
+            shown=tuple(int(re.sub(r'\D','',page.locator('#stat'+key).inner_text()))
+                        for key in ('Minutes','Goals','Assists'))
+            assert (shown==expected if year!='2026' else all(i>=j for i,j in zip(shown,expected))),(
+                year,competition,shown)
+        print('Calendar history and separate 2026 tournament totals visible in player card PASS')
         page.locator('#navCatalog').click()
         page.locator('.player-card').first.wait_for(timeout=15000)
         # Registration is opt-in; anonymous visitors must still be able to
@@ -151,6 +300,9 @@ def main():
         assert positions['total']==0,positions
         assert positions['wirtz'] and positions['wirtz']['pos']=='Midfielder',positions
         assert positions['wirtz']['role']=='AM',positions
+        pl_matches=[row for row in positions['wirtzTournamentRows'] if str(row['id'])=='39']
+        assert len(pl_matches)==1,pl_matches
+        assert (pl_matches[0]['stats']['matches'] or pl_matches[0]['stats']['matches_min'] or 0)>=15,pl_matches
         page.locator('#search').fill('Florian Wirtz')
         page.locator('#suggestions [data-suggest]').first.wait_for(timeout=5000)
         page.locator('#suggestions [data-suggest]').first.click()
@@ -442,6 +594,11 @@ def main():
 
 
         assert zonneveld and zonneveld['rating'], 'Zonneveld archival index absent'
+        archive=zonneveld['stats']['2025/26']['tournaments']
+        dutch=[row for row in archive if str(row['id'])=='tm-NL1']
+        assert len(dutch)==1 and dutch[0]['stats']['matches']==31 and dutch[0]['stats']['goals']==6,archive
+        assert sum(row['stats']['matches'] for row in archive)==34,archive
+        assert sum(row['stats']['goals'] for row in archive)==11,archive
         assert zonneveld['rating']['provisional'] is True
         assert zonneveld['rating']['exact'] is False
         # Data refresh can add verified current games and raise this score.
@@ -644,7 +801,30 @@ def main():
         page.locator('#suggestions [data-suggest]').first.click()
         assert 'Atlético' in page.locator('#pClub').inner_text(), 'Lookman club must be Atlético Madrid'
         assert picker.locator('option[value="140"]').count()==1, 'Lookman must have La Liga eligibility'
-        assert page.locator('#statMinutes').inner_text().strip() not in ('—','0',''), 'Lookman current minutes missing'
+        lookman_minutes=page.evaluate("""() => {
+          const root=JSON.parse(document.querySelector('#embeddedData').textContent);
+          const player=root.players.find(p=>p.name==='Ademola Lookman');
+          const rows=root.liveTournamentStats['2026/27'][player.id];
+          const league=rows.filter(row=>String(row.id)==='140');
+          function expected(candidates){
+            const totals=candidates.reduce((sum,row)=>sum+(row.stats?.minutes||0),0);
+            const incomplete=candidates.some(row=>{
+              const minutes=row.basic_metric_match_coverage?.minutes;
+              return Number(row.stats?.matches)>0 && (row.stats.minutes==null ||
+                (Number.isInteger(minutes) && minutes<row.stats.matches));
+            });
+            return {totals,incomplete};
+          }
+          return {all:expected(rows),league:expected(league)};
+        }""")
+        for competition,scope in [('all','all'),('140','league')]:
+            picker.select_option(competition)
+            evidence=lookman_minutes[scope]
+            observed=re.sub(r'\s','',page.locator('#statMinutes').inner_text())
+            assert evidence['totals']>0,(scope,evidence)
+            expected=('≥' if evidence['incomplete'] else '')+str(int(evidence['totals']))
+            assert observed==expected,(scope,observed,expected)
+        picker.select_option('all')
         print('INDEX CONTRIBUTIONS LOOKMAN:',
               page.locator('#formulaBreakdown').inner_text().replace('\\n',' / ')[:2800])
         print('LOOKMAN DIAGNOSTIC:',page.locator('#pClub').inner_text(),

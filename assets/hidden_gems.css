@@ -111,3 +111,10 @@ font-weight:600;line-height:1.5;overflow-wrap:anywhere}
 .gems-success-sources{margin:0;padding:0 18px 18px;color:#aec3cf;font-size:11px;line-height:1.5}
 .gems-success-sources a{color:#69e4d1;text-decoration:underline;text-underline-offset:2px}
 .gems-success-sources a:focus-visible{outline:2px solid #69e4d1;outline-offset:2px}
+.valuation-panel>div,.valuation-panel>.gems-info{margin:8px 12px}
+.valuation-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:8px}
+.valuation-rows article{padding:12px;border:1px solid #345b6d;border-radius:8px;background:#122d40;min-width:0}
+.valuation-rows button,.valuation-rows a{color:#8ce8dd}
+.valuation-rows button{font:inherit;font-weight:650;cursor:pointer}
+.valuation-rows p{margin:7px 0;font-size:.85rem}
+.valuation-rows small{color:#aac8d0;overflow-wrap:anywhere}

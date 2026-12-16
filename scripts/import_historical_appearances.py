@@ -28,6 +28,16 @@ def season_for(date,comp):
 def parse_count(v):
     try:return max(0,int(v))
     except (TypeError,ValueError):return 0
+
+def add_complete_count(total, value):
+    """Keep the aggregate unknown when any appearance lacks a valid count."""
+    if total is None or isinstance(value,bool):
+        return None
+    try:
+        count=float(value)
+    except (TypeError,ValueError,OverflowError):
+        return None
+    return total+int(count) if count.is_integer() and count>=0 else None
 def stream_rows(url):
     req=urllib.request.Request(url,headers={'User-Agent':'TransferLab/5.2'})
     resp=urllib.request.urlopen(req,timeout=110)
@@ -66,13 +76,15 @@ def aggregate(rows,player_ids,compnames):
             unique.add((key,seen))
             o=accumulator.setdefault(key,{'id':'tm-'+comp,'name':compnames.get(comp,comp),
                                           'source':'historical_appearances','source_as_of':AS_OF,
+                                          'last_match_date':date[:10],
                                           'stats':{'matches':0,'minutes':0,'goals':0,'assists':0,
                                                    'yellow_cards':0,'red_cards':0}})
+            o['last_match_date']=max(o['last_match_date'],date[:10])
             g=o['stats']
             g['matches']+=1
             g['minutes']+=parse_count(r.get('minutes_played'))
-            g['goals']+=parse_count(r.get('goals'))
-            g['assists']+=parse_count(r.get('assists'))
+            for metric in ('goals','assists'):
+                g[metric]=add_complete_count(g[metric],r.get(metric))
             g['yellow_cards']+=parse_count(r.get('yellow_cards'))
             g['red_cards']+=parse_count(r.get('red_cards'))
     by_season={}
@@ -126,6 +138,11 @@ def self_test():
     assert sum(x['stats']['goals'] for x in v)==1
     assert sum(x['stats']['minutes'] for x in v)==165
     assert len(obj['2024/25']['seed-other'])==1
+    incomplete=aggregate([*rows,{'player_id':'99','game_id':'d','date':'2025-11-21',
+                                 'competition_id':'FR1','minutes_played':'30',
+                                 'goals':'','assists':'0'}],ids,KNOWN)
+    stats=next(x['stats'] for x in incomplete['2025/26']['seed-hakimi'] if x['id']=='tm-FR1')
+    assert stats['goals'] is None and stats['assists']==2 and stats['matches']==2
     print('Historical match dedup and season/competition grouping passed')
 def main():
     import argparse

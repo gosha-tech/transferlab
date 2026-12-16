@@ -45,3 +45,16 @@
   .tl-account-panel{padding:15px}
   .tl-history-card time{font-size:9px}
 }
+.tl-traffic-consent[hidden]{display:none}
+.tl-traffic-consent{
+  position:fixed;z-index:45;right:16px;bottom:16px;
+  width:min(390px,calc(100vw - 32px));padding:16px;
+  color:#e7fcfb;background:#102d40;border:1px solid #3c7080;border-radius:12px;
+  box-shadow:0 12px 38px #06101bab;
+}
+.tl-traffic-consent p{margin:7px 0 12px;font-size:.86rem;line-height:1.45;color:#bfe2e7}
+.tl-traffic-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:end}
+.tl-traffic-actions button{padding:8px 12px;min-height:42px;border:1px solid #598b97;border-radius:8px;background:#17364a;color:#e7fcfb;font:inherit}
+.tl-traffic-actions [data-choice="yes"]{background:#5fe0c8;color:#102d40;border-color:#5fe0c8;font-weight:700}
+.tl-traffic-actions button:focus-visible{outline:2px solid #a6fff0;outline-offset:2px}
+#tlTrafficSettings{margin-top:12px}
