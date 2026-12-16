@@ -53,7 +53,7 @@ def ensure_snapshot(before, after, field, expected_type, append_only=False):
     if old and not new:
         raise ValueError('provider output would erase confirmed observations')
     if append_only and old and old.keys()-new.keys():
-        raise ValueError('provider output would lose cached match IDs')
+        raise ValueError(f'provider output would lose cached {field} keys')
 
 
 def guarded_update(target, previous, command, cwd, timeout, field, field_type):
@@ -64,14 +64,11 @@ def guarded_update(target, previous, command, cwd, timeout, field, field_type):
             shutil.copyfile(target, backup)
         try:
             subprocess.run(command, check=True, cwd=cwd, timeout=timeout)
-            if backup.exists() and not target.is_file():
-                raise ValueError('provider removed the previous snapshot')
-            if target.is_file():
-                after = load_json(target)
-                ensure_snapshot(before, after, field, field_type, append_only=field=='matches'
-                                and target.name=='pitchapi.json.gz')
-            else:
-                after = before
+            if not target.is_file():
+                raise ValueError('provider did not produce a snapshot')
+            after = load_json(target)
+            append_only = target.name in ('pitchapi.json.gz', 'asa_mls.json')
+            ensure_snapshot(before, after, field, field_type, append_only=append_only)
         except (OSError, ValueError, EOFError, subprocess.SubprocessError) as error:
             if backup.exists():
                 # Restore by rename in the same repository directory.
@@ -595,6 +592,21 @@ def selftest():
         good = [sys.executable, '-c', 'from pathlib import Path; Path("source.json").write_text(\'{"players":{"one":42,"two":99}}\')']
         status, _, data = guarded_update(target, target, good, root, 10, 'players', dict)
         assert status=='updated' and len(data['players'])==2
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        prior = root/'legacy.json'
+        prior.write_text('{"matches":{"one":42}}', encoding='utf-8')
+        target = root/'snapshot.json'
+        noop = [sys.executable, '-c', 'pass']
+        status, _, data = guarded_update(target, prior, noop, root, 10, 'matches', dict)
+        assert status == 'retained_after_error' and data == load_json(prior) and not target.exists()
+        target = root/'asa_mls.json'
+        target.write_text('{"seasons":{"2025":{},"2026":{}}}', encoding='utf-8')
+        incomplete = [sys.executable, '-c',
+                      'from pathlib import Path; Path("asa_mls.json").write_text(\'{"seasons":{"2026":{}}}\')']
+        status, _, data = guarded_update(target, target, incomplete, root, 10, 'seasons', dict)
+        assert status == 'retained_after_error' and set(data['seasons']) == {'2025', '2026'}
+        assert load_json(target) == data
     print('Valid replacements and last-good snapshot rollback PASS')
 
 

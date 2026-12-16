@@ -12,6 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
 PLAYER_PROVIDERS = ('pitchapi', 'premier_league', 'api_football')
 AUXILIARY_PROVIDERS = ('fixtures', 'photos', 'contracts', 'lineups')
+FALLBACK_PROVIDERS = ('asa_mls',)
+PROVIDER_RECEIPTS = {
+    'pitchapi': 'pitch', 'premier_league': 'pl', 'api_football': 'api',
+    'asa_mls': 'asa', 'fixtures': 'free', 'photos': 'photos',
+    'contracts': 'contracts', 'lineups': 'lineups',
+}
 
 
 def instant(value):
@@ -33,6 +39,47 @@ def current_match(value, now):
     except ValueError:
         return False
     return now.date() - timedelta(days=28) <= played <= now.date()
+
+
+def asa_evidence(snapshot, start, now):
+    season = (snapshot.get('seasons') or {}).get(str(now.year)) or {}
+    fixtures = season.get('fixtures') or 0
+    observed = season.get('fixtures_with_player_rows') or 0
+    recent = [player['last_match_date'] for player in (season.get('players') or {}).values()
+              if current_match(player.get('last_match_date'), now)
+              and all(player.get('stats', {}).get(key) is not None
+                      for key in ('matches', 'minutes', 'goals', 'assists'))
+              and player['stats']['matches'] > 0 and player['stats']['minutes'] > 0]
+    complete = (fixtures > 0 and .85 * fixtures <= observed <= fixtures and bool(recent))
+    return {'snapshot_as_of': snapshot.get('updated_at'), 'fixtures': fixtures,
+            'fixtures_with_player_rows': observed, 'recent_match_as_of': max(recent, default=None),
+            'current_profiles': len(recent)}, (
+                complete and snapshot.get('current_year') == str(now.year)
+                and in_run(snapshot.get('updated_at'), start, now))
+
+
+def read_receipts(directory, start, now):
+    outcomes = {}
+    receipts = {}
+    for name, filename in PROVIDER_RECEIPTS.items():
+        path = directory / (filename + '.json')
+        try:
+            data = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            outcomes[name] = 'invalid_receipt'
+            continue
+        if not isinstance(data, dict) or data.get('provider') != filename:
+            outcomes[name] = 'invalid_receipt'
+            continue
+        if not in_run(data.get('attempted_at'), start, now):
+            outcomes[name] = 'stale_receipt'
+            continue
+        result = data.get('result')
+        receipts[name] = result
+        outcomes[name] = 'success' if result in ('updated', 'unchanged') else 'failure'
+    return outcomes, receipts
 
 
 def classify(snapshots, outcomes, start, now):
@@ -71,14 +118,15 @@ def classify(snapshots, outcomes, start, now):
                          'coverage': live.get('status'),
                          'reported_errors': len(live.get('errors') or ())},
     }
+    rows['asa_mls'], asa_ok = asa_evidence(snapshots.get('asa_mls') or {}, start, now)
     verified = []
-    for name, ok in zip(PLAYER_PROVIDERS, (pitch_ok, pl_ok, live_ok)):
+    for name, ok in zip(PLAYER_PROVIDERS + FALLBACK_PROVIDERS, (pitch_ok, pl_ok, live_ok, asa_ok)):
         rows[name]['step_outcome'] = outcomes.get(name, 'not_run')
         rows[name]['verified_current_retrieval'] = bool(ok and outcomes.get(name) == 'success')
         if rows[name]['verified_current_retrieval']:
             verified.append(name)
     auxiliary = {name: outcomes.get(name, 'not_run') for name in AUXILIARY_PROVIDERS}
-    all_verified = (len(verified) == len(PLAYER_PROVIDERS) and live.get('status') == 'full' and
+    all_verified = (all(name in verified for name in PLAYER_PROVIDERS) and live.get('status') == 'full' and
                     not pitch.get('backfill_incomplete') and
                     all(state == 'success' for state in auxiliary.values()) and
                     not any(row.get('reported_errors') for row in rows.values()))
@@ -109,7 +157,26 @@ def selftest():
     data['premier_league']['published_at'] = '2026-11-30T10:00:00'
     assert classify(data, denied, start, now)['status'] == 'failed'
     assert classify(data, outcomes, now + timedelta(seconds=1), now)['status'] == 'failed'
-    print('Daily player-source freshness, fallback and cached-failure checks PASS')
+    data['asa_mls'] = {'updated_at': today, 'current_year': '2026', 'seasons': {
+        '2026': {'fixtures': 10, 'fixtures_with_player_rows': 10, 'players': {
+            'p': {'last_match_date': '2026-12-05', 'stats': {
+                'matches': 2, 'minutes': 81, 'goals': 0, 'assists': 0}}}}}}
+    fallback = classify(data, {**denied, 'asa_mls': 'success'}, start, now)
+    assert fallback['status'] == 'partial' and fallback['verified_current_sources'] == ['asa_mls']
+    data['asa_mls']['updated_at'] = (start - timedelta(days=1)).isoformat()
+    assert classify(data, {**denied, 'asa_mls': 'success'}, start, now)['status'] == 'failed'
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for provider, attempted in (('pitch', today), ('pl', (start - timedelta(days=1)).isoformat())):
+            (root / (provider + '.json')).write_text(json.dumps({
+                'provider': provider, 'attempted_at': attempted, 'result': 'unchanged'}), encoding='utf-8')
+        (root / 'api.json').write_text('invalid', encoding='utf-8')
+        states, results = read_receipts(root, start, now)
+        assert states == {'pitchapi': 'success', 'premier_league': 'stale_receipt',
+                          'api_football': 'invalid_receipt'}
+        assert results == {'pitchapi': 'unchanged'}
+    print('Daily player-source freshness, dated receipts and cached-failure checks PASS')
 
 
 def main():
@@ -126,20 +193,23 @@ def main():
         parser.error('REFRESH_STARTED_AT, --output and --provider-reports are required')
     from snapshot_storage import read_snapshot
     snapshots = {}
-    for name, filename in zip(PLAYER_PROVIDERS, ('pitchapi', 'pl_current', 'live')):
+    snapshot_errors = {}
+    for name, filename in zip(PLAYER_PROVIDERS + FALLBACK_PROVIDERS,
+                              ('pitchapi', 'pl_current', 'live', 'asa_mls')):
         path = DATA / (filename + '.json')
         try:
             snapshots[name] = read_snapshot(path)
         except FileNotFoundError:
             snapshots[name] = {}
-    outcomes = {}
-    for name, provider in zip(PLAYER_PROVIDERS + AUXILIARY_PROVIDERS,
-                              ('pitch','pl','api','free','photos','contracts','lineups')):
-        result = args.provider_reports / (provider + '.json')
-        if result.is_file():
-            reported = json.loads(result.read_bytes()).get('result')
-            outcomes[name] = 'success' if reported in ('updated','unchanged') else 'failure'
-    report = classify(snapshots, outcomes, start, datetime.now(timezone.utc))
+        except (OSError, EOFError, ValueError) as error:
+            snapshots[name] = {}
+            snapshot_errors[name] = type(error).__name__
+    now = datetime.now(timezone.utc)
+    outcomes, receipts = read_receipts(args.provider_reports, start, now)
+    report = classify(snapshots, outcomes, start, now)
+    report['provider_results'] = receipts
+    report['snapshot_errors'] = snapshot_errors
+    report['refresh_started_at'] = start.isoformat()
     body = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(body, encoding='utf-8')
