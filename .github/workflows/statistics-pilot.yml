@@ -1,0 +1,66 @@
+name: Preview TransferLab statistics pilot
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/statistics-pilot.yml
+      - scripts/sync_pitchapi.py
+      - scripts/sync_asa_mls.py
+      - scripts/statistics_pilot.py
+      - data/asa_mls.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: transferlab-statistics-pilot
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: >-
+      github.repository == 'gosha-tech/transferlab' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'codex/stats-coverage-pilot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build the reference roster
+        run: |
+          python scripts/sync_asa_mls.py --self-test
+          python scripts/sync_pitchapi.py --self-test
+          python scripts/build_cached_site.py
+          cp _site/index.html "$RUNNER_TEMP/previous.html"
+      - name: Fetch current RPL and Süper Lig matches with a bounded quota
+        env:
+          PITCHAPI_KEY: ${{ secrets.PITCHAPI_KEY }}
+          PITCHAPI_REQUIRED: '1'
+          PITCHAPI_REQUEST_BUDGET: '140'
+          PITCHAPI_DETAIL_BUDGET: '45'
+          PITCHAPI_PAUSE: '0.25'
+        run: |
+          python scripts/sync_pitchapi.py --registry "$RUNNER_TEMP/previous.html" \
+            --league 'Russian Premier League' --league 'Süper Lig' \
+            --output "$RUNNER_TEMP/pilot-pitch.json.gz"
+          test -s "$RUNNER_TEMP/pilot-pitch.json.gz"
+          cp "$RUNNER_TEMP/pilot-pitch.json.gz" data/pitchapi.json.gz
+      - name: Verify the rebuilt roster and measure before and after
+        run: |
+          python scripts/build_cached_site.py
+          python scripts/statistics_pilot.py "$RUNNER_TEMP/previous.html" _site/index.html \
+            --league 'Russian Premier League' --league 'Süper Lig' \
+            --pitch-cache "$RUNNER_TEMP/pilot-pitch.json.gz" \
+            --output "$RUNNER_TEMP/statistics-pilot.json"
+          python scripts/refresh_guard.py --verify-site _site/index.html --baseline-site "$RUNNER_TEMP/previous.html"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transferlab-statistics-pilot
+          path: ${{ runner.temp }}/statistics-pilot.json
+          if-no-files-found: warn

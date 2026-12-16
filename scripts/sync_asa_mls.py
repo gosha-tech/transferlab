@@ -6,13 +6,17 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from hashlib import sha256
+import gzip
 import json
 from math import isfinite
 from pathlib import Path
 import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request
 
 from audit_coverage import load_site
-from probe_data_sources import request
+from probe_data_sources import OPENER
 from research_11footy import match_people
 from sync_pitchapi import team_norm
 
@@ -48,18 +52,20 @@ def matches(rows, years, today):
 
 
 def match_windows(fixtures):
-    counts = Counter(str(row['date_time_utc'])[:10] for row in fixtures.values())
+    """Bound payload size even in a congested run of fixtures."""
+    counts = Counter(day(row['date_time_utc']) for row in fixtures.values())
     first = last = None
     size = 0
     for match_day, count in sorted(counts.items()):
-        if first and (size+count>180 or first[:4]!=match_day[:4]):
-            yield first,last
-            first,size=None,0
-        first=first or match_day
-        size+=count
-        last=match_day
+        if first and (size + count > 90 or (match_day - first).days >= 28
+                      or first.year != match_day.year):
+            yield first.isoformat(), last.isoformat()
+            first, size = None, 0
+        first = first or match_day
+        size += count
+        last = match_day
     if first:
-        yield first,last
+        yield first.isoformat(), last.isoformat()
 
 
 def signatures(fixtures):
@@ -71,11 +77,34 @@ def signatures(fixtures):
 
 
 def fetch(path, params=None):
-    rows,status=request(API,path,{},params)
-    time.sleep(1)
-    if not isinstance(rows,list) or any(not isinstance(row,dict) for row in rows):
-        raise RuntimeError('ASA returned no valid list for '+path+' ('+str(status.get('http','transport'))+')')
-    return rows
+    url = API + path
+    if params:
+        url += '?' + urlencode(params)
+    request = Request(url, headers={
+        'Accept': 'application/json', 'Accept-Encoding': 'gzip',
+        'User-Agent': 'TransferLab player statistics (github.com/gosha-tech/transferlab)',
+    })
+    for attempt in range(3):
+        try:
+            with OPENER.open(request, timeout=35) as response:
+                if response.headers.get('X-Cache', '').strip().upper() == 'STALE':
+                    raise RuntimeError(f'ASA returned a stale response for {path}')
+                if response.headers.get('Content-Encoding') == 'gzip':
+                    with gzip.GzipFile(fileobj=response) as stream:
+                        rows = json.load(stream)
+                else:
+                    rows = json.load(response)
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise RuntimeError(f'ASA returned no valid list for {path}')
+            time.sleep(1)
+            return rows
+        except HTTPError as error:
+            if error.code not in (500, 502, 503, 504) or error.headers.get('Retry-After') or attempt == 2:
+                raise RuntimeError(f'ASA returned HTTP {error.code} for {path}') from error
+        except (OSError, ValueError, EOFError) as error:
+            if attempt == 2:
+                raise RuntimeError(f'ASA response interrupted for {path}') from error
+        time.sleep(2 ** (attempt + 1))
 
 
 def offline(source, name):
@@ -223,13 +252,29 @@ def sync(site, output, source, years):
                                  for year,entry in sorted(report.items())}))
 
 
+def selftest():
+    sample = {str(i): {'date_time_utc': f'2026-10-{i:02d} 00:00:00 UTC'}
+              for i in range(1, 32)}
+    assert list(match_windows(sample)) == [('2026-10-01', '2026-10-28'),
+                                            ('2026-10-29', '2026-10-31')]
+    crowded = {str(i): {'date_time_utc': f'2026-10-{1 + i // 50:02d} 00:00:00 UTC'}
+               for i in range(101)}
+    assert list(match_windows(crowded)) == [('2026-10-01', '2026-10-01'),
+                                             ('2026-10-02', '2026-10-03')]
+    print('ASA match windows are disjoint and bounded PASS')
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--site',type=Path,default=ROOT/'_site'/'index.html')
     parser.add_argument('--source',type=Path)
     parser.add_argument('--output',type=Path,default=OUTPUT)
     parser.add_argument('--year',type=int,action='append')
+    parser.add_argument('--self-test', action='store_true')
     args=parser.parse_args()
+    if args.self_test:
+        selftest()
+        return
     years=sorted(str(year) for year in (args.year or [datetime.now(timezone.utc).year]))
     sync(args.site,args.output,args.source,years)
 
