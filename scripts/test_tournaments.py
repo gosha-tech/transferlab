@@ -12,6 +12,24 @@ from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 
+def test_mls_source_replacement():
+    pitch = {'source': 'pitchapi_partial', 'as_of': '2026-12-04',
+             'stats': {'matches': 36, 'minutes': 2283, 'goals': 2, 'assists': 4},
+             'basic_metric_minutes': {'goals': 2283, 'assists': 2000}}
+    asa = {'stats': {'matches': 36, 'minutes': 2540, 'goals': 2, 'assists': 3}}
+    tournaments_build.preserve_mls_basic_evidence(asa, [pitch])
+    assert asa['stats']['assists'] == asa['stats']['assists_min'] == 4
+    assert asa['stats']['minutes'] == 2540
+    assert asa['basic_aggregate_metric_minutes'] == {'goals': 2540, 'assists': 2000}
+    assert asa['basic_metric_provenance']['assists']['source'] == 'pitchapi_partial'
+    assert tournaments_build.basic_metric_evidence([asa], 'assists') == (2000, True)
+    missing = {'stats': {'matches': 36, 'minutes': 2540, 'goals': 2}}
+    donor = dict(pitch, basic_metric_minutes={'goals': 2283, 'assists': None})
+    tournaments_build.preserve_mls_basic_evidence(missing, [donor])
+    assert missing['stats']['assists'] == 4
+    assert tournaments_build.basic_metric_evidence([missing], 'assists') == (0, True)
+
+
 def test_club_identities():
     data=json.loads((ROOT/'data'/'verified_roster.json').read_bytes())['club_identities']
     index=ClubIdentities(data)
@@ -730,6 +748,7 @@ if __name__=='__main__':
     default_site=ROOT/'_site'/'index.html' if os.environ.get('GITHUB_ACTIONS')=='true' else None
     parser.add_argument('--site',type=pathlib.Path,default=default_site)
     arguments=parser.parse_args()
+    test_mls_source_replacement()
     main()
     if arguments.site:
         test_dot_snapshot(arguments.site)

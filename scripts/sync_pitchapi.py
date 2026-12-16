@@ -558,7 +558,8 @@ def sync(roster=None, target_leagues=(), output=None):
         print('PITCHAPI_KEY absent: match-player importer not activated')
         return
     try:
-        prior=read_cache(output if output and output.is_file() else None)
+        prior=read_cache(output if output and (output.is_file() or
+                         output.with_suffix('.json.gz').is_file()) else None)
     except FileNotFoundError:
         prior={}
     cached=dict(prior.get('matches') or {})
@@ -1007,14 +1008,16 @@ if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--self-test',action='store_true')
     p.add_argument('--registry',type=pathlib.Path,help='Use the validated built player registry')
     p.add_argument('--league', action='append', default=[], help='Limit a read-only pilot to current seasons')
-    p.add_argument('--output', type=pathlib.Path, help='Separate cache output for a pilot')
+    p.add_argument('--output', type=pathlib.Path, help='Separate logical .json cache path; writes compressed .json.gz')
     args=p.parse_args()
     if args.self_test:
         test()
     else:
         if args.league and not args.output:
             p.error('--league requires a separate --output cache')
-        if args.output and args.output.resolve() in {OUT.resolve(), OUT.with_suffix('').resolve()}:
+        if args.output and args.output.suffix != '.json':
+            p.error('--output must be a logical .json path')
+        if args.output and args.output.resolve() == OUT.resolve():
             p.error('--output must be separate from the normal provider cache')
         if args.registry:
             from audit_coverage import load_site

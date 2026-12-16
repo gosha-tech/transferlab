@@ -183,6 +183,30 @@ def basic_metric_evidence(events,metric):
     total=round(sum(denominators),3) if denominators and all(measured(n) and n>0 for n in denominators) else 0
     return total,incomplete
 
+def preserve_mls_basic_evidence(combined, existing):
+    """Preserve confirmed counts with the minutes of the same observations."""
+    stats = combined['stats']
+    minutes = {metric: basic_metric_evidence((combined,), metric)[0] or None
+               for metric in ('goals', 'assists') if measured(stats.get(metric))}
+    provenance = {}
+    for metric in ('goals', 'assists'):
+        peer = max((row for row in existing if measured((row.get('stats') or {}).get(metric))),
+                   key=lambda row: (row['stats'][metric], str(row.get('as_of') or '')), default=None)
+        if peer is None or (measured(stats.get(metric)) and stats[metric] >= peer['stats'][metric]):
+            continue
+        # The ASA sum only includes primary assists. Never add it to the
+        # other provider's total, or divide that total by ASA minutes.
+        value = peer['stats'][metric]
+        denominator, _ = basic_metric_evidence((peer,), metric)
+        stats[metric] = stats[metric + '_min'] = value
+        minutes[metric] = denominator if 0 < denominator <= stats['minutes'] else None
+        provenance[metric] = {'source': peer.get('source'), 'as_of': peer.get('as_of'),
+                              'minimum_observed': True}
+    if provenance:
+        combined['basic_aggregate_metric_minutes'] = minutes
+        combined['basic_metric_provenance'] = provenance
+
+
 def merged_basic_metric_minutes(base,delta,totals):
     minutes={}
     for metric in ('goals','assists'):
@@ -813,6 +837,7 @@ def embed(html):
                             'stats':record.get('stats') or {}})
     # Keep one MLS season observation per player across provider aliases.
     asa_reconciled=0
+    asa_mixed_metrics=0
     registry_ids={str(p['id']) for p in original}
     for season,edition in (asa.get('seasons') or {}).items():
         for pid,observation in edition['players'].items():
@@ -827,6 +852,8 @@ def embed(html):
             combined={**observation,'stats':dict(stats),
                       'advanced_metric_minutes':dict(observation['advanced_metric_minutes']),
                       'advanced_metric_coverage':dict(observation['advanced_metric_coverage'])}
+            preserve_mls_basic_evidence(combined, same)
+            asa_mixed_metrics += 'basic_metric_provenance' in combined
             metric_sources={}
             lower_bound=None
             for previous in same:
@@ -857,6 +884,7 @@ def embed(html):
                          'licence':ASA_SOURCE['licence'],'licence_url':ASA_SOURCE['licence_url']})
             asa_reconciled+=1
     root['asaMlsEvidence']['player_seasons']=asa_reconciled
+    root['asaMlsEvidence']['preserved_secondary_basic_metrics']=asa_mixed_metrics
     # Additional documented season-level player totals cover source gaps such
     # as one-off super cups. Reconcile by player AND current club, and do not
     # double-count those matches if PitchAPI already has the same competition.

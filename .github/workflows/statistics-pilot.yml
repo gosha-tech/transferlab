@@ -47,7 +47,7 @@ jobs:
         run: |
           python scripts/sync_pitchapi.py --registry "$RUNNER_TEMP/previous.html" \
             --league 'Russian Premier League' --league 'Süper Lig' \
-            --output "$RUNNER_TEMP/pilot-pitch.json.gz"
+            --output "$RUNNER_TEMP/pilot-pitch.json"
           test -s "$RUNNER_TEMP/pilot-pitch.json.gz"
           cp "$RUNNER_TEMP/pilot-pitch.json.gz" data/pitchapi.json.gz
       - name: Verify the rebuilt roster and measure before and after
@@ -55,7 +55,7 @@ jobs:
           python scripts/build_cached_site.py
           python scripts/statistics_pilot.py "$RUNNER_TEMP/previous.html" _site/index.html \
             --league 'Russian Premier League' --league 'Süper Lig' \
-            --pitch-cache "$RUNNER_TEMP/pilot-pitch.json.gz" \
+            --pitch-cache "$RUNNER_TEMP/pilot-pitch.json" \
             --output "$RUNNER_TEMP/statistics-pilot.json"
           python scripts/refresh_guard.py --verify-site _site/index.html --baseline-site "$RUNNER_TEMP/previous.html"
       - uses: actions/upload-artifact@v4
