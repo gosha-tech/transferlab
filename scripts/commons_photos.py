@@ -23,8 +23,8 @@ BIRTH_FIELD='P569'
 IMAGE_FIELD='P18'
 LAST_REQUEST=0.0
 class Quota(Exception):
-    def __init__(self,status,retry_after=''):
-        super().__init__('Wikimedia HTTP '+str(status))
+    def __init__(self,status,retry_after='',service='Wikimedia'):
+        super().__init__(service+' HTTP '+str(status))
         self.retry_at=None
         try:
             if re.fullmatch(r'\d+',retry_after):
@@ -41,18 +41,29 @@ def get(url,params):
     wait=float(os.getenv('WIKIMEDIA_REQUEST_INTERVAL','2.0'))-(time.monotonic()-LAST_REQUEST)
     if LAST_REQUEST and wait>0:time.sleep(wait)
     LAST_REQUEST=time.monotonic()
+    if url in (API_WD, API_COMMONS):
+        params = {**params, 'maxlag': '5'}
+    service = urllib.parse.urlsplit(url).netloc
     uri=url+'?'+urllib.parse.urlencode(params)
     req=urllib.request.Request(uri,headers={'User-Agent':UA,'Accept':'application/json'})
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(req,timeout=22) as resp:return json.load(resp)
+            with urllib.request.urlopen(req,timeout=22) as resp:
+                result = json.load(resp)
+                if isinstance(result, dict) and (error := result.get('error')):
+                    code = error.get('code') if isinstance(error, dict) else None
+                    if code in ('maxlag', 'ratelimited', 'readonly'):
+                        raise Quota(429 if code == 'ratelimited' else 503,
+                                    resp.headers.get('Retry-After') or '', service)
+                    raise RuntimeError('Wikimedia returned an API error')
+                return result
         except urllib.error.HTTPError as e:
             if e.code not in (403,429,503):raise
             # Never cut a provider-specified wait short or fall through to
             # individual queries after a batch has been throttled.
             header=e.headers.get('Retry-After') or ''
             if e.code in (403,429) or header or attempt==2:
-                raise Quota(e.code,header) from e
+                raise Quota(e.code,header,service) from e
             time.sleep(6.0*(attempt+1))
 def claim_value(item,prop):
     for snak in item.get('claims',{}).get(prop,[]) or []:
@@ -147,7 +158,7 @@ def commons_assets(filenames):
     data=get(API_COMMONS,{
       'action':'query','titles':'|'.join('File:'+name for name in sorted(set(filenames))
                                       if name.replace('_',' ').casefold() in valid),
-      'format':'json','prop':'imageinfo','iiprop':'url|extmetadata|mime','iiurlwidth':'250',
+      'format':'json','prop':'imageinfo','iiprop':'url|extmetadata|mime|size|sha1','iiurlwidth':'250',
       'iiextmetadatafilter':'Artist|Credit|LicenseShortName|LicenseUrl'
     })
     pages=(data.get('query') or {}).get('pages') or {}
@@ -164,6 +175,7 @@ def commons_assets(filenames):
             for url in (info.get('thumburl'),info.get('url')):
                 if is_media_url(url):
                     result[key]={'url':url,'file':filename,**rights,
+                        **{field:info.get(field) for field in ('width','height','mime','sha1')},
                         'file_page':'https://commons.wikimedia.org/wiki/File:'+urllib.parse.quote(filename.replace(' ','_'))}
                     break
     return result
