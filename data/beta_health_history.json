@@ -110,8 +110,8 @@
       "date": "2026-12-16",
       "qa_passed": true,
       "model_verified": false,
-      "priority_coverage_pct": 68.1,
-      "commit": "9a6a30ae8aaf"
+      "priority_coverage_pct": 72.1,
+      "commit": "5094abc8520e"
     }
   ]
 }
