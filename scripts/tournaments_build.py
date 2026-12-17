@@ -6,6 +6,7 @@ Only documented API-Football player-season entries become current-season data.
 """
 import json, pathlib, re, unicodedata, datetime as dt
 from collections import Counter, defaultdict
+from itertools import groupby
 from audit_match_consistency import INDEX_ADVANCED_METRICS
 from math import isfinite
 from player_competitions import (ADDITIONAL_DOMESTIC, CALENDAR_LEAGUES, DOMESTIC, add_choices, archive_competition_id,
@@ -18,6 +19,7 @@ from pitch_identity import (DOMESTIC_LEAGUES, apply_premier_league_identity, clu
 from player_identity import identity_conflict, same_birth, same_provider_id
 from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
 from roster_freshness import (apply_club_divisions, apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS,
+                              MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_MAX_AGE_DAYS,
                               LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE)
 from uniform_cards import inject_uniform_cards
 from verified_competitions import add_verified_competitions, CUP_IDS
@@ -236,6 +238,79 @@ def club_mismatch_timing(player, match_day):
         return 'between_confirmation_matches'
     return 'on_or_after_latest_confirmation_match'
 
+def corroborated_club_appearances(approved_matches):
+    """Find dated club spells in fixtures that passed identity reconciliation."""
+    timelines=defaultdict(lambda:defaultdict(list))
+    for match in approved_matches.values():
+        teams=fixture_team_names(match)
+        has_both_teams=len(teams)==2
+        league=match.get('league')
+        domestic=league in LEAGUE_NAMES
+        code=str(match.get('competition_id') or PITCH_COMPETITION_IDS.get(league) or '')
+        if not domestic and code not in CUP_IDS:
+            continue
+        try:
+            day=dt.date.fromisoformat(str(match.get('date') or '')[:10])
+        except ValueError:
+            continue
+        season=match.get('season')
+        if domestic and season!=domestic_season_at(league,day):
+            continue
+        mid=str(match.get('id') or '')
+        if not mid.startswith('m_'):
+            continue
+        competition=(league if domestic else code,season)
+        for row in match.get('players') or ():
+            team=team_norm(row['team'])
+            stats=row['stats']
+            if (has_both_teams and team not in teams) or not has_pitch_appearance(stats):
+                continue
+            timeline=timelines[str(row['player_id']),row['pitch_id']]
+            anchor=domestic and has_both_teams and any(
+                measured(stats.get(key)) and stats[key]>0 for key in ('minutes','goals','assists'))
+            timeline[day].append((team,mid,competition,has_both_teams,anchor))
+
+    confirmed=set()
+    for (pid,_),timeline in timelines.items():
+        clubs_by_day={day:{entry[0] for entry in entries} for day,entries in timeline.items()}
+        club_by_day={day:next(iter(clubs)) if len(clubs)==1 else None
+                     for day,clubs in clubs_by_day.items()}
+        for club,spell in groupby(sorted(timeline),key=club_by_day.__getitem__):
+            if club is None:
+                continue
+            days=list(spell)
+            anchor_days=defaultdict(set)
+            cup_fixtures=set()
+            for day in days:
+                for _,_,competition,has_both_teams,anchor in timeline[day]:
+                    if anchor:
+                        anchor_days[competition].add(day)
+                    if has_both_teams and competition[0] in CUP_IDS:
+                        cup_fixtures.add(competition)
+            witnessed={}
+            for competition,played in anchor_days.items():
+                dates=sorted(played)
+                witnessed[competition]={day
+                    for earlier,later in zip(dates,dates[1:])
+                    if (later-earlier).days<=MATCH_CLUB_LOOKBACK_DAYS
+                    for day in (earlier,later)}
+            domestic_days=set()
+            for day in days:
+                for _,mid,competition,_,_ in timeline[day]:
+                    # Older admitted lines may lack the fixture sides. Their
+                    # own club spell and competition must supply both anchors.
+                    if any(abs((day-anchor).days)<=MATCH_CLUB_LOOKBACK_DAYS
+                           for anchor in witnessed.get(competition,())):
+                        confirmed.add((pid,mid))
+                        domestic_days.add(day)
+            for day in days:
+                for _,mid,competition,_,_ in timeline[day]:
+                    if competition in cup_fixtures and any(
+                            abs((day-home_day).days)<=MATCH_CLUB_MAX_AGE_DAYS for home_day in domestic_days):
+                        confirmed.add((pid,mid))
+    return confirmed
+
+
 def prior_domestic_appearances(current, candidates):
     """Use a distinct, completed run of appearances before the current club."""
     current_days={day for _,stats,day in current
@@ -386,6 +461,7 @@ def embed(html):
     approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
         pitch,original,pl_rows,config,club_evidence_day,pl_fixture_rows,divisions)
     pitch={**pitch,'matches':approved_matches}
+    corroborated_appearances=corroborated_club_appearances(approved_matches)
     root['pitchIdentityAudit']=identity_audit
     corrected=apply_verified(original,approved_matches,config,club_evidence_day,registrations,club_changes,divisions)
     for p in original:
@@ -586,6 +662,7 @@ def embed(html):
             same_club=club_matches(team,match.get('league'),registration,divisions,season)
             documented_previous=dated_prior.get((pid,mid))
             historical_appearance=documented_previous or (pid in verified_appearances and not same_club)
+            corroborated=not same_club and (pid,mid) in corroborated_appearances
             if season==domestic_season_at(registration[1],club_evidence_day) and not historical_appearance:
                 if not same_club:
                     minutes=row['stats'].get('minutes')
@@ -596,19 +673,27 @@ def embed(html):
                         if (match.get('league')==athlete.get('league')
                                 and athlete.get('clubSource')==MATCH_CLUB_SOURCE and minutes<=130):
                             prior_domestic_candidates[season,pid,ident].append((row['team'],mid,row['stats'],played))
-                    continue
-                allowed={str(x['id']) for x in choices_for(athlete)}
-                domestic_ids={str(x[0]) for x in DOMESTIC.get(athlete.get('league'),())}
-                if ident not in allowed and ident not in CUP_IDS and ident not in domestic_ids:
-                    verified_division_change=(len(fixture_teams)==2 and match.get('league')!=registration[1]
-                                              and ident==str(PITCH_COMPETITION_IDS.get(match.get('league'))))
-                    if match.get('league') not in DOMESTIC_LEAGUES or (
-                            not verified_division_change and pid not in verified_appearances):
+                            continue
+                    if not corroborated:
                         continue
-                    historical_appearance=True
-            if historical_appearance:
+                    # Repeated, identity-cleared appearances are tied to played
+                    # fixtures. A stale profile label cannot invalidate them.
+                    mismatches=domestic_club_mismatches.get((season,archive_competition_id(ident)))
+                    if mismatches is not None:
+                        mismatches.pop((pid,mid),None)
+                else:
+                    allowed={str(x['id']) for x in choices_for(athlete)}
+                    domestic_ids={str(x[0]) for x in DOMESTIC.get(athlete.get('league'),())}
+                    if ident not in allowed and ident not in CUP_IDS and ident not in domestic_ids:
+                        verified_division_change=(len(fixture_teams)==2 and match.get('league')!=registration[1]
+                                                  and ident==str(PITCH_COMPETITION_IDS.get(match.get('league'))))
+                        if match.get('league') not in DOMESTIC_LEAGUES or (
+                                not verified_division_change and pid not in verified_appearances):
+                            continue
+                        historical_appearance=True
+            if historical_appearance or corroborated:
                 evidence=prior_competitions.setdefault((season,pid,ident),{'verified_competition_appearance':True})
-                if team!=registration[0]:
+                if historical_appearance and team!=registration[0]:
                     evidence['verified_previous_club']=True
                 if documented_previous:
                     evidence['club_spell_source']=documented_previous
