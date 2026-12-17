@@ -10,12 +10,11 @@ from itertools import zip_longest
 import json
 from pathlib import Path
 import re
-from unicodedata import normalize
-from urllib.parse import unquote, urlsplit
-
 from audit_coverage import load_site
-from commons_photos import (API_WD, Quota, commons_assets, get, is_media_url,
-                            licensed_cache, lookup, photo_rights, transfermarkt_id)
+from commons_photos import (API_WD, Quota, commons_assets, get, licensed_cache, lookup, original_digest,
+                            photo_rights, portrait_owners, read_reviewed_manifest, require_distinct_portraits,
+                            reviewed_claims, select_new_portraits, transfermarkt_id)
+
 
 LEAGUES = (
     'Eredivisie', 'Greek Super League', 'La Liga', 'MLS', 'Premier League',
@@ -135,8 +134,7 @@ def summarize(roster, hits, reviews=None):
     reviews = reviews or {}
     groups = defaultdict(Counter)
     result = Counter()
-    seen = defaultdict(set)
-    register_portraits(seen, {pid: row.get('photo') for pid, row in hits.items()})
+    seen = portrait_owners({pid: row.get('photo') for pid, row in hits.items()})
     duplicates = {pid for ids in seen.values() if len(ids) > 1 for pid in ids}
     for player in roster:
         pid = str(player['id'])
@@ -245,39 +243,12 @@ def apply_reviews(site, report_path, review_path):
         photo = candidate.get('photo') or {}
         if (pid in duplicates or candidate.get('status') != 'awaiting_visual_review'
                 or verdict.get('approved') is True and not photo_rights(photo)
-                or not photo.get('sha1') or verdict.get('sha1') != photo['sha1']
+                or not original_digest(photo) or verdict.get('sha1') != photo['sha1']
                 or type(verdict.get('approved')) is not bool or not verdict.get('reason')):
             raise ValueError(f'Review for {pid} does not match an eligible image revision')
     report['visual_review'] = {**report.get('visual_review', {}), **reviews}
     save(report_path, report, players)
     return report['summary']
-
-
-def portrait_keys(asset):
-    """Identify the same Commons original across thumbnails and URL spellings."""
-    sha1 = str(asset.get('sha1') or '').strip().lower()
-    keys = {('sha1', sha1)} if sha1 else set()
-    filenames = [asset.get('file')]
-    page = urlsplit(asset.get('file_page') or '')
-    if page.hostname == 'commons.wikimedia.org' and page.path.startswith('/wiki/File:'):
-        filenames.append(unquote(page.path).removeprefix('/wiki/File:'))
-    media = asset.get('url') or ''
-    if is_media_url(media):
-        parts = urlsplit(media).path.split('/')
-        if parts[1:3] == ['wikipedia', 'commons']:
-            filenames.append(unquote(parts[-2 if 'thumb' in parts[3:4] else -1]))
-    for name in filenames:
-        if name:
-            key = normalize('NFC', ' '.join(name.removeprefix('File:').replace('_', ' ').split())).casefold()
-            if key:
-                keys.add(('commons_file', key))
-    return keys
-
-
-def register_portraits(owners, photos):
-    for pid, asset in photos.items():
-        for key in portrait_keys(asset or {}):
-            owners[key].add(str(pid))
 
 
 def export_cache(site, report_path, prior_path, output):
@@ -287,33 +258,29 @@ def export_cache(site, report_path, prior_path, output):
     cache = json.loads(prior_path.read_bytes())
     assets = licensed_cache(cache['photos'])
     players = {str(player['id']): player for player in load_site(site)['players']}
-    owners = defaultdict(set)
-    register_portraits(owners, assets)
-    register_portraits(owners, {pid: {'file_page': player.get('commonsSourcePage'),
-                                      'url': player.get('commonsPhoto')}
-                               for pid, player in players.items() if player.get('commonsSourcePage')})
-    if any(len(ids) > 1 for ids in owners.values()):
-        raise ValueError('Existing portrait assignments contain a duplicate Commons original')
+    manual_claims = reviewed_claims(read_reviewed_manifest())
+    curated = licensed_cache(manual_claims)
+    published = {pid: {'file_page': player.get('commonsSourcePage'), 'url': player.get('commonsPhoto'),
+                       'sha1': player.get('commonsPhotoSha1')}
+                 for pid, player in players.items() if player.get('commonsSourcePage')}
+    require_distinct_portraits(assets, curated, published)
 
     profiles = report.get('profiles') or {}
-    # A rejected, pending or technically ineligible profile still provides
-    # evidence that the same file was associated with a different person.
-    register_portraits(owners, {pid: row.get('photo') for pid, row in profiles.items()})
     candidates = {}
     for pid, verdict in report.get('visual_review', {}).items():
         if verdict.get('approved') is not True or pid in assets or pid not in players:
             continue
         row = profiles.get(pid) or {}
         asset = row.get('photo') or {}
-        rights = photo_rights(asset)
-        if (not rights or row.get('player_id', pid) != pid
-                or row.get('status') != 'awaiting_visual_review' or not asset.get('sha1')
+        if (row.get('player_id', pid) != pid
+                or row.get('status') != 'awaiting_visual_review' or not original_digest(asset)
                 or verdict.get('sha1') != asset['sha1'] or row.get('baseline_licensed')
                 or players[pid].get('commonsSourcePage') or status(asset) != 'awaiting_visual_review'):
             continue
-        candidates[pid] = ({**asset, **rights}, portrait_keys(asset))
-    accepted = {pid: asset for pid, (asset, keys) in candidates.items()
-                if all(owners[key] == {pid} for key in keys)}
+        candidates[pid] = asset
+    # Rejected and pending records still identify other players claiming a file.
+    observed = {pid: row.get('photo') for pid, row in profiles.items()}
+    accepted = select_new_portraits(candidates, assets, curated, published, observed=observed)
     assets.update(accepted)
     added = len(accepted)
     cache.update(photos=assets, matched=len(assets))
@@ -327,8 +294,10 @@ def export_cache(site, report_path, prior_path, output):
 def test_export_cache():
     from tempfile import TemporaryDirectory
 
-    def asset(name, sha, **overrides):
-        attrs = {'file': name, 'sha1': sha,
+    from hashlib import sha1
+
+    def asset(name, label, **overrides):
+        attrs = {'file': name, 'sha1': sha1(label.encode()).hexdigest(),
                  'file_page': 'https://commons.wikimedia.org/wiki/File:' + name,
                  'url': 'https://upload.wikimedia.org/wikipedia/commons/1/12/' + name,
                  'licence': 'CC BY 4.0', 'licence_url': 'https://creativecommons.org/licenses/by/4.0/',
@@ -358,9 +327,11 @@ def test_export_cache():
     published_domain = asset('LegacyDomain.jpg', 'published-domain', licence='Public domain',
                              licence_url='https://commons.wikimedia.org/wiki/Commons:Licensing')
     players = [{'id': pid} for pid in stored] + [
-        {'id': 'published_domain', 'commonsSourcePage': published_domain['file_page']},
+        {'id': 'published_domain', 'commonsSourcePage': published_domain['file_page'],
+         'commonsPhotoSha1': published_domain['sha1']},
         {'id': 'old', 'commonsSourcePage': old['file_page']},
-        {'id': 'legacy', 'commonsSourcePage': 'https://commons.wikimedia.org/wiki/File:Legacy_Photo.jpg'},
+        {'id': 'legacy', 'commonsSourcePage': 'https://commons.wikimedia.org/wiki/File:Legacy_Photo.jpg',
+         'commonsPhotoSha1': '1'*40},
     ]
     report = {
         'profiles': {pid: {'photo': image, 'status': 'awaiting_visual_review'} for pid, image in stored.items()},
@@ -389,7 +360,7 @@ def selftest():
     selected = pick_players(players, ('MLS',), 4)
     assert selected == pick_players(list(reversed(players)), ('MLS',), 4)
     assert len({p['id'] for p in selected}) == 4
-    sample = {'width': 720, 'height': 810, 'mime': 'image/jpeg', 'sha1': 'same-image'}
+    sample = {'width': 720, 'height': 810, 'mime': 'image/jpeg', 'sha1': '2'*40}
     assert status(sample) == 'awaiting_visual_review'
     assert status(dict(sample, width=200)) == 'insufficient_resolution'
     hit = {p['id']: record(p, sample) for p in selected[:2]}
@@ -397,7 +368,7 @@ def selftest():
     assert counts['duplicate_image'] == counts['unresolved'] == 2
     assert not counts.get('new_technical_candidates')
     only = {selected[0]['id']: record(selected[0], sample)}
-    accepted = {selected[0]['id']: {'approved': True, 'sha1': 'same-image', 'reason': 'individual portrait'}}
+    accepted = {selected[0]['id']: {'approved': True, 'sha1': '2'*40, 'reason': 'individual portrait'}}
     assert summarize(selected, only, accepted)['overall']['new_usable_portraits'] == 1
     subject = {'id': 'p', 'tm_player_id': '123', 'birth': '2000-02-03'}
     statement = lambda value: {'mainsnak': {'datavalue': {'value': value}}}

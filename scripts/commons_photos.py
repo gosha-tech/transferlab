@@ -10,12 +10,14 @@ an unlicensed or unidentified picture is the player.
 """
 import gzip
 import argparse,datetime as dt,html as entities,json,os,pathlib,re,time,unicodedata,urllib.parse,urllib.error,urllib.request
+from collections import defaultdict
 from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from zipfile import ZipFile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'data'/'commons_photos.json'
+REVIEWED=ROOT/'data'/'verified_commons_photos.json'
 PROFILE_CACHE=ROOT/'data'/'profile_enrichment.json'
 API_WD='https://www.wikidata.org/w/api.php'
 API_COMMONS='https://commons.wikimedia.org/w/api.php'
@@ -174,6 +176,72 @@ def is_media_url(url):
     return parsed.scheme=='https' and parsed.netloc in ('thumb.wikimedia.org','upload.wikimedia.org')
 
 
+def original_digest(asset):
+    digest = str(asset.get('sha1') or '').strip().lower()
+    return digest if re.fullmatch(r'[0-9a-f]{40}', digest) else ''
+
+
+def portrait_keys(asset):
+    """Keys for the original Commons image, regardless of thumbnail or alias."""
+    digest = original_digest(asset)
+    keys = {('sha1', digest)} if digest else set()
+    filenames = [asset.get('file')]
+    page = urllib.parse.urlsplit(asset.get('file_page') or '')
+    if page.hostname == 'commons.wikimedia.org' and page.path.startswith('/wiki/File:'):
+        filenames.append(urllib.parse.unquote(page.path.removeprefix('/wiki/File:')))
+    media = asset.get('url')
+    if is_media_url(media):
+        parts = urllib.parse.urlsplit(media).path.split('/')
+        if parts[1:3] == ['wikipedia', 'commons']:
+            filenames.append(urllib.parse.unquote(parts[-2 if parts[3:4] == ['thumb'] else -1]))
+    for name in filenames:
+        if name:
+            canonical = unicodedata.normalize('NFC', ' '.join(name.removeprefix('File:').replace('_', ' ').split()))
+            if canonical:
+                keys.add(('commons_file', canonical.casefold()))
+    return keys
+
+
+def portrait_owners(*catalogues):
+    owners = defaultdict(set)
+    for catalogue in catalogues:
+        for pid, asset in catalogue.items():
+            for key in portrait_keys(asset or {}):
+                owners[key].add(str(pid))
+    return owners
+
+
+def require_distinct_portraits(*catalogues):
+    for ids in portrait_owners(*catalogues).values():
+        if len(ids) > 1:
+            raise ValueError('Existing Commons image assigned to multiple profiles: ' + ', '.join(sorted(ids)))
+
+
+def select_new_portraits(candidates, *existing, observed=None):
+    """Only assign an image when all known claims belong to one player."""
+    if not candidates:
+        return {}
+    # Keep legacy assignments, but verify their original hashes before adding
+    # another player: a renamed copy cannot be ruled out by a URL alone.
+    hashed = portrait_owners(*({pid: asset for pid, asset in catalogue.items() if original_digest(asset)}
+                               for catalogue in existing))
+    for catalogue in existing:
+        for pid, asset in catalogue.items():
+            if not original_digest(asset) and not any(str(pid) in hashed[key] for key in portrait_keys(asset)):
+                raise ValueError(f'Confirm the original Commons hash for existing profile {pid} before adding portraits')
+    owners = portrait_owners(*existing, observed or {}, candidates)
+    return licensed_cache({pid: asset for pid, asset in candidates.items() if isinstance(asset, dict) and original_digest(asset)
+                           and all(owners[key] == {str(pid)} for key in portrait_keys(asset))})
+
+
+def read_reviewed_manifest():
+    return json.loads(REVIEWED.read_bytes()) if REVIEWED.is_file() else {}
+
+
+def reviewed_claims(manifest):
+    return {str(entry['player_id']): entry for entry in manifest.get('photos') or [] if entry.get('player_id')}
+
+
 def reviewed_photos(players,manifest,as_of=None):
     """Apply individually reviewed Commons files to verified profile IDs."""
     today=as_of or dt.date.today()
@@ -200,7 +268,17 @@ def reviewed_photos(players,manifest,as_of=None):
         if rights:
             result[pid]={'url':url,'file_page':file_page,'sha1':entry.get('sha1'),**rights,'taken_on':captured.isoformat(),
                          'context':entry.get('context'),'identity_proof':'Reviewed Commons file and exact profile ID'}
+    require_distinct_portraits(result)
     return result
+
+
+def portrait_catalog(players, cache, reviewed):
+    cached = licensed_cache(cache)
+    curated = reviewed_photos(players, reviewed)
+    require_distinct_portraits(cached, curated)
+    return {**cached, **curated}
+
+
 def commons_assets(filenames):
     valid={name.replace('_',' ').casefold() for name in filenames
            if name and len(name)<=180 and '|' not in name}
@@ -330,6 +408,10 @@ def sync(batch=75,player_ids=()):
     try:cache=json.loads(OUT.read_text(encoding='utf-8'))
     except (OSError,ValueError):cache={}
     previous=licensed_cache(cache.get('photos') or {})
+    manual_claims=reviewed_claims(read_reviewed_manifest())
+    curated=licensed_cache(manual_claims)
+    require_distinct_portraits(previous, curated)
+    candidates={}
     missed={str(k):v for k,v in (cache.get('checked') or {}).items()}
     # Never run exhaustive sweeps after a rate limit. Increment cursor only on actual checks.
     start=int(cache.get('cursor') or 0)%len(players)
@@ -341,7 +423,7 @@ def sync(batch=75,player_ids=()):
             return
     except ValueError:
         pass
-    successes=0;checked=0;rate_limited=None;retry_at=None
+    checked=0;rate_limited=None;retry_at=None
     if player_ids:
         requested=set(player_ids)
         window=[p for p in players if str(p['id']) in requested]
@@ -354,7 +436,7 @@ def sync(batch=75,player_ids=()):
     errors=0
     for p in window:
         pid=str(p['id'])
-        if pid in previous:
+        if pid in previous or pid in curated:
             checked+=1
             continue
         # Retry unsuccessful identity/photo searches after two weeks. New photos,
@@ -385,8 +467,7 @@ def sync(batch=75,player_ids=()):
         for p in linked[i:i+20]:
             pid=str(p['id'])
             if pid in recent:
-                previous[pid]=recent[pid]
-                successes+=1
+                candidates[pid]=recent[pid]
             else:
                 missed[pid]=today.isoformat()
     for p in pending:
@@ -405,8 +486,13 @@ def sync(batch=75,player_ids=()):
             errors+=1
             continue
         if photo:
-            previous[pid]=photo;successes+=1
+            candidates[pid]=photo
         else:missed[pid]=dt.datetime.now(dt.timezone.utc).date().isoformat()
+    accepted=select_new_portraits(candidates, previous, curated, observed=manual_claims)
+    for pid in candidates.keys()-accepted.keys():
+        missed[pid]=today.isoformat()
+    previous.update(accepted)
+    successes=len(accepted)
     output={'source':'Wikidata + Wikimedia Commons image metadata',
             'checked_at':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
             'photos':previous,'checked':missed,
@@ -436,6 +522,7 @@ def selftest():
     assert licence_ok({**rights,'LicenseUrl':{'value':'https://creativecommons.org/licenses/by-nc/4.0/'}}) is None
     assert licence_ok({**rights,'LicenseUrl':{'value':'https://creativecommons.org/publicdomain/mark/1.0/'}}) is None
     test_rights_on_import_and_cache()
+    test_daily_import_duplicates()
     sample={'player_id':'example','name':'Example Player','birth':'2000-05-28',
             'file_page':'https://commons.wikimedia.org/wiki/File:Example.jpg',
             'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/250px-Example.jpg',
@@ -475,6 +562,68 @@ def test_rights_on_import_and_cache():
             'title':'File:'+filename,'imageinfo':[dict(info,sha1='other'),info],
     }}}}):
         assert commons_assets([filename])[filename.casefold()]['rights_source'] == proof['rights_source']
+
+
+def test_daily_import_duplicates():
+    """Replay the daily importer with duplicate Commons originals under new names."""
+    from hashlib import sha1
+    from tempfile import TemporaryDirectory
+    import sys
+    from unittest.mock import patch as mock_patch
+
+    def image(title, contents, **extra):
+        from urllib.parse import quote
+        name = title.replace(' ', '_')
+        file_page = 'https://commons.wikimedia.org/wiki/File:' + quote(name)
+        url = 'https://upload.wikimedia.org/wikipedia/commons/a/ab/' + quote(name)
+        return {'file': title, 'file_page': file_page, 'url': url, 'sha1': sha1(contents).hexdigest(),
+                'licence': 'CC BY 4.0', 'licence_url': 'https://creativecommons.org/licenses/by/4.0/',
+                'artist': 'Example Photographer', **extra}
+
+    existing = image('Kept portrait.jpg', b'existing Commons bytes')
+    manual = image('Reviewed portrait.jpg', b'manually reviewed bytes', player_id='manual')
+    candidates = {
+        'digest_alias': image('Different title.jpg', b'existing Commons bytes'),
+        'file_alias': image('Different metadata.jpg', b'new revision of the same Commons file',
+                            file_page='https://commons.wikimedia.org/wiki/File:Kept%20portrait.jpg',
+                            url='https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Kept_portrait.jpg/250px-Kept_portrait.jpg'),
+        'reviewed_alias': image('New caption.jpg', b'manually reviewed bytes'),
+        'batch_duplicate': image('Batch title.jpg', b'new shared content'),
+        'individual_duplicate': image('Unrelated local title.jpg', b'new shared content'),
+        'disallowed_claim': image('Unapproved title.jpg', b'contested bytes', licence='Public domain'),
+        'contested': image('Approved title.jpg', b'contested bytes'),
+        'no_digest': image('Missing hash.jpg', b'a source that does not confirm hash', sha1=None),
+        'unique': image('Distinct player.jpg', b'unrelated bytes'),
+    }
+    linked = {'digest_alias', 'file_alias', 'reviewed_alias', 'batch_duplicate',
+              'disallowed_claim', 'contested', 'no_digest'}
+    players = [{'id': pid, 'tm_player_id': str(i) if pid in linked else None}
+               for i, pid in enumerate(candidates, 1)]
+    with TemporaryDirectory() as folder:
+        out = pathlib.Path(folder) / 'photos.json'
+        reviewed = pathlib.Path(folder) / 'reviewed.json'
+        out.write_text(json.dumps({'photos': {'known': existing}}), encoding='utf-8')
+        reviewed.write_text(json.dumps({'photos': [manual]}), encoding='utf-8')
+        namespace = sys.modules[__name__]
+        with mock_patch.multiple(namespace, create=True, OUT=out, REVIEWED=reviewed,
+                                 read_players=lambda: players,
+                                 lookup_external_batch=lambda rows: {p['id']: candidates[p['id']] for p in rows},
+                                 lookup=lambda player: candidates[player['id']]):
+            sync(batch=len(players))
+        saved = json.loads(out.read_bytes())
+        assert saved['photos'] == {'known': existing, 'unique': candidates['unique']}, saved['photos'].keys()
+        assert saved['matched'] == 2 and saved['new_this_run'] == 1
+        assert set(saved['checked']) == candidates.keys() - {'unique'}
+
+    person = {'id': 'manual', 'name': 'Example Player', 'birth': '2000-04-05'}
+    reviewed_data = {'photos': [{**manual, 'name': person['name'], 'birth': person['birth'],
+                                'taken_on': '2025-01-01'}]}
+    try:
+        portrait_catalog([person], {'another': candidates['reviewed_alias']}, reviewed_data)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('The site accepted a cached duplicate of a manually verified portrait')
 
 
 def main():
