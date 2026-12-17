@@ -10,9 +10,11 @@ from itertools import zip_longest
 import json
 from pathlib import Path
 import re
+from unicodedata import normalize
+from urllib.parse import unquote, urlsplit
 
 from audit_coverage import load_site
-from commons_photos import API_WD, Quota, commons_assets, get, lookup, transfermarkt_id
+from commons_photos import API_WD, Quota, commons_assets, get, is_media_url, licence_ok, lookup, transfermarkt_id
 
 LEAGUES = (
     'Eredivisie', 'Greek Super League', 'La Liga', 'MLS', 'Premier League',
@@ -252,32 +254,153 @@ def apply_reviews(site, report_path, review_path):
     return report['summary']
 
 
+def portrait_keys(asset):
+    """Identify the same Commons original across thumbnails and URL spellings."""
+    sha1 = str(asset.get('sha1') or '').strip().lower()
+    keys = {('sha1', sha1)} if sha1 else set()
+    filenames = [asset.get('file')]
+    page = urlsplit(asset.get('file_page') or '')
+    if page.hostname == 'commons.wikimedia.org' and page.path.startswith('/wiki/File:'):
+        filenames.append(unquote(page.path).removeprefix('/wiki/File:'))
+    media = asset.get('url') or ''
+    if is_media_url(media):
+        parts = urlsplit(media).path.split('/')
+        if parts[1:3] == ['wikipedia', 'commons']:
+            filenames.append(unquote(parts[-2 if 'thumb' in parts[3:4] else -1]))
+    for name in filenames:
+        if name:
+            key = normalize('NFC', ' '.join(name.removeprefix('File:').replace('_', ' ').split())).casefold()
+            if key:
+                keys.add(('commons_file', key))
+    return keys
+
+
+def public_domain_mark(asset):
+    label = ' '.join(str(asset.get('licence') or '').lower().split())
+    url = urlsplit(asset.get('licence_url') or '')
+    return ('public domain mark' in label or label == 'pdm'
+            or url.hostname in ('creativecommons.org', 'www.creativecommons.org')
+            and url.path.lower().startswith('/publicdomain/mark/'))
+
+
+def generic_public_domain(asset):
+    label = ' '.join(str(asset.get('licence') or '').lower().split())
+    return label.startswith('public domain') or label == 'pd'
+
+
+def export_rights_confirmed(asset):
+    # A generic label and a link to the Commons help page give no
+    # file-specific basis for reuse. CC0 is an explicit dedication.
+    if public_domain_mark(asset) or generic_public_domain(asset):
+        return False
+    return bool(licence_ok({key: {'value': asset.get(field)} for key, field in (
+        ('LicenseShortName', 'licence'), ('LicenseUrl', 'licence_url'), ('Artist', 'artist'),
+    )}))
+
+
 def export_cache(site, report_path, prior_path, output):
     if output.resolve() == prior_path.resolve():
         raise ValueError('Write the tested portraits to a separate candidate cache')
     report = json.loads(report_path.read_bytes())
     cache = json.loads(prior_path.read_bytes())
     assets = cache['photos']
-    photo_owners = {player['commonsSourcePage']: str(player['id'])
-                    for player in load_site(site)['players'] if player.get('commonsSourcePage')}
-    added = 0
+    players = {str(player['id']): player for player in load_site(site)['players']}
+    live_keys = {pid: portrait_keys({'file_page': player.get('commonsSourcePage'),
+                                     'url': player.get('commonsPhoto')})
+                 for pid, player in players.items() if player.get('commonsSourcePage')}
+    owners = defaultdict(set)
+    for pid, asset in list(assets.items()):
+        keys = portrait_keys(asset)
+        if public_domain_mark(asset) or (generic_public_domain(asset) and not keys & live_keys.get(pid, set())):
+            del assets[pid]
+            continue
+        for key in keys:
+            owners[key].add(pid)
+    for pid, keys in live_keys.items():
+        for key in keys:
+            owners[key].add(pid)
+    if any(len(ids) > 1 for ids in owners.values()):
+        raise ValueError('Existing portrait assignments contain a duplicate Commons original')
+
+    candidates = {}
     for pid, verdict in report.get('visual_review', {}).items():
-        if not verdict['approved'] or pid in assets:
+        if not verdict.get('approved') or pid in assets or pid not in players:
             continue
-        row = report['profiles'][pid]
+        row = (report.get('profiles') or {}).get(pid) or {}
         asset = row.get('photo') or {}
-        if (row['status'] != 'awaiting_visual_review' or verdict['sha1'] != asset.get('sha1')
-                or row['baseline_licensed'] or asset['file_page'] in photo_owners):
+        if (row.get('status') != 'awaiting_visual_review' or not asset.get('sha1')
+                or verdict.get('sha1') != asset['sha1'] or row.get('baseline_licensed')
+                or players[pid].get('commonsSourcePage') or not is_media_url(asset.get('url'))
+                or not str(asset.get('file_page') or '').startswith('https://commons.wikimedia.org/wiki/File:')
+                or status(asset) != 'awaiting_visual_review' or not export_rights_confirmed(asset)):
             continue
-        photo_owners[asset['file_page']] = pid
-        assets[pid] = asset
-        added += 1
+        keys = portrait_keys(asset)
+        candidates[pid] = (asset, keys)
+        for key in keys:
+            owners[key].add(pid)
+    accepted = {pid: asset for pid, (asset, keys) in candidates.items()
+                if all(owners[key] == {pid} for key in keys)}
+    assets.update(accepted)
+    added = len(accepted)
     cache['matched'] = len(assets)
     output.parent.mkdir(parents=True, exist_ok=True)
     staged = output.with_suffix('.tmp')
     staged.write_text(json.dumps(cache, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     staged.replace(output)
     return added
+
+
+def test_export_cache():
+    from tempfile import TemporaryDirectory
+
+    def asset(name, sha, **overrides):
+        attrs = {'file': name, 'sha1': sha,
+                 'file_page': 'https://commons.wikimedia.org/wiki/File:' + name,
+                 'url': 'https://upload.wikimedia.org/wikipedia/commons/1/12/' + name,
+                 'licence': 'CC BY 4.0', 'licence_url': 'https://creativecommons.org/licenses/by/4.0/',
+                 'artist': 'Example Photographer', 'mime': 'image/jpeg', 'width': 720, 'height': 810}
+        return {**attrs, **overrides}
+
+    old = asset('Old.jpg', 'old-hash')
+    cdn = 'https://upload.wikimedia.org/wikipedia/commons'
+    stored = {
+        'same_hash': asset('Renamed.jpg', 'old-hash'),
+        'same_original': asset('Other.jpg', 'other-hash', url=f'{cdn}/thumb/1/12/Legacy%20Photo.jpg/250px-image.jpg'),
+        'new_1': asset('A.jpg', 'shared-new'),
+        'new_2': asset('B.jpg', 'shared-new'),
+        'pdm': asset('Marked.jpg', 'pdm', licence='Public Domain Mark 1.0'),
+        'pdm_url': asset('Marked2.jpg', 'pdm2', licence_url='https://creativecommons.org/publicdomain/mark/1.0/'),
+        'no_rights_proof': asset('NoRights.jpg', 'domain', licence='Public domain',
+                                 licence_url='https://commons.wikimedia.org/wiki/Commons:Licensing'),
+        'cc0': asset('Allowed.jpg', 'allowed', licence='CC0',
+                     licence_url='https://creativecommons.org/publicdomain/zero/1.0/'),
+        'approved': asset('Person.jpg', 'unique'),
+    }
+    published_domain = asset('LegacyDomain.jpg', 'published-domain', licence='Public domain',
+                             licence_url='https://commons.wikimedia.org/wiki/Commons:Licensing')
+    players = [{'id': pid} for pid in stored] + [
+        {'id': 'published_domain', 'commonsSourcePage': published_domain['file_page']},
+        {'id': 'old', 'commonsSourcePage': old['file_page']},
+        {'id': 'legacy', 'commonsSourcePage': 'https://commons.wikimedia.org/wiki/File:Legacy_Photo.jpg'},
+    ]
+    report = {
+        'profiles': {pid: {'photo': image, 'status': 'awaiting_visual_review'} for pid, image in stored.items()},
+        'visual_review': {pid: {'approved': True, 'sha1': image['sha1']} for pid, image in stored.items()},
+    }
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        site, reviews, prior, output = (folder / name for name in ('site.html', 'reviews.json', 'old.json', 'new.json'))
+        site.write_text('<script id="embeddedData" type="application/json">'
+                        + json.dumps({'players': players}) + '</script>', encoding='utf-8')
+        reviews.write_text(json.dumps(report), encoding='utf-8')
+        earlier_cache = {'old': old, 'pdm': stored['pdm'], 'no_rights_proof': stored['no_rights_proof'],
+                         'published_domain': published_domain}
+        prior.write_text(json.dumps({'photos': earlier_cache}), encoding='utf-8')
+        assert export_cache(site, reviews, prior, output) == 2
+        published = json.loads(output.read_bytes())
+        assert published['photos'] == {'old': old, 'cc0': stored['cc0'], 'approved': stored['approved'],
+                                       'published_domain': published_domain}
+        assert json.loads(prior.read_bytes())['photos'] == earlier_cache
 
 
 def selftest():
@@ -304,7 +427,8 @@ def selftest():
     assert not indexed_matches([subject], {**entities, 'Q123': entities['Q42']})
     no_day = {**claims, 'P569': [statement({'time': '+2000-02-03T00:00:00Z', 'precision': 9})]}
     assert not indexed_matches([subject], {'Q42': {'claims': no_day}})
-    print('Deterministic cohort, exact indexed identity and duplicate checks PASS')
+    test_export_cache()
+    print('Deterministic cohort, exact indexed identity, final export rights and duplicate checks PASS')
 
 
 def main():
