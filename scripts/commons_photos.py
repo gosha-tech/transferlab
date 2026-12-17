@@ -8,6 +8,7 @@ and keep author, licence URL and file page for clickable attribution.
 Progressively inspect a subset of profiles each daily run; never pretend that
 an unlicensed or unidentified picture is the player.
 """
+import gzip
 import argparse,datetime as dt,html as entities,json,os,pathlib,re,time,unicodedata,urllib.parse,urllib.error,urllib.request
 from email.utils import parsedate_to_datetime
 from zipfile import ZipFile
@@ -45,13 +46,19 @@ def get(url,params):
         params = {**params, 'maxlag': '5'}
     service = urllib.parse.urlsplit(url).netloc
     uri=url+'?'+urllib.parse.urlencode(params)
-    req=urllib.request.Request(uri,headers={'User-Agent':UA,'Accept':'application/json'})
+    req=urllib.request.Request(uri,headers={'User-Agent':UA,'Accept':'application/json','Accept-Encoding':'gzip'})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req,timeout=22) as resp:
-                result = json.load(resp)
+                if resp.headers.get('Content-Encoding') == 'gzip':
+                    with gzip.GzipFile(fileobj=resp) as stream:
+                        result = json.load(stream)
+                else:
+                    result = json.load(resp)
                 if isinstance(result, dict) and (error := result.get('error')):
                     code = error.get('code') if isinstance(error, dict) else None
+                    if code == 'cirrussearch-too-busy-error':
+                        raise OSError('Wikidata search is temporarily busy')
                     if code in ('maxlag', 'ratelimited', 'readonly'):
                         raise Quota(429 if code == 'ratelimited' else 503,
                                     resp.headers.get('Retry-After') or '', service)
@@ -65,6 +72,10 @@ def get(url,params):
             if e.code in (403,429) or header or attempt==2:
                 raise Quota(e.code,header,service) from e
             time.sleep(6.0*(attempt+1))
+        except (OSError, EOFError) as exc:
+            if attempt == 2:
+                raise RuntimeError(service+' transport unavailable') from exc
+            time.sleep(4.0*(attempt+1))
 def claim_value(item,prop):
     for snak in item.get('claims',{}).get(prop,[]) or []:
         try:
@@ -396,6 +407,12 @@ def selftest():
              'photo':{'value':'http://commons.wikimedia.org/wiki/Special:FilePath/A%20photo.jpg'}}
     assert external_photo_bindings({'123':{'birth':'2000-05-28'}},[binding])=={'123':('Q123','A photo.jpg')}
     assert not external_photo_bindings({'123':{'birth':'2000-05-29'}},[binding])
+    import io
+    from unittest.mock import patch as mock_patch
+    response=io.BytesIO(gzip.compress(b'{"entities":{}}'))
+    response.headers={'Content-Encoding':'gzip'}
+    with mock_patch('urllib.request.urlopen', return_value=response):
+        assert get(API_WD, {'action':'wbgetentities'}) == {'entities':{}}
     print('Wikidata player identity / Commons license parsing PASS')
 def main():
     parser=argparse.ArgumentParser()

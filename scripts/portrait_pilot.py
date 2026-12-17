@@ -6,11 +6,13 @@ import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from itertools import zip_longest
 import json
 from pathlib import Path
+import re
 
 from audit_coverage import load_site
-from commons_photos import Quota, lookup, lookup_external_batch, transfermarkt_id
+from commons_photos import API_WD, Quota, commons_assets, get, lookup, transfermarkt_id
 
 LEAGUES = (
     'Eredivisie', 'Greek Super League', 'La Liga', 'MLS', 'Premier League',
@@ -20,7 +22,7 @@ LEAGUES = (
 PER_LEAGUE = 50
 SEED = 'published-5094abc'
 MIN_EDGE = 320
-BATCH = 10
+BATCH = 12
 
 
 def pick_players(players, leagues=LEAGUES, per_league=PER_LEAGUE):
@@ -42,6 +44,71 @@ def pick_players(players, leagues=LEAGUES, per_league=PER_LEAGUE):
             f"{SEED}/{p['id']}".encode('utf-8')).digest())
         selected.extend(ranked[:per_league])
     return selected
+
+
+def statement_values(entity, field):
+    values = []
+    for statement in entity.get('claims', {}).get(field, ()):
+        if statement.get('rank') == 'deprecated':
+            continue
+        value = statement.get('mainsnak', {}).get('datavalue', {}).get('value')
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def indexed_matches(people, entities):
+    by_external = defaultdict(list)
+    for person in people:
+        by_external[transfermarkt_id(person)].append(person)
+    found = defaultdict(list)
+    for qid, item in entities.items():
+        external = {value for value in statement_values(item, 'P2446') if isinstance(value, str)}
+        for external_id in external & by_external.keys():
+            found[external_id].append((qid, item))
+    result = {}
+    for external_id, candidates in found.items():
+        if len(by_external[external_id]) != 1 or len(candidates) != 1:
+            continue
+        player = by_external[external_id][0]
+        qid, entity = candidates[0]
+        birth = str(player.get('birth') or '')[:10]
+        birthdays = {value.get('time', '').lstrip('+')[:10]
+                     for value in statement_values(entity, 'P569') if isinstance(value, dict)
+                     and value.get('precision', 0) >= 11}
+        files = {value for value in statement_values(entity, 'P18') if isinstance(value, str) and value}
+        if birthdays == {birth} and birth and len(files) == 1:
+            result[str(player['id'])] = (qid, next(iter(files)))
+    return result
+
+
+def lookup_indexed_batch(players):
+    # Wikidata's indexed statement search supports OR on external IDs.
+    # The index is discovery only. Check the statements on each actual item.
+    ids = sorted({transfermarkt_id(p) for p in players})
+    criteria = 'haswbstatement:' + '|'.join(f'P2446={value}' for value in ids)
+    response = get(API_WD, {'action': 'query', 'format': 'json', 'list': 'search',
+                           'srsearch': criteria, 'srnamespace': '0', 'srlimit': '50'})
+    rows = (response.get('query') or {}).get('search')
+    if not isinstance(rows, list) or response.get('continue'):
+        raise ValueError('Incomplete Wikidata statement search')
+    qids = sorted({row['title'] for row in rows if re.fullmatch(r'Q\d+', row.get('title', ''))})
+    if not qids:
+        return {}
+    response = get(API_WD, {'action': 'wbgetentities', 'format': 'json',
+                           'ids': '|'.join(qids), 'props': 'claims'})
+    entities = response.get('entities')
+    if not isinstance(entities, dict):
+        raise ValueError('Wikidata did not return entity statements')
+    matches = indexed_matches(players, entities)
+    assets = commons_assets([filename for _, filename in matches.values()])
+    output = {}
+    for player_id, (qid, filename) in matches.items():
+        candidate = assets.get(filename.replace('_', ' ').casefold())
+        if candidate:
+            output[player_id] = dict(candidate, wikidata_id=qid,
+                                     identity_proof='Wikidata Transfermarkt ID+DOB+P18')
+    return output
 
 
 def baseline_photo(player):
@@ -82,16 +149,20 @@ def summarize(roster, hits, reviews=None):
                 continue
             group['checked'] += 1
             state = 'duplicate_image' if pid in duplicates else row['status']
-            group[state] += 1
-            if state == 'awaiting_visual_review':
-                if not baseline_photo(player):
-                    group['new_technical_candidates'] += 1
-                verdict = reviews.get(pid, {}).get('approved')
-                if verdict is True:
-                    group['visual_approved'] += 1
-                    group['new_usable_portraits'] += not baseline_photo(player)
-                elif verdict is False:
-                    group['visual_rejected'] += 1
+            if state != 'awaiting_visual_review':
+                group[state] += 1
+                continue
+            group['technical_candidates'] += 1
+            if not baseline_photo(player):
+                group['new_technical_candidates'] += 1
+            verdict = reviews.get(pid, {}).get('approved')
+            if verdict is True:
+                group['visual_approved'] += 1
+                group['new_usable_portraits'] += not baseline_photo(player)
+            elif verdict is False:
+                group['visual_rejected'] += 1
+            else:
+                group['awaiting_visual_review'] += 1
     return {'overall': dict(result), 'by_league': dict(groups),
             'duplicate_player_ids': sorted(duplicates)}
 
@@ -133,16 +204,21 @@ def run(site, report_path):
             hits[str(player['id'])] = record(player, None, 'birth_date_unavailable')
         else:
             identified.append(player)
-    linked = [p for p in identified if transfermarkt_id(p)]
+    by_league = defaultdict(list)
+    for player in identified:
+        if transfermarkt_id(player):
+            by_league[player['league']].append(player)
+    linked = [player for wave in zip_longest(*by_league.values()) for player in wave if player is not None]
     unlinked = [p for p in identified if not transfermarkt_id(p)]
     try:
         for start in range(0, len(linked), BATCH):
             batch = linked[start:start + BATCH]
-            photos = lookup_external_batch(batch)
+            photos = lookup_indexed_batch(batch)
             for player in batch:
                 pid = str(player['id'])
                 hits[pid] = record(player, photos.get(pid))
             save(report_path, report, players)
+            print(f'Portrait pilot: checked {len(hits)} of {len(cohort)}', flush=True)
         for player in unlinked:
             photo = lookup(player)
             hits[str(player['id'])] = record(player, photo)
@@ -152,7 +228,7 @@ def run(site, report_path):
         retry_after = error.retry_at or datetime.now(timezone.utc) + timedelta(hours=1)
         report['retry_after'] = retry_after.isoformat()
     except (OSError, ValueError, RuntimeError) as error:
-        report['last_error'] = type(error).__name__
+        report['last_error'] = f'{type(error).__name__}: {error}'[:240]
     save(report_path, report, players)
     return report['summary']
 
@@ -219,7 +295,16 @@ def selftest():
     only = {selected[0]['id']: record(selected[0], sample)}
     accepted = {selected[0]['id']: {'approved': True, 'sha1': 'same-image', 'reason': 'individual portrait'}}
     assert summarize(selected, only, accepted)['overall']['new_usable_portraits'] == 1
-    print('Deterministic cohort, image resolution and duplicate checks PASS')
+    subject = {'id': 'p', 'tm_player_id': '123', 'birth': '2000-02-03'}
+    statement = lambda value: {'mainsnak': {'datavalue': {'value': value}}}
+    claims = {'P2446': [statement('123')], 'P18': [statement('Example.jpg')],
+              'P569': [statement({'time': '+2000-02-03T00:00:00Z', 'precision': 11})]}
+    entities = {'Q42': {'claims': claims}}
+    assert indexed_matches([subject], entities) == {'p': ('Q42', 'Example.jpg')}
+    assert not indexed_matches([subject], {**entities, 'Q123': entities['Q42']})
+    no_day = {**claims, 'P569': [statement({'time': '+2000-02-03T00:00:00Z', 'precision': 9})]}
+    assert not indexed_matches([subject], {'Q42': {'claims': no_day}})
+    print('Deterministic cohort, exact indexed identity and duplicate checks PASS')
 
 
 def main():
