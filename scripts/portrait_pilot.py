@@ -280,7 +280,8 @@ def export_cache(site, report_path, prior_path, output):
         candidates[pid] = asset
     # Rejected and pending records still identify other players claiming a file.
     observed = {pid: row.get('photo') for pid, row in profiles.items()}
-    accepted = select_new_portraits(candidates, assets, curated, published, observed=observed)
+    accepted = select_new_portraits(candidates, assets, curated, published,
+                                    observed=(cache['photos'], manual_claims, observed))
     assets.update(accepted)
     added = len(accepted)
     cache.update(photos=assets, matched=len(assets))

@@ -206,7 +206,9 @@ def portrait_owners(*catalogues):
     owners = defaultdict(set)
     for catalogue in catalogues:
         for pid, asset in catalogue.items():
-            for key in portrait_keys(asset or {}):
+            if not isinstance(asset, dict):
+                continue
+            for key in portrait_keys(asset):
                 owners[key].add(str(pid))
     return owners
 
@@ -217,7 +219,7 @@ def require_distinct_portraits(*catalogues):
             raise ValueError('Existing Commons image assigned to multiple profiles: ' + ', '.join(sorted(ids)))
 
 
-def select_new_portraits(candidates, *existing, observed=None):
+def select_new_portraits(candidates, *existing, observed=()):
     """Only assign an image when all known claims belong to one player."""
     if not candidates:
         return {}
@@ -229,7 +231,7 @@ def select_new_portraits(candidates, *existing, observed=None):
         for pid, asset in catalogue.items():
             if not original_digest(asset) and not any(str(pid) in hashed[key] for key in portrait_keys(asset)):
                 raise ValueError(f'Confirm the original Commons hash for existing profile {pid} before adding portraits')
-    owners = portrait_owners(*existing, observed or {}, candidates)
+    owners = portrait_owners(*existing, *observed, candidates)
     return licensed_cache({pid: asset for pid, asset in candidates.items() if isinstance(asset, dict) and original_digest(asset)
                            and all(owners[key] == {str(pid)} for key in portrait_keys(asset))})
 
@@ -273,10 +275,10 @@ def reviewed_photos(players,manifest,as_of=None):
 
 
 def portrait_catalog(players, cache, reviewed):
-    cached = licensed_cache(cache)
-    curated = reviewed_photos(players, reviewed)
-    require_distinct_portraits(cached, curated)
-    return {**cached, **curated}
+    # Pages also exports the raw cache. Check every claim before filtering the
+    # rows used by player cards so an excluded row cannot leak as a duplicate.
+    require_distinct_portraits(cache, reviewed_claims(reviewed))
+    return {**licensed_cache(cache), **reviewed_photos(players, reviewed)}
 
 
 def commons_assets(filenames):
@@ -407,7 +409,8 @@ def sync(batch=75,player_ids=()):
     players=read_players()
     try:cache=json.loads(OUT.read_text(encoding='utf-8'))
     except (OSError,ValueError):cache={}
-    previous=licensed_cache(cache.get('photos') or {})
+    raw_cache=cache.get('photos') or {}
+    previous=licensed_cache(raw_cache)
     manual_claims=reviewed_claims(read_reviewed_manifest())
     curated=licensed_cache(manual_claims)
     require_distinct_portraits(previous, curated)
@@ -488,7 +491,7 @@ def sync(batch=75,player_ids=()):
         if photo:
             candidates[pid]=photo
         else:missed[pid]=dt.datetime.now(dt.timezone.utc).date().isoformat()
-    accepted=select_new_portraits(candidates, previous, curated, observed=manual_claims)
+    accepted=select_new_portraits(candidates, previous, curated, observed=(raw_cache, manual_claims))
     for pid in candidates.keys()-accepted.keys():
         missed[pid]=today.isoformat()
     previous.update(accepted)
@@ -592,6 +595,7 @@ def test_daily_import_duplicates():
         'individual_duplicate': image('Unrelated local title.jpg', b'new shared content'),
         'disallowed_claim': image('Unapproved title.jpg', b'contested bytes', licence='Public domain'),
         'contested': image('Approved title.jpg', b'contested bytes'),
+        'old_unlicensed_alias': image('Alternate claim.jpg', b'unverified legacy content'),
         'no_digest': image('Missing hash.jpg', b'a source that does not confirm hash', sha1=None),
         'unique': image('Distinct player.jpg', b'unrelated bytes'),
     }
@@ -602,7 +606,8 @@ def test_daily_import_duplicates():
     with TemporaryDirectory() as folder:
         out = pathlib.Path(folder) / 'photos.json'
         reviewed = pathlib.Path(folder) / 'reviewed.json'
-        out.write_text(json.dumps({'photos': {'known': existing}}), encoding='utf-8')
+        unchecked = image('Legacy unverified image.jpg', b'unverified legacy content', licence='Public domain')
+        out.write_text(json.dumps({'photos': {'known': existing, 'unchecked': unchecked}}), encoding='utf-8')
         reviewed.write_text(json.dumps({'photos': [manual]}), encoding='utf-8')
         namespace = sys.modules[__name__]
         with mock_patch.multiple(namespace, create=True, OUT=out, REVIEWED=reviewed,
@@ -618,12 +623,14 @@ def test_daily_import_duplicates():
     person = {'id': 'manual', 'name': 'Example Player', 'birth': '2000-04-05'}
     reviewed_data = {'photos': [{**manual, 'name': person['name'], 'birth': person['birth'],
                                 'taken_on': '2025-01-01'}]}
-    try:
-        portrait_catalog([person], {'another': candidates['reviewed_alias']}, reviewed_data)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError('The site accepted a cached duplicate of a manually verified portrait')
+    alias = candidates['reviewed_alias']
+    for cached in (alias, dict(alias, licence='Public domain')):
+        try:
+            portrait_catalog([person], {'another': cached}, reviewed_data)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('The public cache contained a duplicate of a manually verified portrait')
 
 
 def main():
