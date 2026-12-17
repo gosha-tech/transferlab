@@ -65,31 +65,69 @@ jobs:
           if-no-files-found: error
 
   scheduled-receipt:
-    if: github.event_name == 'schedule'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' && !inputs.providers_only ||
+       github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-daily]'))
     runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
       contents: read
       actions: read
     outputs:
-      refresh_due: ${{ steps.receipt.outputs.refresh_due }}
+      mode: ${{ steps.receipt.outputs.mode }}
+      origin_run: ${{ steps.receipt.outputs.origin_run }}
+      origin_attempt: ${{ steps.receipt.outputs.origin_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
-          # A queued reserve must see any receipt saved by the primary run.
           ref: ${{ github.ref_name }}
           persist-credentials: false
-      - name: Check today's verified publication
+      - name: Select recovery or fresh import
         id: receipt
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/verify_current_sync.py --check-scheduled-run
 
-  build:
+  restore:
     needs: scheduled-receipt
+    if: needs.scheduled-receipt.outputs.mode == 'restore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages-${{ needs.scheduled-receipt.outputs.origin_attempt }}
+          run-id: ${{ needs.scheduled-receipt.outputs.origin_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-pages
+      - name: Verify the saved Pages artifact
+        env:
+          ORIGIN_RUN: ${{ needs.scheduled-receipt.outputs.origin_run }}
+          ORIGIN_ATTEMPT: ${{ needs.scheduled-receipt.outputs.origin_attempt }}
+        run: |
+          python scripts/refresh_release.py restore --archive "$RUNNER_TEMP/previous-pages/artifact.tar" \
+            --receipt data/refresh_status.json --origin-run "$ORIGIN_RUN" --origin-attempt "$ORIGIN_ATTEMPT"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+          retention-days: 7
+
+  build:
+    needs: [scheduled-receipt, restore]
     if: >-
       !cancelled() &&
-      (needs.scheduled-receipt.result != 'success' || needs.scheduled-receipt.outputs.refresh_due != 'false') &&
+      needs.scheduled-receipt.outputs.mode != 'skip' &&
+      needs.restore.result != 'success' &&
       (github.event_name != 'workflow_dispatch' || !inputs.providers_only)
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -328,6 +366,16 @@ jobs:
           python scripts/refresh_release.py seal "${flags[@]}" --checked "$RUNNER_TEMP/refresh/checked-candidate.json" \
             --draft "$RUNNER_TEMP/refresh/refresh-draft.json" --baseline-site "$RUNNER_TEMP/registry-before.html" \
             --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+      - name: Verify the sealed payload before upload
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
+        run: python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+      - name: Save the validated Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+          retention-days: 7
       - name: Persist the complete verified data update
         # A metadata-only run must preserve any validated snapshot awaiting Pages.
         if: >-
@@ -369,20 +417,12 @@ jobs:
           name: transferlab-screenshots
           path: smoke_screenshots/
           if-no-files-found: ignore
-      - name: Verify the sealed payload before upload
-        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
-        run: python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
-        with:
-          name: github-pages-${{ github.run_attempt }}
-          path: _site
-
   deploy:
     if: >-
-      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.build.outputs.publish == 'true'
-    needs: build
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.restore.result == 'success' ||
+       needs.build.result == 'success' && needs.build.outputs.publish == 'true')
+    needs: [build, restore]
     runs-on: ubuntu-latest
     environment:
       name: github-pages

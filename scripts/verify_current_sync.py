@@ -11,7 +11,8 @@ from pathlib import Path
 from urllib.request import Request, build_opener, urlopen
 
 from api_football import NoRedirect
-from refresh_release import MANIFEST, RECEIPT, json_bytes, read_json, release_binding, snapshot_digests
+from refresh_release import (MANIFEST, RECEIPT, json_bytes, positive_int, read_json, recovery_receipt,
+                             release_binding, snapshot_digests)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
@@ -241,52 +242,83 @@ def validated_receipt_stamp(report, now):
     return None
 
 
-def published_today(report, now, lookup=github_actions_json, *, expected=None, manifest_digest=None):
-    stamp = validated_receipt_stamp(report, now)
-    if (stamp is None or not isinstance(expected, dict) or report != expected
-            or manifest_digest != report['publication']['payload_sha256']):
-        return False
+def published_release(report, expected, manifest_digest, now, lookup):
+    """Return the time of the authenticated deployment of this exact payload."""
+    if not isinstance(report, dict) or not isinstance(expected, dict):
+        return None
+    binding = release_binding(expected)
+    stamp = instant(expected.get('as_of'))
+    if not binding or stamp is None or manifest_digest != binding['payload_sha256']:
+        return None
+    run_id, attempt = report.get('run_id'), report.get('run_attempt')
     try:
-        jobs = workflow_jobs(report.get('run_id'), report.get('run_attempt'), lookup)
-        if not any(job.get('name') == 'build' and
-                   step_completed(job, 'Seal the validated Pages payload', stamp, now + timedelta(minutes=5))
-                   for job in jobs):
-            return False
-        for job in jobs:
-            if job.get('name') != 'deploy' or job.get('conclusion') != 'success':
-                continue
-            completed = step_completed(job, 'Publish site', stamp, now + timedelta(minutes=5))
-            if completed and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date():
-                return True
+        if report == expected:
+            job_name, step = 'build', 'Seal the validated Pages payload'
+        elif (report == recovery_receipt(expected, run_id, attempt)
+              and (run_id, attempt) != (expected.get('run_id'), expected.get('run_attempt'))):
+            job_name, step = 'restore', 'Verify the saved Pages artifact'
+        else:
+            return None
+        jobs = workflow_jobs(run_id, attempt, lookup)
+        latest = now + timedelta(minutes=5)
+        if any(job.get('name') == job_name and job.get('conclusion') == 'success'
+               and step_completed(job, step, stamp, latest) for job in jobs):
+            for job in jobs:
+                if job.get('name') == 'deploy' and job.get('conclusion') == 'success':
+                    return step_completed(job, 'Publish site', stamp, latest)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        pass
+    return None
+
+
+def published_today(report, now, lookup=github_actions_json, *, expected=None, manifest_digest=None):
+    if not validated_receipt_stamp(expected, now):
+        return False
+    completed = published_release(report, expected, manifest_digest, now, lookup)
+    return bool(completed and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date())
+
+
+def recoverable_publication(previous, now, lookup=github_actions_json):
+    """Identify an immutable Pages artifact left by a failed deployment."""
+    if (not isinstance(previous, dict) or not release_binding(previous)
+            or previous.get('status') not in ('build', 'full', 'partial')
+            or previous.get('publication_recovery') is not None):
+        return None
+    stamp = instant(previous.get('as_of'))
+    if stamp is None or not timedelta(0) <= now-stamp < timedelta(days=7):
+        return None
+    origin = previous.get('run_id'), previous.get('run_attempt')
+    if not all(positive_int(part) for part in origin):
+        return None
+    try:
+        jobs = workflow_jobs(*origin, lookup)
+        stored = any(job.get('name') == 'build' and job.get('conclusion') == 'success'
+                     and step_completed(job, 'Seal the validated Pages payload', stamp, now)
+                     and step_completed(job, 'Persist the complete verified data update', stamp, now)
+                     for job in jobs)
+        failed = any(job.get('name') == 'deploy' and
+                     job.get('conclusion') in ('failure', 'cancelled', 'timed_out') for job in jobs)
+        if stored and failed:
+            return origin
     except (OSError, ValueError, TypeError, AttributeError):
         pass
-    return False
+    return None
 
 
-def recoverable_publication(previous, baseline_digests, start, now, lookup=github_actions_json,
-                            *, current_digests):
-    """Retry the validated inputs only if the reserve still has the same bytes."""
-    stamp = validated_receipt_stamp(previous, now)
-    if (stamp is None or stamp >= start or not baseline_digests
-            or previous.get('snapshot_sha256') != baseline_digests
-            or current_digests != baseline_digests):
-        return False
-    try:
-        jobs = workflow_jobs(previous.get('run_id'), previous.get('run_attempt'), lookup)
-        if any(job.get('name') == 'deploy' and (
-                job.get('conclusion') is None
-                or step_completed(job, 'Publish site', stamp, start)) for job in jobs):
-            return False
-        return any(job.get('name') == 'build'
-                   and step_completed(job, 'Seal the validated Pages payload', stamp, start)
-                   and step_completed(job, 'Persist the complete verified data update', stamp, start)
-                   for job in jobs)
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
+def scheduled_plan(expected, report, manifest_digest, now, lookup=github_actions_json, *, can_skip=True):
+    completed = published_release(report, expected, manifest_digest, now, lookup)
+    if completed:
+        if (can_skip and validated_receipt_stamp(expected, now)
+                and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date()):
+            return 'skip', None
+        return 'import', None
+    origin = recoverable_publication(expected, now, lookup)
+    return ('restore', origin) if origin else ('import', None)
 
 
 def check_scheduled_run():
     now = datetime.now(timezone.utc)
+
     def public_file(url):
         request = Request(f'{url}?scheduled_check={int(now.timestamp())}', headers={
             'Accept': 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'TransferLab scheduled refresh',
@@ -297,20 +329,27 @@ def check_scheduled_run():
             raise ValueError('Public refresh evidence too large')
         return payload
 
-    due = True
     try:
         expected = read_json(ROOT/RECEIPT)
-        # The saved receipt lives under data/ in the checked-out main.
-        if validated_receipt_stamp(expected, now) and expected['snapshot_sha256'] == snapshot_digests():
-            receipt = json.loads(public_file(PUBLIC_RECEIPT))
-            manifest = public_file(PUBLIC_RECEIPT.removesuffix(RECEIPT) + MANIFEST)
-            due = not published_today(receipt, now, expected=expected, manifest_digest=sha256(manifest).hexdigest())
     except (OSError, ValueError):
-        pass  # Missing or unverifiable publication keeps the reserve due.
+        expected = None
+    receipt = manifest = None
+    if isinstance(expected, dict) and release_binding(expected):
+        try:
+            receipt = json.loads(public_file(PUBLIC_RECEIPT))
+            manifest = sha256(public_file(PUBLIC_RECEIPT.removesuffix(RECEIPT) + MANIFEST)).hexdigest()
+        except (OSError, ValueError):
+            pass
+    mode, origin = scheduled_plan(
+        expected, receipt, manifest, now, can_skip=os.environ.get('GITHUB_EVENT_NAME') == 'schedule')
     if output := os.environ.get('GITHUB_OUTPUT'):
         with Path(output).open('a', encoding='utf-8') as stream:
-            stream.write(f"refresh_due={'true' if due else 'false'}\n")
-    print('Scheduled refresh due' if due else 'A verified refresh is already published today')
+            print(f'mode={mode}', file=stream)
+            if origin:
+                print(f'origin_run={origin[0]}\norigin_attempt={origin[1]}', file=stream)
+    print({'skip': 'A verified refresh is already published today',
+           'import': 'No eligible pending Pages artifact; normal import validation required',
+           'restore': 'A validated Pages artifact is pending; recover it before importing'}[mode])
 
 
 def selftest():
@@ -421,19 +460,16 @@ def selftest():
     sealed['completed_at'] = earlier.isoformat()
     attempt['head_branch'] = 'main'
     deployment['steps'][0]['completed_at'] = earlier.isoformat()
-    assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
+    assert not recoverable_publication(previous, now, lookup)
     deployment['conclusion'] = 'failure'
     deployment['steps'][0]['conclusion'] = 'failure'
-    assert recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
-
-    for changed in ({'pitchapi.json.gz': 'modified'}, {**snapshots, 'asa_mls.json': 'added'}, {}):
-        assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=changed)
-    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, lookup,
-                                       current_digests=snapshots)
-    assert not recoverable_publication(dict(previous, updated_current_sources=[]), snapshots, start, now, lookup, current_digests=snapshots)
-    assert not recoverable_publication(previous, snapshots, start, now, unavailable, current_digests=snapshots)
+    assert recoverable_publication(previous, now, lookup) == (123, 2)
+    assert scheduled_plan(previous, None, None, now, lookup) == ('restore', (123, 2))
+    assert not recoverable_publication(previous, now, unavailable)
+    assert not recoverable_publication(previous, now+timedelta(days=7), lookup)
+    assert not recoverable_publication({**previous, 'publication': {}}, now, lookup)
     sealed['conclusion'] = 'failure'
-    assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
+    assert not recoverable_publication(previous, now, lookup)
     print('Dates, substantive evidence, scheduled deduplication and recovery of unpublished data PASS')
 
 
@@ -482,17 +518,6 @@ def main():
         parser.exit(2, 'An imported snapshot changed after verification. Rerun the refresh.\n')
     report = classify(snapshots, outcomes, start, now)
     report['snapshot_sha256'] = hashes
-    if not report['updated_current_sources'] and not snapshot_errors and args.baseline_snapshot:
-        try:
-            previous = json.loads((DATA / 'refresh_status.json').read_bytes())
-        except (OSError, ValueError):
-            previous = None
-        if recoverable_publication(previous, baseline, start, now, current_digests=hashes):
-            report = dict(previous, publication_recovery={
-                'run_id': previous['run_id'], 'run_attempt': previous['run_attempt'],
-                'snapshot_sha256': previous['publication']['snapshot_sha256'],
-            })
-    report.pop('publication', None)
     report['verified_snapshot_sources'] = [name for name, state in outcomes.items()
                                            if state in ('updated', 'unchanged', 'success')]
     for variable, key in (('GITHUB_RUN_ID', 'run_id'), ('GITHUB_RUN_ATTEMPT', 'run_attempt')):

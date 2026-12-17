@@ -13,11 +13,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from refresh_guard import guarded_update
-from refresh_release import (MANIFEST, RECEIPT, candidate_fingerprint, hash_file, json_bytes,
+from refresh_release import (MANIFEST, RECEIPT, candidate_fingerprint, hash_file, json_bytes, restore_artifact,
                              read_json, seal, snapshot_digests, verify_seal)
 from sync_contracts import store_lookup
 import verify_current_sync as verification
-from verify_current_sync import published_today, recoverable_publication
+from verify_current_sync import published_today, scheduled_plan
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -79,7 +79,7 @@ def assert_rejected(action):
     raise AssertionError('Modified candidate accepted')
 
 
-def run_reserve(root, data, baseline_hashes, reserve, lookup):
+def run_import(root, data, baseline_hashes, reserve):
     """Exercise the same CLI that authorizes the candidate in GitHub Actions."""
     baseline_file = root/'starting-digests.json'
     draft_file = root/'reserve-draft.json'
@@ -96,8 +96,6 @@ def run_reserve(root, data, baseline_hashes, reserve, lookup):
     with (patch.dict(os.environ, environment, clear=True), patch.object(sys, 'argv', command),
           patch.object(verification, 'datetime', Clock), patch.object(verification, 'DATA', data),
           patch.object(verification, 'snapshot_digests', lambda: snapshot_digests(data)),
-          patch.object(verification, 'workflow_jobs',
-                       lambda run, attempt, _: lookup(f'runs/{run}/attempts/{attempt}/jobs?per_page=100')['jobs']),
           redirect_stdout(StringIO())):
         verification.main()
     return read_json(draft_file)
@@ -139,10 +137,10 @@ def publication_cycle(root):
     verify_seal(site,data/'refresh_status.json',data)
     payload = root/'pages.tar'
     with tarfile.open(payload,'w') as archive:
-        archive.add(site,arcname='site')
+        archive.add(site,arcname='.')
     with tarfile.open(payload) as archive:
         archive.extractall(root/'downloaded',filter='data')
-    verify_seal(root/'downloaded'/'site',data/'refresh_status.json',data)
+    verify_seal(root/'downloaded',data/'refresh_status.json',data)
 
     json_file = site/'data'/'public-fixtures.json'
     write(json_file, {'edited_after_validation':True})
@@ -153,71 +151,78 @@ def publication_cycle(root):
     write(data/'contract_enrichment.json', {'profiles': {'p':{'contractThroughYear':'2029'}}})
     verify_seal(site,data/'refresh_status.json',data)
 
-    recovered = False
-    def lookup(path):
-        run_id = 456 if recovered else 123
-        if path == f'runs/{run_id}/attempts/1':
-            return {'id':run_id,'run_attempt':1,'head_branch':'main','path':'.github/workflows/pages.yml'}
-        assert path == f'runs/{run_id}/attempts/1/jobs?per_page=100'
-        build_steps = [{'name':name,'conclusion':'success','completed_at':day.isoformat()} for name in (
-            'Seal the validated Pages payload','Persist the complete verified data update')]
-        result = 'success' if recovered else 'failure'
-        return {'jobs': [
-            {'name':'build','run_id':run_id,'conclusion':'success','steps':build_steps},
-            {'name':'deploy','run_id':run_id,'conclusion':result,'steps':[
-                {'name':'Publish site','conclusion':result,'completed_at':day.isoformat()}]},
-        ]}
-
     reserve = day + timedelta(minutes=87)
     manifest = hash_file(site/MANIFEST)
-    assert not published_today(receipt,reserve,lookup,expected=receipt,manifest_digest=manifest)
-    assert recoverable_publication(receipt,proof_hashes,reserve,reserve,lookup,current_digests=proof_hashes)
-    recovery = run_reserve(root,data,proof_hashes,reserve,lookup)
-    assert recovery['status'] == 'partial'
-    assert recovery['publication_recovery']['snapshot_sha256'] == receipt['publication']['snapshot_sha256']
 
-    # Dot's regression: a provider guard has approved structurally valid bytes,
-    # but the new snapshot does not meet the current-run freshness check.
+    def lookup(path):
+        run_id = int(path.split('/')[1])
+        assert run_id in (123,456)
+        attempt = f'runs/{run_id}/attempts/1'
+        if path == attempt:
+            return {'id':run_id,'run_attempt':1,'head_branch':'main','path':'.github/workflows/pages.yml'}
+        assert path == attempt+'/jobs?per_page=100'
+        when = day if run_id == 123 else reserve
+        names = ('Seal the validated Pages payload','Persist the complete verified data update') if run_id == 123 else (
+            'Verify the saved Pages artifact',)
+        steps = [{'name':name,'conclusion':'success','completed_at':when.isoformat()} for name in names]
+        result = 'failure' if run_id == 123 else 'success'
+        return {'jobs': [
+            {'name':'build' if run_id == 123 else 'restore','run_id':run_id,
+             'conclusion':'success','steps':steps},
+            {'name':'deploy','run_id':run_id,'conclusion':result,'steps':[
+                {'name':'Publish site','conclusion':result,'completed_at':when.isoformat()}]},
+        ]}
+
+    assert scheduled_plan(receipt,None,None,reserve,lookup) == ('restore',(123,1))
+    # Dot's regression. A later timestamp does not alter the saved HTML.
     snapshot = data/'asa_mls.json'
-    original = snapshot.read_bytes()
+    snapshot_before = snapshot.read_bytes()
     changed = read_json(snapshot)
-    changed['updated_at'] = day.isoformat()
+    changed['updated_at'] = reserve.isoformat()
+    write(snapshot,changed)
+    assert snapshot_digests(data) != proof_hashes
+    report = restore_artifact(payload,root/'restored',receipt,(123,1),(456,1))
+    assert (root/'restored'/'index.html').read_bytes() == (site/'index.html').read_bytes()
+    assert hash_file(root/'restored'/MANIFEST) == manifest
+    assert snapshot.read_bytes() != snapshot_before
+    assert report['publication'] == receipt['publication']
+    assert read_json(root/'restored'/RECEIPT) == report
+    assert published_today(report,reserve,lookup,expected=receipt,manifest_digest=manifest)
+    assert scheduled_plan(receipt,report,manifest,reserve,lookup) == ('skip',None)
+    assert scheduled_plan(receipt,report,manifest,reserve,lookup,can_skip=False) == ('import',None)
+    assert scheduled_plan(receipt,report,manifest,reserve+timedelta(days=1),lookup) == ('import',None)
+    assert not published_today(dict(report,as_of=reserve.isoformat()),reserve,lookup,
+                               expected=receipt,manifest_digest=manifest)
+    assert not published_today(report,reserve,lookup,expected=receipt,manifest_digest='bad digest')
+    assert_rejected(lambda: restore_artifact(payload,root/'wrong-attempt',receipt,(123,2),(456,1)))
+
+    # A changed archive must fail even when its receipt and manifest are intact.
+    changed_artifact = root/'tampered.tar'
+    registry(site/'index.html',{**approved,'contractThroughYear':'2050'})
+    with tarfile.open(changed_artifact,'w') as archive:
+        archive.add(site,arcname='.')
+    assert_rejected(lambda: restore_artifact(changed_artifact,root/'not-restored',receipt,(123,1),(456,1)))
+    assert not (root/'not-restored').exists()
+    registry(site/'index.html',approved)
+
+    # A structurally valid new data snapshot must earn its own freshness receipt.
     changed['seasons']['2025']['players']['p']['stats']['goals'] += 1
     write(snapshot,changed)
     current_hashes = snapshot_digests(data)
-    assert current_hashes != proof_hashes
     write(root/'reports/asa.json', {
         'provider':'asa','attempted_at':reserve.isoformat(),'result':'updated',
         'snapshot':{'file':'asa_mls.json','sha256':current_hashes['asa_mls.json']},
         'validated_changes':{'changed_current_player_records':1},
     })
-    rejected = run_reserve(root,data,proof_hashes,reserve,lookup)
+    rejected = run_import(root,data,proof_hashes,reserve)
     assert rejected['provider_results']['asa_mls'] == 'updated'
     assert rejected['status'] == 'failed' and not rejected['updated_current_sources']
     assert 'publication_recovery' not in rejected and rejected['snapshot_sha256'] == current_hashes
-    assert seal(site,candidate_fingerprint(site,data),rejected,baseline,data)['status'] == 'failed'
-    # An accidentally rebound draft must also fail at the release boundary.
-    forged = {**recovery,'snapshot_sha256':current_hashes}
-    assert_rejected(lambda: seal(site,candidate_fingerprint(site,data),forged,baseline,data))
-    forged['publication_recovery'] = {**forged['publication_recovery'],
-                                    'snapshot_sha256': sha256(json_bytes(current_hashes)).hexdigest()}
-    assert_rejected(lambda: seal(site,candidate_fingerprint(site,data),forged,baseline,data))
-    snapshot.write_bytes(original)
-    # At the reserve run, the validated profile data is already in the cache.
-    # A timestamp-only import must not qualify without the failed Pages proof.
     registry(baseline,approved)
-    registry(site/'index.html',{**approved,'contractSourceAsOf':'2026-12-18'})
-    assert seal(site,candidate_fingerprint(site,data),draft,baseline,data)['status'] == 'failed'
-    recovery_receipt = seal(site,candidate_fingerprint(site,data),recovery,baseline,data)
-    assert recovery_receipt['updated_profile_sources'] == receipt['updated_profile_sources']
-    write(data/'refresh_status.json',recovery_receipt)
-    verify_seal(site,data/'refresh_status.json',data)
-    assert recovery_receipt['publication']['payload_sha256'] != manifest
-    recovered = True
-    assert published_today(recovery_receipt,reserve,lookup,expected=recovery_receipt,
-                           manifest_digest=hash_file(site/MANIFEST))
-    assert not published_today(recovery_receipt,reserve,lookup,expected=recovery_receipt,manifest_digest=manifest)
-    assert read_json(site/RECEIPT) == recovery_receipt
+    assert seal(site,candidate_fingerprint(site,data),rejected,baseline,data)['status'] == 'failed'
+    forged = {**report,'snapshot_sha256':current_hashes}
+    assert_rejected(lambda: seal(site,candidate_fingerprint(site,data),forged,baseline,data))
+    snapshot.write_bytes(snapshot_before)
 
 
 def main():
@@ -226,7 +231,7 @@ def main():
     known = {'p':{'contractThroughYear':'2029','as_of':'2026-12-16','checked_at':'2026-12-16'}}
     store_lookup(known,'p',{'checked_at':'2026-12-17','status':'provider_error'})
     assert known['p']['contractThroughYear']=='2029' and known['p']['as_of']=='2026-12-16'
-    print('MLS round trip, profile-only publication, bound bytes and exact-snapshot reserve recovery PASS')
+    print('MLS round trip, profile-only publication, immutable Pages restore before import, bound bytes and freshness PASS')
 
 
 if __name__ == '__main__':

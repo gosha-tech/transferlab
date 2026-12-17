@@ -7,7 +7,9 @@ from datetime import datetime, timezone
 from hashlib import file_digest, sha256
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import tarfile
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from audit_coverage import load_site
@@ -107,16 +109,14 @@ def seal(site, checked, draft, baseline=None, data=ROOT/'data'):
     if draft and draft['snapshot_sha256'] != fingerprint['snapshot_sha256']:
         raise ValueError('Provider snapshot changed after its receipt was issued')
     snapshot_hash = sha256(json_bytes(fingerprint['snapshot_sha256'])).hexdigest()
-    recovery = (draft or {}).get('publication_recovery')
-    if recovery is not None:
-        prior = read_json(data/Path(RECEIPT).name)
-        binding = release_binding(prior) if isinstance(prior, dict) else None
-        if (not isinstance(recovery, dict) or not binding
-                or prior['snapshot_sha256'] != fingerprint['snapshot_sha256']
-                or recovery.get('snapshot_sha256') != snapshot_hash
-                or any(recovery.get(field) != prior.get(field) for field in ('run_id', 'run_attempt'))):
-            raise ValueError('Recovery inputs differ from the previously validated snapshot')
-    report = dict(draft or {'status': 'build', 'as_of': datetime.now(timezone.utc).isoformat()})
+    if draft and 'publication_recovery' in draft:
+        raise ValueError('A new candidate cannot inherit a recovery receipt')
+    report = dict(draft or {
+        'status': 'build',
+        'as_of': datetime.now(timezone.utc).isoformat(),
+        'run_id': positive_int(os.getenv('GITHUB_RUN_ID')),
+        'run_attempt': positive_int(os.getenv('GITHUB_RUN_ATTEMPT')),
+    })
     if draft and baseline:
         changes = rendered_profile_changes(load_site(baseline), load_site(site/'index.html'),
                                            draft.get('verified_snapshot_sources') or ())
@@ -149,26 +149,90 @@ def release_binding(report):
     return binding if isinstance(digest, str) and len(digest) == 64 and all(c in '0123456789abcdef' for c in digest) else None
 
 
+def positive_int(value):
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        value = int(value)
+    return value if type(value) is int and value > 0 else None
+
+
+def verify_payload(site, report):
+    if not isinstance(report, dict) or not release_binding(report):
+        raise ValueError('Missing validation receipt')
+    if (site/RECEIPT).read_bytes() != json_bytes(report):
+        raise ValueError('The saved release receipt differs from the verified receipt')
+    digest = report['publication']['payload_sha256']
+    actual = json_bytes(site_manifest(site))
+    if sha256(actual).hexdigest() != digest or (site/MANIFEST).read_bytes() != actual:
+        raise ValueError('Validated Pages payload changed. Rerun the validation.')
+
+
 def verify_seal(site, report_path, data=ROOT/'data'):
     report = read_json(report_path)
-    if report != read_json(site/RECEIPT) or not isinstance(report, dict) or not release_binding(report):
-        raise ValueError('Missing or changed validation receipt')
-    expected = {'snapshot_sha256': sha256(json_bytes(snapshot_digests(data))).hexdigest(),
-                'payload_sha256': sha256(json_bytes(site_manifest(site))).hexdigest()}
-    if report['publication'] != expected or hash_file(site/MANIFEST) != expected['payload_sha256']:
-        raise ValueError('Validated input or Pages payload changed. Rerun the validation.')
+    verify_payload(site, report)
+    if report['snapshot_sha256'] != snapshot_digests(data):
+        raise ValueError('Validated input changed. Rerun the validation.')
+
+
+def recovery_receipt(original, run_id, attempt):
+    if not positive_int(run_id) or not positive_int(attempt):
+        raise ValueError('Missing recovery run identity')
+    return {**original, 'run_id': run_id, 'run_attempt': attempt,
+            'publication_recovery': {
+                'run_id': original['run_id'], 'run_attempt': original['run_attempt'],
+                'payload_sha256': original['publication']['payload_sha256'],
+            }}
+
+
+def restore_artifact(archive, site, original, origin, destination):
+    """Restore the checked package; only the publication receipt gets a new run ID."""
+    if (not isinstance(original, dict) or not release_binding(original)
+            or original.get('status') not in ('build', 'full', 'partial')
+            or original.get('publication_recovery') is not None
+            or tuple(original.get(k) for k in ('run_id', 'run_attempt')) != origin
+            or not all(positive_int(value) for value in origin)):
+        raise ValueError('Saved receipt does not authorize this artifact')
+    if site.exists():
+        raise ValueError('Restore destination must be empty')
+    with TemporaryDirectory(dir=site.parent) as staging:
+        candidate = Path(staging)/'site'
+        with tarfile.open(archive, 'r:') as payload:
+            paths = set()
+            for member in payload.getmembers():
+                name = PurePosixPath(member.name)
+                if (name.is_absolute() or '..' in name.parts or '\\' in member.name
+                        or name in paths or not (member.isfile() or member.isdir())):
+                    raise ValueError('Unsafe or duplicate path in saved Pages artifact')
+                paths.add(name)
+            payload.extractall(candidate, filter='data')
+        verify_payload(candidate, original)
+        report = recovery_receipt(original, *destination)
+        (candidate/RECEIPT).write_bytes(json_bytes(report))
+        verify_payload(candidate, report)
+        candidate.rename(site)
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('capture', 'seal', 'verify'))
+    parser.add_argument('operation', choices=('capture', 'seal', 'verify', 'restore'))
     parser.add_argument('--site', type=Path, default=ROOT/'_site')
     parser.add_argument('--checked', type=Path)
     parser.add_argument('--draft', type=Path)
     parser.add_argument('--require-draft', action='store_true')
     parser.add_argument('--baseline-site', type=Path)
     parser.add_argument('--receipt', type=Path)
+    parser.add_argument('--archive', type=Path)
+    parser.add_argument('--origin-run', type=int)
+    parser.add_argument('--origin-attempt', type=int)
     args = parser.parse_args()
+    if args.operation == 'restore':
+        report = restore_artifact(
+            args.archive, args.site, read_json(args.receipt),
+            (args.origin_run, args.origin_attempt),
+            (positive_int(os.getenv('GITHUB_RUN_ID')), positive_int(os.getenv('GITHUB_RUN_ATTEMPT'))),
+        )
+        print('Restored checked Pages payload ' + report['publication']['payload_sha256'])
+        return
     if args.operation == 'verify':
         verify_seal(args.site, args.receipt)
         return
