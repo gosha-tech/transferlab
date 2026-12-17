@@ -7,9 +7,11 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
+PUBLIC_RECEIPT = 'https://gosha-tech.github.io/transferlab/data/refresh_status.json'
 PLAYER_PROVIDERS = ('pitchapi', 'premier_league', 'api_football')
 AUXILIARY_PROVIDERS = ('fixtures', 'photos', 'contracts', 'lineups')
 FALLBACK_PROVIDERS = ('asa_mls',)
@@ -135,6 +137,44 @@ def classify(snapshots, outcomes, start, now):
             'verified_current_sources': verified, 'providers': rows, 'auxiliary_steps': auxiliary}
 
 
+def published_today(report, now):
+    if not isinstance(report, dict) or report.get('status') not in ('full', 'partial'):
+        return False
+    stamp = instant(report.get('as_of'))
+    if stamp is None:
+        return False
+    if stamp.astimezone(timezone.utc).date() != now.date() or stamp > now + timedelta(minutes=5):
+        return False
+    verified = report.get('verified_current_sources')
+    providers = report.get('providers')
+    if not isinstance(verified, list) or not isinstance(providers, dict):
+        return False
+    return any(name in verified and isinstance(providers.get(name), dict)
+               and providers[name].get('verified_current_retrieval') is True
+               for name in PLAYER_PROVIDERS + FALLBACK_PROVIDERS)
+
+
+def check_scheduled_run():
+    now = datetime.now(timezone.utc)
+    receipt = None
+    request = Request(f'{PUBLIC_RECEIPT}?scheduled_check={int(now.timestamp())}', headers={
+        'Accept': 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'TransferLab scheduled refresh',
+    })
+    try:
+        with urlopen(request, timeout=18) as response:
+            payload = response.read(65537)
+        if len(payload) <= 65536:
+            receipt = json.loads(payload)
+    except (OSError, ValueError):
+        # Unavailable and invalid receipts both leave the scheduled run due.
+        pass
+    due = not published_today(receipt, now)
+    if output := os.environ.get('GITHUB_OUTPUT'):
+        with Path(output).open('a', encoding='utf-8') as stream:
+            stream.write(f"refresh_due={'true' if due else 'false'}\n")
+    print('Scheduled refresh due' if due else 'A verified refresh is already published today')
+
+
 def selftest():
     now = datetime(2026, 12, 8, 20, 20, tzinfo=timezone.utc)
     start = now - timedelta(hours=1)
@@ -176,17 +216,30 @@ def selftest():
         assert states == {'pitchapi': 'success', 'premier_league': 'stale_receipt',
                           'api_football': 'invalid_receipt'}
         assert results == {'pitchapi': 'unchanged'}
-    print('Daily player-source freshness, dated receipts and cached-failure checks PASS')
+    receipt = {'status': 'partial', 'as_of': today,
+               'verified_current_sources': ['pitchapi'],
+               'providers': {'pitchapi': {'verified_current_retrieval': True}}}
+    assert published_today(receipt, now)
+    assert not published_today(dict(receipt, as_of=(now - timedelta(days=1)).isoformat()), now)
+    assert not published_today(dict(receipt, as_of=(now + timedelta(minutes=10)).isoformat()), now)
+    assert not published_today(dict(receipt, status='failed'), now)
+    assert not published_today(dict(receipt, providers={}), now)
+    assert not published_today(None, now)
+    print('Daily freshness, dated receipts, scheduled deduplication and rollback checks PASS')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--check-scheduled-run', action='store_true')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--provider-reports', type=Path)
     args = parser.parse_args()
     if args.self_test:
         selftest()
+        return
+    if args.check_scheduled_run:
+        check_scheduled_run()
         return
     start = instant(os.environ.get('REFRESH_STARTED_AT'))
     if start is None or args.output is None or args.provider_reports is None:
