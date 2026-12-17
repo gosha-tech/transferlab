@@ -76,6 +76,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # A queued reserve must see any receipt saved by the primary run.
+          ref: ${{ github.ref_name }}
           persist-credentials: false
       - name: Check today's verified publication
         id: receipt
