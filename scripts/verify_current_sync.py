@@ -7,11 +7,15 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, urlopen
+
+from api_football import NoRedirect
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
 PUBLIC_RECEIPT = 'https://gosha-tech.github.io/transferlab/data/refresh_status.json'
+ACTIONS_API = 'https://api.github.com/repos/gosha-tech/transferlab/actions'
+MOSCOW = timezone(timedelta(hours=3))
 PLAYER_PROVIDERS = ('pitchapi', 'premier_league', 'api_football')
 AUXILIARY_PROVIDERS = ('fixtures', 'photos', 'contracts', 'lineups')
 FALLBACK_PROVIDERS = ('asa_mls',)
@@ -80,7 +84,14 @@ def read_receipts(directory, start, now):
             continue
         result = data.get('result')
         receipts[name] = result
-        outcomes[name] = 'success' if result in ('updated', 'unchanged') else 'failure'
+        if result not in ('updated', 'unchanged'):
+            outcomes[name] = 'failure'
+        elif name in AUXILIARY_PROVIDERS:
+            outcomes[name] = 'success'
+        else:
+            changes = data.get('validated_changes')
+            current = changes.get('changed_current_player_records') if isinstance(changes, dict) else None
+            outcomes[name] = 'updated' if result == 'updated' and type(current) is int and current > 0 else 'unchanged'
     return outcomes, receipts
 
 
@@ -100,8 +111,7 @@ def classify(snapshots, outcomes, start, now):
              any(row.get('season') == season and row.get('as_of') and
                  instant(row['as_of']) == published and (row['stats'].get('minutes') or 0) > 0
                  for row in (pl.get('players') or {}).values()))
-    live_ok = (in_run(live.get('updated_at'), start, now) and
-               live.get('season_year') == year and bool(live.get('updated_competitions')))
+    live_ok = in_run(live.get('updated_at'), start, now) and live.get('season_year') == year
     rows = {
         'pitchapi': {'snapshot_as_of': pitch.get('updated_at'),
                      'retrieved_at': pitch.get('current_retrieval_at'),
@@ -122,36 +132,85 @@ def classify(snapshots, outcomes, start, now):
     }
     rows['asa_mls'], asa_ok = asa_evidence(snapshots.get('asa_mls') or {}, start, now)
     verified = []
+    updated = []
     for name, ok in zip(PLAYER_PROVIDERS + FALLBACK_PROVIDERS, (pitch_ok, pl_ok, live_ok, asa_ok)):
-        rows[name]['step_outcome'] = outcomes.get(name, 'not_run')
-        rows[name]['verified_current_retrieval'] = bool(ok and outcomes.get(name) == 'success')
+        state = outcomes.get(name, 'not_run')
+        rows[name]['step_outcome'] = state
+        rows[name]['verified_current_retrieval'] = bool(ok and state in ('updated', 'unchanged'))
+        rows[name]['validated_statistics_changed'] = bool(ok and state == 'updated')
         if rows[name]['verified_current_retrieval']:
             verified.append(name)
+        if rows[name]['validated_statistics_changed']:
+            updated.append(name)
     auxiliary = {name: outcomes.get(name, 'not_run') for name in AUXILIARY_PROVIDERS}
     all_verified = (all(name in verified for name in PLAYER_PROVIDERS) and live.get('status') == 'full' and
                     not pitch.get('backfill_incomplete') and
                     all(state == 'success' for state in auxiliary.values()) and
                     not any(row.get('reported_errors') for row in rows.values()))
-    return {'schema_version': 1, 'as_of': now.isoformat(), 'season': season,
-            'status': 'full' if all_verified else 'partial' if verified else 'failed',
+    status = 'full' if updated and all_verified else 'partial' if updated else 'unchanged' if verified else 'failed'
+    return {'schema_version': 2, 'as_of': now.isoformat(), 'season': season,
+            'status': status, 'updated_current_sources': updated,
             'verified_current_sources': verified, 'providers': rows, 'auxiliary_steps': auxiliary}
 
 
-def published_today(report, now):
+def github_actions_json(path):
+    request = Request(f'{ACTIONS_API}/{path}', headers={
+        'Accept': 'application/vnd.github+json', 'User-Agent': 'TransferLab scheduled refresh',
+        'X-GitHub-Api-Version': '2022-11-28',
+    })
+    if token := os.environ.get('GITHUB_TOKEN'):
+        request.add_unredirected_header('Authorization', 'Bearer ' + token)
+    with build_opener(NoRedirect()).open(request, timeout=18) as response:
+        body = response.read(2_000_001)
+    if len(body) > 2_000_000:
+        raise ValueError('Workflow evidence exceeds the maximum response size')
+    result = json.loads(body)
+    if not isinstance(result, dict):
+        raise ValueError('Invalid workflow evidence')
+    return result
+
+
+def pages_published(run_id, attempt, stamp, now, lookup=github_actions_json):
+    if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
+        return False
+    run_path = f'runs/{run_id}/attempts/{attempt}'
+    run = lookup(run_path)
+    if (run.get('id') != run_id or run.get('run_attempt') != attempt or run.get('head_branch') != 'main'
+            or run.get('path') != '.github/workflows/pages.yml'):
+        return False
+    jobs = lookup(run_path + '/jobs?per_page=100').get('jobs')
+    for job in jobs if isinstance(jobs, list) else ():
+        if job.get('name') != 'deploy' or job.get('run_id') != run_id or job.get('conclusion') != 'success':
+            continue
+        for step in job.get('steps') or ():
+            completed = instant(step.get('completed_at'))
+            if (step.get('name') == 'Publish site' and step.get('conclusion') == 'success'
+                    and completed is not None and stamp <= completed <= now + timedelta(minutes=5)
+                    and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date()):
+                return True
+    return False
+
+
+def published_today(report, now, lookup=github_actions_json):
     if not isinstance(report, dict) or report.get('status') not in ('full', 'partial'):
         return False
     stamp = instant(report.get('as_of'))
-    if stamp is None:
+    if (stamp is None or stamp.astimezone(MOSCOW).date() != now.astimezone(MOSCOW).date()
+            or stamp > now + timedelta(minutes=5)):
         return False
-    if stamp.astimezone(timezone.utc).date() != now.date() or stamp > now + timedelta(minutes=5):
-        return False
-    verified = report.get('verified_current_sources')
+    updated = report.get('updated_current_sources')
     providers = report.get('providers')
-    if not isinstance(verified, list) or not isinstance(providers, dict):
+    if not isinstance(updated, list) or not isinstance(providers, dict):
         return False
-    return any(name in verified and isinstance(providers.get(name), dict)
+    if not any(name in updated and isinstance(providers.get(name), dict)
                and providers[name].get('verified_current_retrieval') is True
-               for name in PLAYER_PROVIDERS + FALLBACK_PROVIDERS)
+               and providers[name].get('validated_statistics_changed') is True
+               for name in PLAYER_PROVIDERS + FALLBACK_PROVIDERS):
+        return False
+    try:
+        return pages_published(report.get('run_id'), report.get('run_attempt'), stamp, now, lookup)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def check_scheduled_run():
@@ -186,9 +245,11 @@ def selftest():
           'players': {'p': {'season': '2026/27', 'as_of':'2026-12-06T10:00:00',
                             'stats': {'minutes': 200}}}}
     live = {'updated_at': today, 'season_year': 2026, 'updated_competitions': [39], 'status': 'full'}
-    outcomes = dict.fromkeys(PLAYER_PROVIDERS + AUXILIARY_PROVIDERS, 'success')
+    outcomes = {**dict.fromkeys(PLAYER_PROVIDERS, 'updated'), **dict.fromkeys(AUXILIARY_PROVIDERS, 'success')}
     data = {'pitchapi': pitch, 'premier_league': pl, 'api_football': live}
     assert classify(data, outcomes, start, now)['status'] == 'full'
+    unchanged = classify(data, dict.fromkeys(PLAYER_PROVIDERS, 'unchanged'), start, now)
+    assert unchanged['status'] == 'unchanged' and not unchanged['updated_current_sources']
     denied = {**outcomes, 'api_football': 'failure'}
     assert classify(data, denied, start, now)['status'] == 'partial'
     pl_only = classify(data, {**denied, 'pitchapi': 'failure'}, start, now)
@@ -201,30 +262,60 @@ def selftest():
         '2026': {'fixtures': 10, 'fixtures_with_player_rows': 10, 'players': {
             'p': {'last_match_date': '2026-12-05', 'stats': {
                 'matches': 2, 'minutes': 81, 'goals': 0, 'assists': 0}}}}}}
-    fallback = classify(data, {**denied, 'asa_mls': 'success'}, start, now)
+    fallback = classify(data, {**denied, 'asa_mls': 'updated'}, start, now)
     assert fallback['status'] == 'partial' and fallback['verified_current_sources'] == ['asa_mls']
     data['asa_mls']['updated_at'] = (start - timedelta(days=1)).isoformat()
-    assert classify(data, {**denied, 'asa_mls': 'success'}, start, now)['status'] == 'failed'
+    assert classify(data, {**denied, 'asa_mls': 'updated'}, start, now)['status'] == 'failed'
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for provider, attempted in (('pitch', today), ('pl', (start - timedelta(days=1)).isoformat())):
+        for provider, attempted, changed in (
+            ('pitch', today, 0), ('pl', (start - timedelta(days=1)).isoformat(), 9), ('asa', today, 2),
+        ):
             (root / (provider + '.json')).write_text(json.dumps({
-                'provider': provider, 'attempted_at': attempted, 'result': 'unchanged'}), encoding='utf-8')
+                'provider': provider, 'attempted_at': attempted, 'result': 'updated',
+                'validated_changes': {'changed_current_player_records': changed},
+            }), encoding='utf-8')
         (root / 'api.json').write_text('invalid', encoding='utf-8')
         states, results = read_receipts(root, start, now)
-        assert states == {'pitchapi': 'success', 'premier_league': 'stale_receipt',
-                          'api_football': 'invalid_receipt'}
-        assert results == {'pitchapi': 'unchanged'}
-    receipt = {'status': 'partial', 'as_of': today,
-               'verified_current_sources': ['pitchapi'],
-               'providers': {'pitchapi': {'verified_current_retrieval': True}}}
-    assert published_today(receipt, now)
-    assert not published_today(dict(receipt, as_of=(now - timedelta(days=1)).isoformat()), now)
-    assert not published_today(dict(receipt, as_of=(now + timedelta(minutes=10)).isoformat()), now)
-    assert not published_today(dict(receipt, status='failed'), now)
-    assert not published_today(dict(receipt, providers={}), now)
-    assert not published_today(None, now)
+        assert states == {'pitchapi': 'unchanged', 'premier_league': 'stale_receipt',
+                          'api_football': 'invalid_receipt', 'asa_mls': 'updated'}
+        assert results == {'pitchapi': 'updated', 'asa_mls': 'updated'}
+    receipt = {'status': 'partial', 'as_of': today, 'run_id': 123, 'run_attempt': 2,
+               'updated_current_sources': ['pitchapi'],
+               'providers': {'pitchapi': {'verified_current_retrieval': True, 'validated_statistics_changed': True}}}
+    attempt = {'id': 123, 'run_attempt': 2, 'path': '.github/workflows/pages.yml', 'head_branch': 'main'}
+    deployment = {'name': 'deploy', 'run_id': 123, 'conclusion': 'success', 'steps': [
+        {'name': 'Publish site', 'conclusion': 'success', 'completed_at': today},
+    ]}
+
+    def lookup(path):
+        if path == 'runs/123/attempts/2':
+            return attempt
+        assert path == 'runs/123/attempts/2/jobs?per_page=100'
+        return {'jobs': [deployment]}
+
+    assert published_today(receipt, now, lookup)
+    assert not published_today(dict(receipt, status='unchanged'), now, lookup)
+    assert not published_today(dict(receipt, updated_current_sources=[]), now, lookup)
+    assert not published_today(dict(receipt, run_id=None), now, lookup)
+    assert not published_today(dict(receipt, as_of=(now - timedelta(days=1)).isoformat()), now, lookup)
+    assert not published_today(dict(receipt, as_of=(now + timedelta(minutes=10)).isoformat()), now, lookup)
+    assert not published_today(dict(receipt, providers={}), now, lookup)
+    assert not published_today(None, now, lookup)
+    deployment['conclusion'] = 'skipped'
+    assert not published_today(receipt, now, lookup)
+    deployment['conclusion'] = 'success'
+    deployment['steps'][0]['conclusion'] = 'failure'
+    assert not published_today(receipt, now, lookup)
+    deployment['steps'][0]['conclusion'] = 'success'
+    attempt['head_branch'] = 'pilot'
+    assert not published_today(receipt, now, lookup)
+
+    def unavailable(_):
+        raise OSError('GitHub unavailable')
+
+    assert not published_today(receipt, now, unavailable)
     print('Daily freshness, dated receipts, scheduled deduplication and rollback checks PASS')
 
 
@@ -260,18 +351,27 @@ def main():
     now = datetime.now(timezone.utc)
     outcomes, receipts = read_receipts(args.provider_reports, start, now)
     report = classify(snapshots, outcomes, start, now)
+    for variable, key in (('GITHUB_RUN_ID', 'run_id'), ('GITHUB_RUN_ATTEMPT', 'run_attempt')):
+        raw = os.environ.get(variable, '')
+        report[key] = int(raw) if raw.isascii() and raw.isdigit() else None
     report['provider_results'] = receipts
     report['snapshot_errors'] = snapshot_errors
     report['refresh_started_at'] = start.isoformat()
     body = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(body, encoding='utf-8')
+    if output := os.environ.get('GITHUB_OUTPUT'):
+        with Path(output).open('a', encoding='utf-8') as stream:
+            changed = bool(report['updated_current_sources'])
+            stream.write(f"statistics_changed={'true' if changed else 'false'}\n")
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with Path(summary).open('a', encoding='utf-8') as stream:
             stream.write('### TransferLab data refresh\n\n```json\n' + body + '```\n')
     print(body)
     if report['status'] == 'failed':
         parser.exit(2, 'No current player data verified. Retaining the last published site.\n')
+    if report['status'] == 'unchanged':
+        print('Current data was checked. No verified change in player statistics.')
     if report['status'] == 'partial':
         print('::warning::Some sources could not refresh. The last verified data from those sources is retained.')
 

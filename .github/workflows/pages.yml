@@ -70,6 +70,7 @@ jobs:
     timeout-minutes: 4
     permissions:
       contents: read
+      actions: read
     outputs:
       refresh_due: ${{ steps.receipt.outputs.refresh_due }}
     steps:
@@ -78,6 +79,8 @@ jobs:
           persist-credentials: false
       - name: Check today's verified publication
         id: receipt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/verify_current_sync.py --check-scheduled-run
 
   build:
@@ -93,6 +96,8 @@ jobs:
       contents: write
       pages: write
       id-token: write
+    outputs:
+      statistics_changed: ${{ steps.refresh_evidence.outputs.statistics_changed }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -202,6 +207,7 @@ jobs:
           PITCHAPI_PAUSE: '0.18'
         run: python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
       - name: Verify fresh player evidence and keep the last valid publication on full failure
+        id: refresh_evidence
         if: env.DAILY_REFRESH == 'true'
         run: |
           python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --output "$RUNNER_TEMP/refresh/refresh_status.json"
@@ -346,12 +352,14 @@ jobs:
           path: smoke_screenshots/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.refresh_evidence.outputs.statistics_changed != 'false'
         with:
           path: _site
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.build.outputs.statistics_changed != 'false'
     needs: build
     runs-on: ubuntu-latest
     environment:

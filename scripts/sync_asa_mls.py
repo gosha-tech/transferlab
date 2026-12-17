@@ -15,6 +15,7 @@ from audit_coverage import load_site
 from probe_data_sources import request
 from research_11footy import match_people
 from sync_pitchapi import team_norm
+from refresh_observations import asa_confirmed_ids, asa_fixture_catalog, asa_season_changes
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT/'data'/'asa_mls.json'
@@ -70,6 +71,13 @@ def signatures(fixtures):
             for year,group in groups.items()}
 
 
+def fixture_catalogs(fixtures):
+    groups = defaultdict(dict)
+    for gid, row in fixtures.items():
+        groups[str(row['season_name'])][gid] = row
+    return {year: asa_fixture_catalog(group) for year, group in groups.items()}
+
+
 def fetch(path, params=None):
     rows,status=request(API,path,{},params)
     time.sleep(1)
@@ -87,7 +95,7 @@ def offline(source, name):
 
 def profile_observation(games):
     latest=max(game['day'] for game in games)
-    detail={'last_match_date':latest.isoformat()}
+    detail={'last_match_date':latest.isoformat(),'fixture_ids':sorted(game['id'] for game in games)}
     fields=defaultdict(list)
     for game in games:
         for key,value in game['stats'].items():
@@ -133,12 +141,11 @@ def aggregate(fixtures, stats, identity, teams):
             continue
         values={key:row[field] for field,key in FIELDS.items() if type(row.get(field)) in (int,float)
                 and isfinite(row[field]) and row[field]>=0}
-        groups[year,identity[player]].append({'day':day(fixture['date_time_utc']), 'team':teams[team],
+        groups[year,identity[player]].append({'id':gid,'day':day(fixture['date_time_utc']), 'team':teams[team],
                                                'position':row.get('general_position'),'stats':values})
-    result={year:{'players':{},'fixtures':0,'fixtures_with_player_rows':len(observed[year])}
-            for year in sorted({str(row['season_name']) for row in fixtures.values()})}
-    for fixture in fixtures.values():
-        result[str(fixture['season_name'])]['fixtures']+=1
+    result={year:{'players':{},'fixtures':len(catalog),'fixture_catalog':catalog,
+                  'fixtures_with_player_rows':len(observed[year]),'observed_fixture_ids':sorted(observed[year])}
+            for year,catalog in sorted(fixture_catalogs(fixtures).items())}
     for (year,pid),games in sorted(groups.items()):
         result[year]['players'][pid]=profile_observation(games)
     return result
@@ -176,15 +183,36 @@ def attach_current_evidence(players, snapshot, today):
 def sync(site, output, source, years):
     today=datetime.now(timezone.utc).date()
     prior=json.loads(output.read_bytes()) if output.exists() else {}
-    prior_years=prior.get('seasons') or {}
+    prior_years=dict(prior.get('seasons') or {})
     games=(offline(source,'games.json') if source else fetch('/games',{'season_name':','.join(years)}))
     fixtures=matches(games,years,today)
+    catalogs=fixture_catalogs(fixtures)
     revisions=signatures(fixtures)
     refresh={year for year,sig in revisions.items()
              if source or sig!=prior_years.get(year,{}).get('fixture_revision')}
+    for year in catalogs.keys()-refresh:
+        previous=prior_years[year]
+        if 'fixture_catalog' not in previous:
+            # Backfill the ID ledger without asking for archived player rows.
+            _, observed=asa_confirmed_ids(previous,catalogs[year])
+            prior_years[year]={**previous,'fixture_catalog':catalogs[year],
+                               'observed_fixture_ids':sorted(observed)}
     if not refresh:
         print('ASA MLS: no new completed fixture revision')
-        return
+        if prior_years == (prior.get('seasons') or {}):
+            return
+        payload={**prior,'seasons':prior_years}
+    else:
+        payload=refresh_seasons(site,source,fixtures,refresh,revisions,prior_years,today)
+    staging=output.with_suffix('.tmp')
+    staging.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'),allow_nan=False)+'\\n',encoding='utf-8')
+    staging.replace(output)
+    print('ASA MLS:',json.dumps({year:{'profiles':len(entry['players']),'fixtures':entry['fixtures'],
+                                    'with_stats':entry['fixtures_with_player_rows']}
+                                 for year,entry in sorted(payload['seasons'].items())}))
+
+
+def refresh_seasons(site,source,fixtures,refresh,revisions,prior_years,today):
     roster=load_site(site)['players']
     metadata=offline(source,'players.json') if source else fetch('/players')
     clubs=offline(source,'teams.json') if source else fetch('/teams')
@@ -205,22 +233,10 @@ def sync(site, output, source, years):
     for year,season in compiled.items():
         if not season['players'] or season['fixtures_with_player_rows']<.85*season['fixtures']:
             raise RuntimeError('ASA did not supply enough verified match rows for '+year)
-        previous=prior_years.get(year,{})
-        if any(season[field]<previous.get(field,0) for field in ('fixtures','fixtures_with_player_rows')):
-            raise RuntimeError('ASA refresh would lose verified fixtures for '+year)
-        old=previous.get('players') or {}
-        if old.keys()-season['players'].keys():
-            raise RuntimeError('ASA refresh would lose existing player observations for '+year)
         season['fixture_revision']=revisions[year]
-    report={**prior_years,**compiled}
-    payload={'schema_version':1,'provider':SOURCE,'updated_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
-             'current_year':str(today.year),'seasons':report}
-    staging=output.with_suffix('.tmp')
-    staging.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'),allow_nan=False)+'\n',encoding='utf-8')
-    staging.replace(output)
-    print('ASA MLS:',json.dumps({year:{'profiles':len(entry['players']),'fixtures':entry['fixtures'],
-                                    'with_stats':entry['fixtures_with_player_rows']}
-                                 for year,entry in sorted(report.items())}))
+        asa_season_changes(prior_years.get(year,{}),season,year)
+    return {'schema_version':1,'provider':SOURCE,'updated_at':datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            'current_year':str(today.year),'seasons':{**prior_years,**compiled}}
 
 
 def main():
