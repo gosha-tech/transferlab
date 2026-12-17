@@ -97,7 +97,7 @@ jobs:
       pages: write
       id-token: write
     outputs:
-      statistics_changed: ${{ steps.refresh_evidence.outputs.statistics_changed }}
+      publish: ${{ steps.seal_release.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -117,6 +117,7 @@ jobs:
           python scripts/sync_contracts.py --self-test
           python scripts/roster_freshness.py
           python scripts/verify_current_sync.py --self-test
+          python scripts/test_refresh_cycle.py
           python scripts/enrich_profiles.py --self-test
           python scripts/import_historical_appearances.py --self-test
           python scripts/import_historical_starts.py --self-test
@@ -207,14 +208,12 @@ jobs:
           PITCHAPI_LINEUP_BUDGET: ${{ vars.PITCHAPI_LINEUP_BUDGET || '100' }}
           PITCHAPI_PAUSE: '0.18'
         run: python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
-      - name: Verify fresh player evidence and keep the last valid publication on full failure
-        id: refresh_evidence
+      - name: Verify imported snapshots before building the candidate
         if: env.DAILY_REFRESH == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --baseline-snapshot "$RUNNER_TEMP/refresh/cache-baseline.json" --output "$RUNNER_TEMP/refresh/refresh_status.json"
-          cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
+          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --baseline-snapshot "$RUNNER_TEMP/refresh/cache-baseline.json" --output "$RUNNER_TEMP/refresh/refresh-draft.json"
       - name: Import observed five-year player market values (archived, non-live)
         run: python scripts/import_market_history.py --download
       - name: Backfill archival player starts by tournament
@@ -241,9 +240,10 @@ jobs:
           cp assets/site.css assets/site.js assets/hidden_gems.css assets/hidden_gems.js assets/account.css assets/account.js assets/site_analytics.js assets/feedback.css assets/feedback.js _site/assets/
           cp assets/bughunt.html _site/bughunt.html
           cp data/live.json data/free_sources.json _site/data/
-          if [ -f data/refresh_status.json ]; then cp data/refresh_status.json _site/data/; fi
           if [ -f data/pl_current.json ]; then cp data/pl_current.json _site/data/; fi
           if [ -f data/commons_photos.json ]; then cp data/commons_photos.json _site/data/; fi
+      - name: Capture the exact candidate before validation
+        run: python scripts/refresh_release.py capture --checked "$RUNNER_TEMP/refresh/checked-candidate.json"
       - name: Verify the candidate roster and match totals
         run: |
           if [ -f "$RUNNER_TEMP/registry-before.html" ]; then
@@ -318,14 +318,24 @@ jobs:
       - name: Capture dated TransferLab forecasts for future transfers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python scripts/capture_forecasts.py
+      - name: Seal the validated Pages payload
+        id: seal_release
+        run: |
+          flags=()
+          if [ "$DAILY_REFRESH" = true ]; then flags+=(--require-draft); fi
+          python scripts/refresh_release.py seal "${flags[@]}" --checked "$RUNNER_TEMP/refresh/checked-candidate.json" \
+            --draft "$RUNNER_TEMP/refresh/refresh-draft.json" --baseline-site "$RUNNER_TEMP/registry-before.html" \
+            --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
       - name: Persist the complete verified data update
         # A metadata-only run must preserve any validated snapshot awaiting Pages.
         if: >-
           github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-          steps.refresh_evidence.outputs.statistics_changed != 'false'
+          steps.seal_release.outputs.publish == 'true'
         run: |
           latest=$(git ls-remote origin refs/heads/main | cut -f1)
           test "$latest" = "$(git rev-parse HEAD)"
+          python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+          cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
           git add -u -- data
           if [ -f data/refresh_status.json ]; then git add -- data/refresh_status.json; fi
           if [ -f data/pitchapi.json.gz ]; then git add -- data/pitchapi.json.gz; fi
@@ -357,15 +367,19 @@ jobs:
           name: transferlab-screenshots
           path: smoke_screenshots/
           if-no-files-found: ignore
+      - name: Verify the sealed payload before upload
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
+        run: python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
       - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && steps.refresh_evidence.outputs.statistics_changed != 'false'
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
 
   deploy:
     if: >-
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-      needs.build.outputs.statistics_changed != 'false'
+      needs.build.outputs.publish == 'true'
     needs: build
     runs-on: ubuntu-latest
     environment:
@@ -376,3 +390,5 @@ jobs:
       - name: Publish site
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

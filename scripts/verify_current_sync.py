@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.request import Request, build_opener, urlopen
 
 from api_football import NoRedirect
+from refresh_release import MANIFEST, RECEIPT, json_bytes, read_json, release_binding, snapshot_digests
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'data'
@@ -25,6 +26,13 @@ PROVIDER_RECEIPTS = {
     'pitchapi': 'pitch', 'premier_league': 'pl', 'api_football': 'api',
     'asa_mls': 'asa', 'fixtures': 'free', 'photos': 'photos',
     'contracts': 'contracts', 'lineups': 'lineups',
+}
+
+
+SNAPSHOT_FOR = {
+    'pitchapi': 'pitchapi.json.gz', 'lineups': 'pitchapi.json.gz', 'premier_league': 'pl_current.json',
+    'api_football': 'live.json', 'asa_mls': 'asa_mls.json', 'photos': 'commons_photos.json',
+    'contracts': 'contract_enrichment.json', 'fixtures': 'free_sources.json',
 }
 
 
@@ -66,17 +74,15 @@ def asa_evidence(snapshot, start, now):
                 and in_run(snapshot.get('updated_at'), start, now))
 
 
-def read_receipts(directory, start, now):
-    outcomes = {}
-    receipts = {}
+def read_receipts(directory, start, now, current_hashes):
+    outcomes, accepted = {}, {}
     for name, filename in PROVIDER_RECEIPTS.items():
-        path = directory / (filename + '.json')
         try:
-            data = json.loads(path.read_bytes())
-        except FileNotFoundError:
-            continue
+            data = read_json(directory / (filename + '.json'))
         except (OSError, ValueError):
             outcomes[name] = 'invalid_receipt'
+            continue
+        if data is None:
             continue
         if not isinstance(data, dict) or data.get('provider') != filename:
             outcomes[name] = 'invalid_receipt'
@@ -84,17 +90,36 @@ def read_receipts(directory, start, now):
         if not in_run(data.get('attempted_at'), start, now):
             outcomes[name] = 'stale_receipt'
             continue
+        accepted[name] = data
+
+    for name, data in accepted.items():
         result = data.get('result')
-        receipts[name] = result
         if result not in ('updated', 'unchanged'):
             outcomes[name] = 'failure'
+            continue
+        proof = data['snapshot'] if isinstance(data.get('snapshot'), dict) else {}
+        expected = SNAPSHOT_FOR[name]
+        actual = current_hashes.get(expected)
+        bound = bool(actual and proof.get('file') == expected and proof.get('sha256') == actual)
+        if name == 'pitchapi' and not bound:
+            # Lineups may extend the same file after PitchAPI. Its own guard
+            # revalidated the replacement, so require the exact chained hashes.
+            lineup = accepted.get('lineups') or {}
+            after = lineup['snapshot'] if isinstance(lineup.get('snapshot'), dict) else {}
+            bound = bool(actual and proof.get('file') == after.get('file') == expected
+                         and proof.get('sha256') and proof['sha256'] == after.get('previous_sha256')
+                         and after.get('sha256') == actual
+                         and lineup.get('result') in ('updated', 'unchanged')
+                         and instant(data['attempted_at']) <= instant(lineup['attempted_at']))
+        if not bound:
+            outcomes[name] = 'snapshot_mismatch'
         elif name in AUXILIARY_PROVIDERS:
             outcomes[name] = 'success'
         else:
             changes = data.get('validated_changes')
             current = changes.get('changed_current_player_records') if isinstance(changes, dict) else None
             outcomes[name] = 'updated' if result == 'updated' and type(current) is int and current > 0 else 'unchanged'
-    return outcomes, receipts
+    return outcomes, {name: data.get('result') for name, data in accepted.items()}
 
 
 def classify(snapshots, outcomes, start, now):
@@ -194,7 +219,7 @@ def step_completed(job, name, earliest, latest):
 
 
 def validated_receipt_stamp(report, now):
-    if not isinstance(report, dict) or report.get('status') not in ('full', 'partial'):
+    if not isinstance(report, dict) or report.get('status') not in ('full', 'partial') or not release_binding(report):
         return None
     stamp = instant(report.get('as_of'))
     if (stamp is None or stamp.astimezone(MOSCOW).date() != now.astimezone(MOSCOW).date()
@@ -204,6 +229,10 @@ def validated_receipt_stamp(report, now):
     providers = report.get('providers')
     if not isinstance(updated, list) or not isinstance(providers, dict):
         return None
+    profiles = report.get('updated_profile_sources')
+    if isinstance(profiles, dict) and any(type(profiles.get(name)) is int and profiles[name] > 0
+                                          for name in ('photos', 'contracts')):
+        return stamp
     if any(name in updated and isinstance(providers.get(name), dict)
            and providers[name].get('verified_current_retrieval') is True
            and providers[name].get('validated_statistics_changed') is True
@@ -212,12 +241,17 @@ def validated_receipt_stamp(report, now):
     return None
 
 
-def published_today(report, now, lookup=github_actions_json):
+def published_today(report, now, lookup=github_actions_json, *, expected=None, manifest_digest=None):
     stamp = validated_receipt_stamp(report, now)
-    if stamp is None:
+    if (stamp is None or not isinstance(expected, dict) or report != expected
+            or manifest_digest != report['publication']['payload_sha256']):
         return False
     try:
         jobs = workflow_jobs(report.get('run_id'), report.get('run_attempt'), lookup)
+        if not any(job.get('name') == 'build' and
+                   step_completed(job, 'Seal the validated Pages payload', stamp, now + timedelta(minutes=5))
+                   for job in jobs):
+            return False
         for job in jobs:
             if job.get('name') != 'deploy' or job.get('conclusion') != 'success':
                 continue
@@ -227,11 +261,6 @@ def published_today(report, now, lookup=github_actions_json):
     except (OSError, ValueError, TypeError, AttributeError):
         pass
     return False
-
-
-def snapshot_digests():
-    paths = [DATA / (name + suffix) for name in PLAYER_SNAPSHOTS for suffix in ('.json', '.json.gz')]
-    return {path.name: sha256(path.read_bytes()).hexdigest() for path in paths if path.is_file()}
 
 
 def recoverable_publication(previous, baseline_digests, start, now, lookup=github_actions_json):
@@ -247,6 +276,7 @@ def recoverable_publication(previous, baseline_digests, start, now, lookup=githu
                 or step_completed(job, 'Publish site', stamp, start)) for job in jobs):
             return False
         return any(job.get('name') == 'build'
+                   and step_completed(job, 'Seal the validated Pages payload', stamp, start)
                    and step_completed(job, 'Persist the complete verified data update', stamp, start)
                    for job in jobs)
     except (OSError, ValueError, TypeError, AttributeError):
@@ -255,19 +285,26 @@ def recoverable_publication(previous, baseline_digests, start, now, lookup=githu
 
 def check_scheduled_run():
     now = datetime.now(timezone.utc)
-    receipt = None
-    request = Request(f'{PUBLIC_RECEIPT}?scheduled_check={int(now.timestamp())}', headers={
-        'Accept': 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'TransferLab scheduled refresh',
-    })
-    try:
+    def public_file(url):
+        request = Request(f'{url}?scheduled_check={int(now.timestamp())}', headers={
+            'Accept': 'application/json', 'Cache-Control': 'no-cache', 'User-Agent': 'TransferLab scheduled refresh',
+        })
         with urlopen(request, timeout=18) as response:
-            payload = response.read(65537)
-        if len(payload) <= 65536:
-            receipt = json.loads(payload)
+            payload = response.read(262145)
+        if len(payload) > 262144:
+            raise ValueError('Public refresh evidence too large')
+        return payload
+
+    due = True
+    try:
+        expected = read_json(ROOT/RECEIPT)
+        # The saved receipt lives under data/ in the checked-out main.
+        if validated_receipt_stamp(expected, now) and expected['snapshot_sha256'] == snapshot_digests():
+            receipt = json.loads(public_file(PUBLIC_RECEIPT))
+            manifest = public_file(PUBLIC_RECEIPT.removesuffix(RECEIPT) + MANIFEST)
+            due = not published_today(receipt, now, expected=expected, manifest_digest=sha256(manifest).hexdigest())
     except (OSError, ValueError):
-        # Unavailable and invalid receipts both leave the scheduled run due.
-        pass
-    due = not published_today(receipt, now)
+        pass  # Missing or unverifiable publication keeps the reserve due.
     if output := os.environ.get('GITHUB_OUTPUT'):
         with Path(output).open('a', encoding='utf-8') as stream:
             stream.write(f"refresh_due={'true' if due else 'false'}\n")
@@ -309,74 +346,88 @@ def selftest():
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for provider, attempted, changed in (
-            ('pitch', today, 0), ('pl', (start - timedelta(days=1)).isoformat(), 9), ('asa', today, 2),
+        current_hashes = {'pitchapi.json.gz': 'p2', 'asa_mls.json': 'a1', 'pl_current.json': 'l1'}
+        for provider, attempted, changed, file, digest in (
+            ('pitch', today, 0, 'pitchapi.json.gz', 'p1'),
+            ('pl', (start - timedelta(days=1)).isoformat(), 9, 'pl_current.json', 'l1'),
+            ('asa', today, 2, 'asa_mls.json', 'a1'),
+            ('lineups', today, 0, 'pitchapi.json.gz', 'p2'),
         ):
             (root / (provider + '.json')).write_text(json.dumps({
                 'provider': provider, 'attempted_at': attempted, 'result': 'updated',
                 'validated_changes': {'changed_current_player_records': changed},
+                'snapshot': {'file':file,'sha256':digest,'previous_sha256':'p1' if provider=='lineups' else None},
             }), encoding='utf-8')
         (root / 'api.json').write_text('invalid', encoding='utf-8')
-        states, results = read_receipts(root, start, now)
+        states, results = read_receipts(root, start, now, current_hashes)
         assert states == {'pitchapi': 'unchanged', 'premier_league': 'stale_receipt',
-                          'api_football': 'invalid_receipt', 'asa_mls': 'updated'}
-        assert results == {'pitchapi': 'updated', 'asa_mls': 'updated'}
-    receipt = {'status': 'partial', 'as_of': today, 'run_id': 123, 'run_attempt': 2,
+                          'api_football': 'invalid_receipt', 'asa_mls': 'updated', 'lineups':'success'}
+        assert results == {'pitchapi': 'updated', 'asa_mls': 'updated', 'lineups':'updated'}
+        tampered = {**current_hashes, 'asa_mls.json': 'bogus', 'pitchapi.json.gz': 'p3'}
+        states, _ = read_receipts(root, start, now, tampered)
+        assert states['asa_mls'] == states['pitchapi'] == states['lineups'] == 'snapshot_mismatch'
+    snapshots = {'pitchapi.json.gz': 'snapshot-a'}
+    payload = 'b'*64
+    receipt = {'schema_version':3, 'status': 'partial', 'as_of': today, 'run_id': 123, 'run_attempt': 2,
+               'snapshot_sha256': snapshots, 'publication': {
+                   'snapshot_sha256':sha256(json_bytes(snapshots)).hexdigest(), 'payload_sha256':payload},
                'updated_current_sources': ['pitchapi'],
                'providers': {'pitchapi': {'verified_current_retrieval': True, 'validated_statistics_changed': True}}}
     attempt = {'id': 123, 'run_attempt': 2, 'path': '.github/workflows/pages.yml', 'head_branch': 'main'}
     deployment = {'name': 'deploy', 'run_id': 123, 'conclusion': 'success', 'steps': [
         {'name': 'Publish site', 'conclusion': 'success', 'completed_at': today},
     ]}
+    sealed = {'name': 'Seal the validated Pages payload', 'conclusion': 'success', 'completed_at': today}
+    saved = {'name': 'build', 'run_id': 123, 'conclusion': 'success', 'steps': [sealed]}
 
     def lookup(path):
         if path == 'runs/123/attempts/2':
             return attempt
         assert path == 'runs/123/attempts/2/jobs?per_page=100'
-        return {'jobs': [deployment]}
+        return {'jobs': [saved, deployment]}
 
-    assert published_today(receipt, now, lookup)
-    assert not published_today(dict(receipt, status='unchanged'), now, lookup)
-    assert not published_today(dict(receipt, updated_current_sources=[]), now, lookup)
-    assert not published_today(dict(receipt, run_id=None), now, lookup)
-    assert not published_today(dict(receipt, as_of=(now - timedelta(days=1)).isoformat()), now, lookup)
-    assert not published_today(dict(receipt, as_of=(now + timedelta(minutes=10)).isoformat()), now, lookup)
-    assert not published_today(dict(receipt, providers={}), now, lookup)
-    assert not published_today(None, now, lookup)
+    def is_published(report, digest=payload, expected=receipt):
+        return published_today(report, now, lookup, expected=expected, manifest_digest=digest)
+
+    assert is_published(receipt)
+    assert not is_published(receipt, digest='other payload')
+    assert not is_published(receipt, expected=None)
+    assert not is_published(dict(receipt, status='unchanged'))
+    assert not is_published(dict(receipt, updated_current_sources=[]))
+    assert not is_published(dict(receipt, run_id=None))
+    assert not is_published(dict(receipt, as_of=(now - timedelta(days=1)).isoformat()))
+    assert not is_published(dict(receipt, as_of=(now + timedelta(minutes=10)).isoformat()))
+    assert not is_published(dict(receipt, providers={}))
+    assert not is_published(None)
     deployment['conclusion'] = 'skipped'
-    assert not published_today(receipt, now, lookup)
+    assert not is_published(receipt)
     deployment['conclusion'] = 'success'
     deployment['steps'][0]['conclusion'] = 'failure'
-    assert not published_today(receipt, now, lookup)
+    assert not is_published(receipt)
     deployment['steps'][0]['conclusion'] = 'success'
     attempt['head_branch'] = 'pilot'
-    assert not published_today(receipt, now, lookup)
+    assert not is_published(receipt)
 
     def unavailable(_):
         raise OSError('GitHub unavailable')
 
-    assert not published_today(receipt, now, unavailable)
+    assert not published_today(receipt, now, unavailable, expected=receipt, manifest_digest=payload)
     earlier = now - timedelta(hours=2)
-    previous = dict(receipt, as_of=earlier.isoformat(), snapshot_sha256={'pitchapi.json.gz': 'snapshot-a'})
-    before = {'pitchapi.json.gz': 'snapshot-a'}
-    saved = {'name': 'build', 'run_id': 123, 'conclusion': 'success', 'steps': [{
-        'name': 'Persist the complete verified data update', 'conclusion': 'success', 'completed_at': earlier.isoformat(),
-    }]}
+    previous = dict(receipt, as_of=earlier.isoformat())
+    saved['steps'].append({'name': 'Persist the complete verified data update', 'conclusion': 'success',
+                           'completed_at': earlier.isoformat()})
+    sealed['completed_at'] = earlier.isoformat()
     attempt['head_branch'] = 'main'
     deployment['steps'][0]['completed_at'] = earlier.isoformat()
-
-    def recovery_lookup(path):
-        return attempt if path == 'runs/123/attempts/2' else {'jobs': [saved, deployment]}
-
-    assert not recoverable_publication(previous, before, start, now, recovery_lookup)
+    assert not recoverable_publication(previous, snapshots, start, now, lookup)
     deployment['conclusion'] = 'failure'
     deployment['steps'][0]['conclusion'] = 'failure'
-    assert recoverable_publication(previous, before, start, now, recovery_lookup)
-    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, recovery_lookup)
-    assert not recoverable_publication(dict(previous, updated_current_sources=[]), before, start, now, recovery_lookup)
-    assert not recoverable_publication(previous, before, start, now, unavailable)
-    saved['steps'][0]['conclusion'] = 'failure'
-    assert not recoverable_publication(previous, before, start, now, recovery_lookup)
+    assert recoverable_publication(previous, snapshots, start, now, lookup)
+    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, lookup)
+    assert not recoverable_publication(dict(previous, updated_current_sources=[]), snapshots, start, now, lookup)
+    assert not recoverable_publication(previous, snapshots, start, now, unavailable)
+    sealed['conclusion'] = 'failure'
+    assert not recoverable_publication(previous, snapshots, start, now, lookup)
     print('Dates, substantive evidence, scheduled deduplication and recovery of unpublished data PASS')
 
 
@@ -415,19 +466,28 @@ def main():
             snapshots[name] = {}
             snapshot_errors[name] = type(error).__name__
     now = datetime.now(timezone.utc)
-    outcomes, receipts = read_receipts(args.provider_reports, start, now)
+    hashes = snapshot_digests()
+    outcomes, receipts = read_receipts(args.provider_reports, start, now, hashes)
+    baseline = read_json(args.baseline_snapshot, {}) if args.baseline_snapshot else {}
+    checked = {SNAPSHOT_FOR[name] for name, state in outcomes.items() if state in ('updated', 'unchanged', 'success')}
+    unaccounted = {file for file in SNAPSHOT_FOR.values() if args.baseline_snapshot
+                   and baseline.get(file) != hashes.get(file) and file not in checked}
+    if 'snapshot_mismatch' in outcomes.values() or unaccounted:
+        parser.exit(2, 'An imported snapshot changed after verification. Rerun the refresh.\n')
     report = classify(snapshots, outcomes, start, now)
     if not report['updated_current_sources'] and not snapshot_errors and args.baseline_snapshot:
         try:
             previous = json.loads((DATA / 'refresh_status.json').read_bytes())
-            baseline = json.loads(args.baseline_snapshot.read_bytes())
         except (OSError, ValueError):
-            previous, baseline = None, None
+            previous = None
         if recoverable_publication(previous, baseline, start, now):
             report = dict(previous, publication_recovery={
                 'run_id': previous['run_id'], 'run_attempt': previous['run_attempt'],
             })
-    report['snapshot_sha256'] = snapshot_digests()
+    report.pop('publication', None)
+    report['snapshot_sha256'] = hashes
+    report['verified_snapshot_sources'] = [name for name, state in outcomes.items()
+                                           if state in ('updated', 'unchanged', 'success')]
     for variable, key in (('GITHUB_RUN_ID', 'run_id'), ('GITHUB_RUN_ATTEMPT', 'run_attempt')):
         raw = os.environ.get(variable, '')
         report[key] = int(raw) if raw.isascii() and raw.isdigit() else None
@@ -437,16 +497,12 @@ def main():
     body = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(body, encoding='utf-8')
-    if output := os.environ.get('GITHUB_OUTPUT'):
-        with Path(output).open('a', encoding='utf-8') as stream:
-            changed = bool(report['updated_current_sources'])
-            stream.write(f"statistics_changed={'true' if changed else 'false'}\n")
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with Path(summary).open('a', encoding='utf-8') as stream:
             stream.write('### TransferLab data refresh\n\n```json\n' + body + '```\n')
     print(body)
     if report['status'] == 'failed':
-        parser.exit(2, 'No current player data verified. Retaining the last published site.\n')
+        print('No current player data verified. Evaluating any separately verified profile changes.')
     if report['status'] == 'unchanged':
         print('Current data was checked. No verified change in player statistics.')
     if report['status'] == 'partial':

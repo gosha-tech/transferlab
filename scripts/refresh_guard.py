@@ -6,6 +6,7 @@ import argparse
 from collections import defaultdict
 import datetime as dt
 import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 from math import isfinite
@@ -46,6 +47,12 @@ def load_json(path):
     return json.loads(path.read_bytes())
 
 
+def parse_snapshot(path):
+    body = path.read_bytes()
+    parsed = json.loads(gzip.decompress(body) if path.suffix == '.gz' else body)
+    return parsed, sha256(body).hexdigest()
+
+
 def ensure_snapshot(before, after, field, expected_type, append_only=False):
     if not isinstance(after, dict) or not isinstance(after.get(field), expected_type):
         raise ValueError('provider output has an invalid schema')
@@ -60,7 +67,7 @@ def ensure_snapshot(before, after, field, expected_type, append_only=False):
 def guarded_update(target, previous, command, cwd, timeout, field, field_type, provider=None, today=None):
     if provider is None:
         provider = next((name for name, spec in PROVIDERS.items() if spec[1] == target.name), None)
-    before = load_json(previous) if previous.is_file() else {}
+    before, previous_digest = parse_snapshot(previous) if previous.is_file() else ({}, None)
     with TemporaryDirectory(prefix='transferlab-snapshot-') as scratch:
         backup = Path(scratch)/'prior'
         if target.exists():
@@ -69,7 +76,7 @@ def guarded_update(target, previous, command, cwd, timeout, field, field_type, p
             subprocess.run(command, check=True, cwd=cwd, timeout=timeout)
             if not target.is_file():
                 raise ValueError('provider did not produce a snapshot')
-            after = load_json(target)
+            after, checked_digest = parse_snapshot(target)
             append_only = target.name in ('pitchapi.json.gz', 'asa_mls.json')
             ensure_snapshot(before, after, field, field_type, append_only=append_only)
             if provider in ('pitch', 'lineups', 'asa', 'pl', 'api'):
@@ -78,6 +85,7 @@ def guarded_update(target, previous, command, cwd, timeout, field, field_type, p
             else:
                 changes = {}
                 updated = after[field] != before.get(field)
+            changes['snapshot'] = {'file': target.name, 'sha256': checked_digest, 'previous_sha256': previous_digest}
         except (OSError, ValueError, TypeError, KeyError, AttributeError, EOFError, subprocess.SubprocessError) as error:
             if backup.exists():
                 # Restore by rename in the same repository directory.
@@ -108,7 +116,7 @@ def run_provider(provider, registry, report_path):
                         or snapshot.get('published_at') or snapshot.get('last_check')
                         or snapshot.get('checked_at'),
               'attempted_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-              'validated_changes': changes}
+              'snapshot': changes.pop('snapshot', None), 'validated_changes': changes}
     if error:
         report['error'] = error = ' '.join(error.split())[:240]
         print(f'::warning::{provider} refresh failed ({error}). Retained the previous valid snapshot.')

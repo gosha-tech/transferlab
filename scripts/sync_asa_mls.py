@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import time
 
 from audit_coverage import load_site
@@ -204,12 +205,21 @@ def sync(site, output, source, years):
         payload={**prior,'seasons':prior_years}
     else:
         payload=refresh_seasons(site,source,fixtures,refresh,revisions,prior_years,today)
-    staging=output.with_suffix('.tmp')
-    staging.write_text(json.dumps(payload,ensure_ascii=False,separators=(',',':'),allow_nan=False)+'\\n',encoding='utf-8')
-    staging.replace(output)
+    write_snapshot(output,payload)
     print('ASA MLS:',json.dumps({year:{'profiles':len(entry['players']),'fixtures':entry['fixtures'],
                                     'with_stats':entry['fixtures_with_player_rows']}
                                  for year,entry in sorted(payload['seasons'].items())}))
+
+
+def write_snapshot(output, payload):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='asa-mls-', dir=output.parent) as directory:
+        candidate = Path(directory)/output.name
+        candidate.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+                             + '\n', encoding='utf-8')
+        if json.loads(candidate.read_bytes()) != payload:
+            raise ValueError('ASA snapshot failed its JSON round trip')
+        candidate.replace(output)
 
 
 def refresh_seasons(site,source,fixtures,refresh,revisions,prior_years,today):
