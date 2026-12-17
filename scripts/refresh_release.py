@@ -106,6 +106,16 @@ def seal(site, checked, draft, baseline=None, data=ROOT/'data'):
         raise ValueError('Candidate bytes changed after validation started. Rerun the validation.')
     if draft and draft['snapshot_sha256'] != fingerprint['snapshot_sha256']:
         raise ValueError('Provider snapshot changed after its receipt was issued')
+    snapshot_hash = sha256(json_bytes(fingerprint['snapshot_sha256'])).hexdigest()
+    recovery = (draft or {}).get('publication_recovery')
+    if recovery is not None:
+        prior = read_json(data/Path(RECEIPT).name)
+        binding = release_binding(prior) if isinstance(prior, dict) else None
+        if (not isinstance(recovery, dict) or not binding
+                or prior['snapshot_sha256'] != fingerprint['snapshot_sha256']
+                or recovery.get('snapshot_sha256') != snapshot_hash
+                or any(recovery.get(field) != prior.get(field) for field in ('run_id', 'run_attempt'))):
+            raise ValueError('Recovery inputs differ from the previously validated snapshot')
     report = dict(draft or {'status': 'build', 'as_of': datetime.now(timezone.utc).isoformat()})
     if draft and baseline:
         changes = rendered_profile_changes(load_site(baseline), load_site(site/'index.html'),
@@ -121,7 +131,7 @@ def seal(site, checked, draft, baseline=None, data=ROOT/'data'):
         if relative.endswith('.json'):
             json.loads((site/relative).read_bytes())
     payload = json_bytes(files)
-    report['publication'] = {'snapshot_sha256': sha256(json_bytes(fingerprint['snapshot_sha256'])).hexdigest(),
+    report['publication'] = {'snapshot_sha256': snapshot_hash,
                              'payload_sha256': sha256(payload).hexdigest()}
     (site/MANIFEST).parent.mkdir(parents=True, exist_ok=True)
     (site/MANIFEST).write_bytes(payload)

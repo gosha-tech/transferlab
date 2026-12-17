@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Exercise daily refresh, content validation and Pages recovery offline."""
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from io import StringIO
 import json
+import os
 from pathlib import Path
 import tarfile
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from refresh_guard import guarded_update
 from refresh_release import (MANIFEST, RECEIPT, candidate_fingerprint, hash_file, json_bytes,
                              read_json, seal, snapshot_digests, verify_seal)
 from sync_contracts import store_lookup
+import verify_current_sync as verification
 from verify_current_sync import published_today, recoverable_publication
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -71,6 +77,30 @@ def assert_rejected(action):
     except ValueError:
         return
     raise AssertionError('Modified candidate accepted')
+
+
+def run_reserve(root, data, baseline_hashes, reserve, lookup):
+    """Exercise the same CLI that authorizes the candidate in GitHub Actions."""
+    baseline_file = root/'starting-digests.json'
+    draft_file = root/'reserve-draft.json'
+    write(baseline_file, baseline_hashes)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return (reserve + timedelta(minutes=5)).astimezone(tz)
+
+    command = ['verify_current_sync.py', '--provider-reports', str(root/'reports'),
+               '--baseline-snapshot', str(baseline_file), '--output', str(draft_file)]
+    environment = {'REFRESH_STARTED_AT': reserve.isoformat(), 'GITHUB_RUN_ID':'456', 'GITHUB_RUN_ATTEMPT':'1'}
+    with (patch.dict(os.environ, environment, clear=True), patch.object(sys, 'argv', command),
+          patch.object(verification, 'datetime', Clock), patch.object(verification, 'DATA', data),
+          patch.object(verification, 'snapshot_digests', lambda: snapshot_digests(data)),
+          patch.object(verification, 'workflow_jobs',
+                       lambda run, attempt, _: lookup(f'runs/{run}/attempts/{attempt}/jobs?per_page=100')['jobs']),
+          redirect_stdout(StringIO())):
+        verification.main()
+    return read_json(draft_file)
 
 
 def publication_cycle(root):
@@ -141,13 +171,43 @@ def publication_cycle(root):
     reserve = day + timedelta(minutes=87)
     manifest = hash_file(site/MANIFEST)
     assert not published_today(receipt,reserve,lookup,expected=receipt,manifest_digest=manifest)
-    assert recoverable_publication(receipt,proof_hashes,reserve,reserve,lookup)
+    assert recoverable_publication(receipt,proof_hashes,reserve,reserve,lookup,current_digests=proof_hashes)
+    recovery = run_reserve(root,data,proof_hashes,reserve,lookup)
+    assert recovery['status'] == 'partial'
+    assert recovery['publication_recovery']['snapshot_sha256'] == receipt['publication']['snapshot_sha256']
+
+    # Dot's regression: a provider guard has approved structurally valid bytes,
+    # but the new snapshot does not meet the current-run freshness check.
+    snapshot = data/'asa_mls.json'
+    original = snapshot.read_bytes()
+    changed = read_json(snapshot)
+    changed['updated_at'] = day.isoformat()
+    changed['seasons']['2025']['players']['p']['stats']['goals'] += 1
+    write(snapshot,changed)
+    current_hashes = snapshot_digests(data)
+    assert current_hashes != proof_hashes
+    write(root/'reports/asa.json', {
+        'provider':'asa','attempted_at':reserve.isoformat(),'result':'updated',
+        'snapshot':{'file':'asa_mls.json','sha256':current_hashes['asa_mls.json']},
+        'validated_changes':{'changed_current_player_records':1},
+    })
+    rejected = run_reserve(root,data,proof_hashes,reserve,lookup)
+    assert rejected['provider_results']['asa_mls'] == 'updated'
+    assert rejected['status'] == 'failed' and not rejected['updated_current_sources']
+    assert 'publication_recovery' not in rejected and rejected['snapshot_sha256'] == current_hashes
+    assert seal(site,candidate_fingerprint(site,data),rejected,baseline,data)['status'] == 'failed'
+    # An accidentally rebound draft must also fail at the release boundary.
+    forged = {**recovery,'snapshot_sha256':current_hashes}
+    assert_rejected(lambda: seal(site,candidate_fingerprint(site,data),forged,baseline,data))
+    forged['publication_recovery'] = {**forged['publication_recovery'],
+                                    'snapshot_sha256': sha256(json_bytes(current_hashes)).hexdigest()}
+    assert_rejected(lambda: seal(site,candidate_fingerprint(site,data),forged,baseline,data))
+    snapshot.write_bytes(original)
     # At the reserve run, the validated profile data is already in the cache.
     # A timestamp-only import must not qualify without the failed Pages proof.
     registry(baseline,approved)
     registry(site/'index.html',{**approved,'contractSourceAsOf':'2026-12-18'})
     assert seal(site,candidate_fingerprint(site,data),draft,baseline,data)['status'] == 'failed'
-    recovery = {**receipt,'run_id':456,'published_from':receipt['run_id']}
     recovery_receipt = seal(site,candidate_fingerprint(site,data),recovery,baseline,data)
     assert recovery_receipt['updated_profile_sources'] == receipt['updated_profile_sources']
     write(data/'refresh_status.json',recovery_receipt)
@@ -166,7 +226,7 @@ def main():
     known = {'p':{'contractThroughYear':'2029','as_of':'2026-12-16','checked_at':'2026-12-16'}}
     store_lookup(known,'p',{'checked_at':'2026-12-17','status':'provider_error'})
     assert known['p']['contractThroughYear']=='2029' and known['p']['as_of']=='2026-12-16'
-    print('MLS round trip, profile-only publication, bound bytes, failed Pages and verified reserve recovery PASS')
+    print('MLS round trip, profile-only publication, bound bytes and exact-snapshot reserve recovery PASS')
 
 
 if __name__ == '__main__':

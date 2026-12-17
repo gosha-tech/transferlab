@@ -263,11 +263,13 @@ def published_today(report, now, lookup=github_actions_json, *, expected=None, m
     return False
 
 
-def recoverable_publication(previous, baseline_digests, start, now, lookup=github_actions_json):
-    """Reuse a validated, already persisted update if its Pages deployment failed."""
+def recoverable_publication(previous, baseline_digests, start, now, lookup=github_actions_json,
+                            *, current_digests):
+    """Retry the validated inputs only if the reserve still has the same bytes."""
     stamp = validated_receipt_stamp(previous, now)
     if (stamp is None or stamp >= start or not baseline_digests
-            or previous.get('snapshot_sha256') != baseline_digests):
+            or previous.get('snapshot_sha256') != baseline_digests
+            or current_digests != baseline_digests):
         return False
     try:
         jobs = workflow_jobs(previous.get('run_id'), previous.get('run_attempt'), lookup)
@@ -419,15 +421,19 @@ def selftest():
     sealed['completed_at'] = earlier.isoformat()
     attempt['head_branch'] = 'main'
     deployment['steps'][0]['completed_at'] = earlier.isoformat()
-    assert not recoverable_publication(previous, snapshots, start, now, lookup)
+    assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
     deployment['conclusion'] = 'failure'
     deployment['steps'][0]['conclusion'] = 'failure'
-    assert recoverable_publication(previous, snapshots, start, now, lookup)
-    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, lookup)
-    assert not recoverable_publication(dict(previous, updated_current_sources=[]), snapshots, start, now, lookup)
-    assert not recoverable_publication(previous, snapshots, start, now, unavailable)
+    assert recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
+
+    for changed in ({'pitchapi.json.gz': 'modified'}, {**snapshots, 'asa_mls.json': 'added'}, {}):
+        assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=changed)
+    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, lookup,
+                                       current_digests=snapshots)
+    assert not recoverable_publication(dict(previous, updated_current_sources=[]), snapshots, start, now, lookup, current_digests=snapshots)
+    assert not recoverable_publication(previous, snapshots, start, now, unavailable, current_digests=snapshots)
     sealed['conclusion'] = 'failure'
-    assert not recoverable_publication(previous, snapshots, start, now, lookup)
+    assert not recoverable_publication(previous, snapshots, start, now, lookup, current_digests=snapshots)
     print('Dates, substantive evidence, scheduled deduplication and recovery of unpublished data PASS')
 
 
@@ -475,17 +481,18 @@ def main():
     if 'snapshot_mismatch' in outcomes.values() or unaccounted:
         parser.exit(2, 'An imported snapshot changed after verification. Rerun the refresh.\n')
     report = classify(snapshots, outcomes, start, now)
+    report['snapshot_sha256'] = hashes
     if not report['updated_current_sources'] and not snapshot_errors and args.baseline_snapshot:
         try:
             previous = json.loads((DATA / 'refresh_status.json').read_bytes())
         except (OSError, ValueError):
             previous = None
-        if recoverable_publication(previous, baseline, start, now):
+        if recoverable_publication(previous, baseline, start, now, current_digests=hashes):
             report = dict(previous, publication_recovery={
                 'run_id': previous['run_id'], 'run_attempt': previous['run_attempt'],
+                'snapshot_sha256': previous['publication']['snapshot_sha256'],
             })
     report.pop('publication', None)
-    report['snapshot_sha256'] = hashes
     report['verified_snapshot_sources'] = [name for name, state in outcomes.items()
                                            if state in ('updated', 'unchanged', 'success')]
     for variable, key in (('GITHUB_RUN_ID', 'run_id'), ('GITHUB_RUN_ATTEMPT', 'run_attempt')):
