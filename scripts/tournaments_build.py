@@ -31,7 +31,7 @@ from transfer_ui import inject_transfer_ui
 from statistical_twins import inject_statistical_twins
 from opponent_strength import FULL_WEIGHT_MINUTES, evaluate as evaluate_opponents
 from profile_consistency import reconcile as reconcile_positions
-from commons_photos import reviewed_photos
+from commons_photos import original_digest, portrait_catalog, read_reviewed_manifest
 from sync_asa_mls import attach_current_evidence as attach_asa_evidence, SOURCE as ASA_SOURCE
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -359,9 +359,7 @@ def embed(html):
         'two_or_more':sum(len(x)>=2 for x in root['marketHistory5Y'].values())}
     original=root['players']
 
-    reviewed_path=ROOT/'data'/'verified_commons_photos.json'
-    reviewed=json.loads(reviewed_path.read_text(encoding='utf-8')) if reviewed_path.exists() else {}
-    photos={**(commons.get('photos') or {}),**reviewed_photos(original,reviewed)}
+    photos=portrait_catalog(original,commons.get('photos') or {},read_reviewed_manifest())
     for p in original:
         photo=photos.get(str(p.get('id')))
         if not isinstance(photo,dict) or not photo.get('url'):continue
@@ -370,6 +368,7 @@ def embed(html):
         p['commonsLicense']=photo.get('licence')
         p['commonsLicenseUrl']=photo.get('licence_url')
         p['commonsSourcePage']=photo.get('file_page')
+        if digest:=original_digest(photo):p['commonsPhotoSha1']=digest
         if photo.get('taken_on'):
             p['commonsPhotoTakenOn']=photo['taken_on']
             p['commonsPhotoContext']=photo.get('context')

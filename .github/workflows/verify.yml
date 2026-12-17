@@ -69,6 +69,7 @@ jobs:
       - name: Check tournament merging and source coverage
         run: |
           python scripts/test_tournaments.py
+          python scripts/portrait_pilot.py --self-test
           python scripts/test_hidden_gems.py
           python scripts/test_account_build.py
           python scripts/audit_coverage.py
