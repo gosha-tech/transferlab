@@ -11,6 +11,7 @@ an unlicensed or unidentified picture is the player.
 import gzip
 import argparse,datetime as dt,html as entities,json,os,pathlib,re,time,unicodedata,urllib.parse,urllib.error,urllib.request
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from zipfile import ZipFile
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -104,26 +105,66 @@ def wikidata_match(name,birth,search,entities_dict):
     return candidates[0] if len(set(x[0] for x in candidates))==1 else None
 def plain(v):
     return entities.unescape(re.sub('<[^>]+>','',str(v or ''))).strip()[:170]
-def licence_ok(meta):
-    value=lambda key:str((meta.get(key) or {}).get('value') or '').strip()
-    licence=value('LicenseShortName').lower()
-    license_url=value('LicenseUrl')
-    if not licence:return None
-    allowed=licence.startswith(('cc by ','cc by-sa ','cc0','public domain')) or licence=='pd'
-    if not allowed:return None
-    if license_url:
-        parsed=urllib.parse.urlsplit(license_url)
-        if (parsed.scheme not in ('http','https') or
-                parsed.netloc not in ('creativecommons.org','commons.wikimedia.org')):
+@lru_cache(maxsize=1)
+def public_domain_reviews():
+    path = ROOT/'data'/'verified_commons_rights.json'
+    return json.loads(path.read_bytes()) if path.is_file() else {}
+
+
+def licence_ok(meta, asset=None):
+    value = lambda key: str((meta.get(key) or {}).get('value') or '').strip()
+    label = value('LicenseShortName')
+    licence = ' '.join(label.lower().split())
+    link = urllib.parse.urlsplit(value('LicenseUrl'))
+    artist = plain(value('Artist') or value('Credit') or '')
+    path = link.path.lower().rstrip('/')
+    if (licence.startswith('public domain') or licence in ('pd', 'pdm')
+            or path.startswith('/publicdomain/mark/')):
+        # Public Domain Mark and generic labels are descriptive. Accept only
+        # an individual rights review bound to the exact Commons revision.
+        asset = asset or {}
+        review = public_domain_reviews().get(asset.get('sha1'))
+        if not review or asset.get('file_page') != review['file_page']:
             return None
-        license_url=parsed._replace(scheme='https').geturl()
-    if licence.startswith('cc by ') or licence.startswith('cc by-sa '):
-        if not license_url.startswith('https://creativecommons.org/licenses/'):return None
-    artist=plain(value('Artist') or value('Credit') or '')
-    if (licence.startswith('cc by ') or licence.startswith('cc by-sa ')) and not artist:return None
-    if not license_url and licence not in ('pd','public domain'):return None
-    return {'licence':value('LicenseShortName'),'licence_url':license_url or 'https://commons.wikimedia.org/wiki/Commons:Licensing',
-            'artist':artist or 'Public-domain contributor'}
+        media = urllib.parse.urlsplit(asset.get('url') or '')
+        if not is_media_url(asset.get('url')) or media.path != review['original_path']:
+            return None
+        return {key: review[key] for key in ('licence','licence_url','artist','rights_source')}
+    if link.scheme not in ('https', 'http') or link.netloc != 'creativecommons.org':
+        return None
+    cc = re.fullmatch(r'cc (by(?:-sa)?) ([0-9]+\.[0-9]+)(?: ([a-z]{2}))?', licence)
+    if cc:
+        family, version, country = cc.groups()
+        prefix = f'/licenses/{family}/{version}'
+        if country:
+            prefix += '/' + country
+        if not artist or not (path == prefix or path.startswith(prefix + '/deed.') or path == prefix + '/legalcode'):
+            return None
+    elif licence == 'cc0':
+        if not (path == '/publicdomain/zero/1.0' or path.startswith('/publicdomain/zero/1.0/deed.')
+                or path == '/publicdomain/zero/1.0/legalcode'):
+            return None
+    else:
+        return None
+    return {'licence': label, 'licence_url': link._replace(scheme='https').geturl(),
+            'artist': artist or 'CC0 contributor'}
+
+
+def photo_rights(asset):
+    if (not is_media_url(asset.get('url'))
+            or not str(asset.get('file_page') or '').startswith('https://commons.wikimedia.org/wiki/File:')):
+        return None
+    return licence_ok({key: {'value': asset.get(field)} for key, field in (
+        ('Artist','artist'), ('LicenseShortName','licence'), ('LicenseUrl','licence_url'),
+    )}, asset)
+
+
+def licensed_cache(photos):
+    result = {}
+    for pid, asset in photos.items():
+        if isinstance(asset, dict) and (rights := photo_rights(asset)):
+            result[str(pid)] = {**asset, **rights}
+    return result
 
 
 def is_media_url(url):
@@ -155,10 +196,9 @@ def reviewed_photos(players,manifest,as_of=None):
             continue
         if captured>today:
             continue
-        rights=licence_ok({key:{'value':entry.get(field)} for key,field in
-                           [('Artist','artist'),('LicenseShortName','licence'),('LicenseUrl','licence_url')]})
+        rights=photo_rights(entry)
         if rights:
-            result[pid]={'url':url,'file_page':file_page,**rights,'taken_on':captured.isoformat(),
+            result[pid]={'url':url,'file_page':file_page,'sha1':entry.get('sha1'),**rights,'taken_on':captured.isoformat(),
                          'context':entry.get('context'),'identity_proof':'Reviewed Commons file and exact profile ID'}
     return result
 def commons_assets(filenames):
@@ -180,14 +220,14 @@ def commons_assets(filenames):
         if key not in valid:
             continue
         for info in p.get('imageinfo',[]) or []:
-            rights=licence_ok(info.get('extmetadata') or {})
-            if not rights:
-                continue
             for url in (info.get('thumburl'),info.get('url')):
-                if is_media_url(url):
-                    result[key]={'url':url,'file':filename,**rights,
-                        **{field:info.get(field) for field in ('width','height','mime','sha1')},
-                        'file_page':'https://commons.wikimedia.org/wiki/File:'+urllib.parse.quote(filename.replace(' ','_'))}
+                if not is_media_url(url):
+                    continue
+                asset = {'url':url,'file':filename,
+                         **{field:info.get(field) for field in ('width','height','mime','sha1')},
+                         'file_page':'https://commons.wikimedia.org/wiki/File:'+urllib.parse.quote(filename.replace(' ','_'))}
+                if rights := licence_ok(info.get('extmetadata') or {}, asset):
+                    result[key] = {**asset, **rights}
                     break
     return result
 
@@ -289,7 +329,7 @@ def sync(batch=75,player_ids=()):
     players=read_players()
     try:cache=json.loads(OUT.read_text(encoding='utf-8'))
     except (OSError,ValueError):cache={}
-    previous={str(k):v for k,v in (cache.get('photos') or {}).items() if isinstance(v,dict)}
+    previous=licensed_cache(cache.get('photos') or {})
     missed={str(k):v for k,v in (cache.get('checked') or {}).items()}
     # Never run exhaustive sweeps after a rate limit. Increment cursor only on actual checks.
     start=int(cache.get('cursor') or 0)%len(players)
@@ -393,6 +433,9 @@ def selftest():
     assert licence_ok(rights)['artist']=='A Photographer'
     assert licence_ok({'LicenseShortName':{'value':'All rights reserved'}}) is None
     assert licence_ok({'LicenseShortName':{'value':'CC BY 4.0'}}) is None
+    assert licence_ok({**rights,'LicenseUrl':{'value':'https://creativecommons.org/licenses/by-nc/4.0/'}}) is None
+    assert licence_ok({**rights,'LicenseUrl':{'value':'https://creativecommons.org/publicdomain/mark/1.0/'}}) is None
+    test_rights_on_import_and_cache()
     sample={'player_id':'example','name':'Example Player','birth':'2000-05-28',
             'file_page':'https://commons.wikimedia.org/wiki/File:Example.jpg',
             'url':'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/250px-Example.jpg',
@@ -414,6 +457,26 @@ def selftest():
     with mock_patch('urllib.request.urlopen', return_value=response):
         assert get(API_WD, {'action':'wbgetentities'}) == {'entities':{}}
     print('Wikidata player identity / Commons license parsing PASS')
+def test_rights_on_import_and_cache():
+    from unittest.mock import patch as mock_patch
+
+    proof_sha, proof = next(iter(public_domain_reviews().items()))
+    file_page = proof['file_page']
+    asset = {'file_page': file_page, 'url': 'https://upload.wikimedia.org'+proof['original_path'],
+             'sha1': proof_sha, 'licence':'Public domain', 'licence_url':'https://commons.wikimedia.org/wiki/Commons:Licensing'}
+    assert photo_rights(asset)['rights_source'] == proof['rights_source']
+    assert not photo_rights(dict(asset, sha1='another-revision'))
+    assert not photo_rights(dict(asset, url=asset['url'].replace('/d/d6/', '/a/ab/')))
+    assert licensed_cache({'verified':asset,'unverified':dict(asset,sha1=None)}).keys() == {'verified'}
+    filename = urllib.parse.unquote(file_page.rsplit('File:',1)[1]).replace('_',' ')
+    info = {'url':asset['url'],'sha1':proof_sha,
+            'extmetadata':{'LicenseShortName':{'value':'Public Domain Mark 1.0'}}}
+    with mock_patch(__name__+'.get', return_value={'query':{'pages':{'1':{
+            'title':'File:'+filename,'imageinfo':[dict(info,sha1='other'),info],
+    }}}}):
+        assert commons_assets([filename])[filename.casefold()]['rights_source'] == proof['rights_source']
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--self-test',action='store_true')

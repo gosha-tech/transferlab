@@ -14,7 +14,8 @@ from unicodedata import normalize
 from urllib.parse import unquote, urlsplit
 
 from audit_coverage import load_site
-from commons_photos import API_WD, Quota, commons_assets, get, is_media_url, licence_ok, lookup, transfermarkt_id
+from commons_photos import (API_WD, Quota, commons_assets, get, is_media_url,
+                            licensed_cache, lookup, photo_rights, transfermarkt_id)
 
 LEAGUES = (
     'Eredivisie', 'Greek Super League', 'La Liga', 'MLS', 'Premier League',
@@ -135,10 +136,7 @@ def summarize(roster, hits, reviews=None):
     groups = defaultdict(Counter)
     result = Counter()
     seen = defaultdict(set)
-    for row in hits.values():
-        content_hash = (row.get('photo') or {}).get('sha1')
-        if content_hash:
-            seen[content_hash].add(row['player_id'])
+    register_portraits(seen, {pid: row.get('photo') for pid, row in hits.items()})
     duplicates = {pid for ids in seen.values() if len(ids) > 1 for pid in ids}
     for player in roster:
         pid = str(player['id'])
@@ -246,6 +244,7 @@ def apply_reviews(site, report_path, review_path):
         candidate = report['profiles'].get(pid) or {}
         photo = candidate.get('photo') or {}
         if (pid in duplicates or candidate.get('status') != 'awaiting_visual_review'
+                or verdict.get('approved') is True and not photo_rights(photo)
                 or not photo.get('sha1') or verdict.get('sha1') != photo['sha1']
                 or type(verdict.get('approved')) is not bool or not verdict.get('reason')):
             raise ValueError(f'Review for {pid} does not match an eligible image revision')
@@ -275,27 +274,10 @@ def portrait_keys(asset):
     return keys
 
 
-def public_domain_mark(asset):
-    label = ' '.join(str(asset.get('licence') or '').lower().split())
-    url = urlsplit(asset.get('licence_url') or '')
-    return ('public domain mark' in label or label == 'pdm'
-            or url.hostname in ('creativecommons.org', 'www.creativecommons.org')
-            and url.path.lower().startswith('/publicdomain/mark/'))
-
-
-def generic_public_domain(asset):
-    label = ' '.join(str(asset.get('licence') or '').lower().split())
-    return label.startswith('public domain') or label == 'pd'
-
-
-def export_rights_confirmed(asset):
-    # A generic label and a link to the Commons help page give no
-    # file-specific basis for reuse. CC0 is an explicit dedication.
-    if public_domain_mark(asset) or generic_public_domain(asset):
-        return False
-    return bool(licence_ok({key: {'value': asset.get(field)} for key, field in (
-        ('LicenseShortName', 'licence'), ('LicenseUrl', 'licence_url'), ('Artist', 'artist'),
-    )}))
+def register_portraits(owners, photos):
+    for pid, asset in photos.items():
+        for key in portrait_keys(asset or {}):
+            owners[key].add(str(pid))
 
 
 def export_cache(site, report_path, prior_path, output):
@@ -303,46 +285,38 @@ def export_cache(site, report_path, prior_path, output):
         raise ValueError('Write the tested portraits to a separate candidate cache')
     report = json.loads(report_path.read_bytes())
     cache = json.loads(prior_path.read_bytes())
-    assets = cache['photos']
+    assets = licensed_cache(cache['photos'])
     players = {str(player['id']): player for player in load_site(site)['players']}
-    live_keys = {pid: portrait_keys({'file_page': player.get('commonsSourcePage'),
-                                     'url': player.get('commonsPhoto')})
-                 for pid, player in players.items() if player.get('commonsSourcePage')}
     owners = defaultdict(set)
-    for pid, asset in list(assets.items()):
-        keys = portrait_keys(asset)
-        if public_domain_mark(asset) or (generic_public_domain(asset) and not keys & live_keys.get(pid, set())):
-            del assets[pid]
-            continue
-        for key in keys:
-            owners[key].add(pid)
-    for pid, keys in live_keys.items():
-        for key in keys:
-            owners[key].add(pid)
+    register_portraits(owners, assets)
+    register_portraits(owners, {pid: {'file_page': player.get('commonsSourcePage'),
+                                      'url': player.get('commonsPhoto')}
+                               for pid, player in players.items() if player.get('commonsSourcePage')})
     if any(len(ids) > 1 for ids in owners.values()):
         raise ValueError('Existing portrait assignments contain a duplicate Commons original')
 
+    profiles = report.get('profiles') or {}
+    # A rejected, pending or technically ineligible profile still provides
+    # evidence that the same file was associated with a different person.
+    register_portraits(owners, {pid: row.get('photo') for pid, row in profiles.items()})
     candidates = {}
     for pid, verdict in report.get('visual_review', {}).items():
-        if not verdict.get('approved') or pid in assets or pid not in players:
+        if verdict.get('approved') is not True or pid in assets or pid not in players:
             continue
-        row = (report.get('profiles') or {}).get(pid) or {}
+        row = profiles.get(pid) or {}
         asset = row.get('photo') or {}
-        if (row.get('status') != 'awaiting_visual_review' or not asset.get('sha1')
+        rights = photo_rights(asset)
+        if (not rights or row.get('player_id', pid) != pid
+                or row.get('status') != 'awaiting_visual_review' or not asset.get('sha1')
                 or verdict.get('sha1') != asset['sha1'] or row.get('baseline_licensed')
-                or players[pid].get('commonsSourcePage') or not is_media_url(asset.get('url'))
-                or not str(asset.get('file_page') or '').startswith('https://commons.wikimedia.org/wiki/File:')
-                or status(asset) != 'awaiting_visual_review' or not export_rights_confirmed(asset)):
+                or players[pid].get('commonsSourcePage') or status(asset) != 'awaiting_visual_review'):
             continue
-        keys = portrait_keys(asset)
-        candidates[pid] = (asset, keys)
-        for key in keys:
-            owners[key].add(pid)
+        candidates[pid] = ({**asset, **rights}, portrait_keys(asset))
     accepted = {pid: asset for pid, (asset, keys) in candidates.items()
                 if all(owners[key] == {pid} for key in keys)}
     assets.update(accepted)
     added = len(accepted)
-    cache['matched'] = len(assets)
+    cache.update(photos=assets, matched=len(assets))
     output.parent.mkdir(parents=True, exist_ok=True)
     staged = output.with_suffix('.tmp')
     staged.write_text(json.dumps(cache, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
@@ -368,6 +342,11 @@ def test_export_cache():
         'same_original': asset('Other.jpg', 'other-hash', url=f'{cdn}/thumb/1/12/Legacy%20Photo.jpg/250px-image.jpg'),
         'new_1': asset('A.jpg', 'shared-new'),
         'new_2': asset('B.jpg', 'shared-new'),
+        'approved_with_rejected_duplicate': asset('First.jpg', 'shared-rejected'),
+        'rejected_duplicate': asset('Second.jpg', 'shared-rejected'),
+        'approved_with_pending_duplicate': asset('Quoted_name.jpg', 'shared-pending-a'),
+        'pending_duplicate': asset('Quoted%20name.jpg', 'shared-pending-b',
+                                   file='Quoted name.jpg'),
         'pdm': asset('Marked.jpg', 'pdm', licence='Public Domain Mark 1.0'),
         'pdm_url': asset('Marked2.jpg', 'pdm2', licence_url='https://creativecommons.org/publicdomain/mark/1.0/'),
         'no_rights_proof': asset('NoRights.jpg', 'domain', licence='Public domain',
@@ -387,6 +366,9 @@ def test_export_cache():
         'profiles': {pid: {'photo': image, 'status': 'awaiting_visual_review'} for pid, image in stored.items()},
         'visual_review': {pid: {'approved': True, 'sha1': image['sha1']} for pid, image in stored.items()},
     }
+    report['visual_review']['rejected_duplicate']['approved'] = False
+    del report['visual_review']['pending_duplicate']
+    report['profiles']['pending_duplicate']['status'] = 'insufficient_resolution'
     with TemporaryDirectory() as directory:
         folder = Path(directory)
         site, reviews, prior, output = (folder / name for name in ('site.html', 'reviews.json', 'old.json', 'new.json'))
@@ -398,8 +380,7 @@ def test_export_cache():
         prior.write_text(json.dumps({'photos': earlier_cache}), encoding='utf-8')
         assert export_cache(site, reviews, prior, output) == 2
         published = json.loads(output.read_bytes())
-        assert published['photos'] == {'old': old, 'cc0': stored['cc0'], 'approved': stored['approved'],
-                                       'published_domain': published_domain}
+        assert published['photos'] == {'old': old, 'cc0': stored['cc0'], 'approved': stored['approved']}
         assert json.loads(prior.read_bytes())['photos'] == earlier_cache
 
 
