@@ -207,6 +207,12 @@ def preserve_mls_basic_evidence(combined, existing):
         combined['basic_metric_provenance'] = provenance
 
 
+def tournament_sources(rows):
+    return sorted({source for row in rows for source in (
+        row.get('source'), *(metric.get('source') for metric in (row.get('basic_metric_provenance') or {}).values())
+    ) if source})
+
+
 def merged_basic_metric_minutes(base,delta,totals):
     minutes={}
     for metric in ('goals','assists'):
@@ -968,7 +974,7 @@ def embed(html):
                         continue
                 source,stamp,url='verified_multi_source_partial',max(dates).isoformat() if dates else None,None
             collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),
-                              'source':source,'sourceNames':sorted({x['source'] for x in events if x.get('source')}),
+                              'source':source,'sourceNames':tournament_sources(events),
                               'partial':True,'as_of':stamp,'source_url':url})
             index_stats.setdefault(season,{})[pid]=collected
     root['liveIndexStats']=index_stats
@@ -1408,12 +1414,25 @@ def embed(html):
     return ['matches','matches_min','minutes','starts','starts_min','goals','assists']
       .some(key=>Number(row.stats?.[key])>0);
   }
+  function tournamentSources(rows){
+    return [...new Set(rows.flatMap(row=>[row.source,
+      ...Object.values(row.basic_metric_provenance||{}).map(metric=>metric.source)]).filter(Boolean))];
+  }
+  function tournamentSourceName(source,ru){
+    const names={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
+      pl_catalogue_plus_pitch:'pl-catalogue + PitchAPI',
+      pl_catalogue_plus_official:ru?'pl-catalogue + официальный отчёт':'pl-catalogue + official match report',
+      pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',
+      api_football_authenticated:'API-Football',thesportsdb_sample:'TheSportsDB',
+      official_club_match_report:ru?'Официальный отчёт клуба':'Official club match report'};
+    return names[source]||source;
+  }
   function tournamentSum(rows){
     const archived=rows.length>0&&rows.every(r=>r.source==='historical_appearances');
     const community=rows.length>0&&rows.every(r=>r.source==='thesportsdb_sample');
     const premier=rows.length>0&&rows.every(r=>r.source==='pl_catalogue');
     const pitched=rows.length>0&&rows.every(r=>r.source==='pitchapi_partial');
-    const result={source:archived?'transfermarkt_historical':community?'thesportsdb_partial':premier?'pl_catalogue':pitched?'pitchapi_partial':'verified_multi_source_partial',sourceNames:[...new Set(rows.map(x=>x.source).filter(Boolean))],
+    const result={source:archived?'transfermarkt_historical':community?'thesportsdb_partial':premier?'pl_catalogue':pitched?'pitchapi_partial':'verified_multi_source_partial',sourceNames:tournamentSources(rows),
       partial:!premier,advancedPartial:rows.some(x=>x.advanced_partial_source),updated_at:archived?ROOT.historicalThrough:community?ROOT.freeSourceSyncAt:premier?ROOT.plCurrentAsOf:pitched?ROOT.pitchAPILastSync:ROOT.liveUpdatedAt};
     for(const key of tournamentMetricKeys){
       const vals=rows.map(x=>x.stats?.[key]).filter(x=>x!=null&&Number.isFinite(Number(x)));
@@ -1684,6 +1703,11 @@ def embed(html):
         const name=localizeComp(row.id,row.name,ru);
         const counts=row.basic_metric_match_coverage;
         const matches=row.stats?.matches;
+        for(const [metric,evidence] of Object.entries(row.basic_metric_provenance||{})){
+          if(!labels[metric]||!evidence.source||row.stats?.[metric]==null)continue;
+          const scope=evidence.minimum_observed?(ru?' · подтверждённый минимум':' · verified minimum'):'';
+          notes.push(labels[metric]+' ('+name+') · '+tournamentSourceName(evidence.source,ru)+scope);
+        }
         if(row.prior_club_matches_loaded>0){
           const prior=row.prior_club_evidence;
           const minutes=prior?.minutes>0?' · '+prior.minutes+(ru?' мин.':' min'):'';
@@ -1969,12 +1993,8 @@ def embed(html):
     }else if(s?.source==='api_football_partial'){
       $('statsSourceCaption').textContent='API-Football · '+(state.language==='ru'?'по загруженным турнирам (неполное покрытие)':'loaded competitions only (partial)');
     }else if(s?.source==='verified_multi_source_partial'){
-      const sources={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
-        pl_catalogue_plus_pitch:'pl-catalogue + PitchAPI',
-        pl_catalogue_plus_official:state.language==='ru'?'pl-catalogue + официальный отчёт':'pl-catalogue + official match report',
-        pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',thesportsdb_sample:'TheSportsDB'};
       const caption=$('statsSourceCaption');
-      caption.textContent=(s.sourceNames||[]).map(source=>sources[source]||source).join(' + ')+
+      caption.textContent=(s.sourceNames||[]).map(source=>tournamentSourceName(source,state.language==='ru')).join(' + ')+
         (state.language==='ru'?' · неполное покрытие':' · partial coverage');
       if(s.sourceNames?.includes('asa_mls')){
         const licence=document.createElement('a');

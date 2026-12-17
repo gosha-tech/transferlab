@@ -146,6 +146,27 @@ def main():
         assert any(metric['source']=='pitchapi_partial' and metric['minutes_measured']>0
                    for row in rows for metric in row['advanced'].values()
                    if metric['minutes_measured'] is not None)
+        mixed = 0
+        for season in ('2024', '2025', '2026'):
+            for pid, original in root['liveTournamentStats'][season].items():
+                for tournament, exported in zip(original, actual[pid]['seasons'][season], strict=True):
+                    if tournament['source'] != 'asa_mls' or 'assists' not in exported['values']:
+                        continue
+                    assist_source = exported['basic_metric_provenance']['assists']
+                    donor = (tournament.get('basic_metric_provenance') or {}).get('assists')
+                    assert exported['values']['assists'] == tournament['stats']['assists']
+                    if donor:
+                        mixed += 1
+                        assert assist_source['source'] == donor['source'] != 'asa_mls'
+                        assert assist_source['as_of'] == donor['as_of']
+                        assert assist_source['minimum_observed']
+                        assert 'Primary assists' not in exported['provenance']['assists_definition']
+                        assert assist_source['minutes_measured'] == tournament['basic_aggregate_metric_minutes']['assists']
+                    else:
+                        assert assist_source['source'] == 'asa_mls'
+                        assert 'Primary assists' in assist_source['definition']
+        assert mixed
+        print(f'Verified actual assist provenance and preserved totals in all {mixed} hybrid MLS rows')
     sample = [actual[pid] for pid in ('seed-0001', '223094')]
     for player in sample:
         pid = player['player_id']

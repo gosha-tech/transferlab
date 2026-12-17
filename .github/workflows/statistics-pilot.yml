@@ -3,7 +3,8 @@ name: Preview TransferLab statistics pilot
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    # A fresh provider preview is opt-in on later commits to this PR.
+    types: [opened, reopened]
     paths:
       - .github/workflows/statistics-pilot.yml
       - scripts/sync_pitchapi.py

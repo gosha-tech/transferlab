@@ -16,13 +16,14 @@ def test_mls_source_replacement():
     pitch = {'source': 'pitchapi_partial', 'as_of': '2026-12-04',
              'stats': {'matches': 36, 'minutes': 2283, 'goals': 2, 'assists': 4},
              'basic_metric_minutes': {'goals': 2283, 'assists': 2000}}
-    asa = {'stats': {'matches': 36, 'minutes': 2540, 'goals': 2, 'assists': 3}}
+    asa = {'source': 'asa_mls', 'stats': {'matches': 36, 'minutes': 2540, 'goals': 2, 'assists': 3}}
     tournaments_build.preserve_mls_basic_evidence(asa, [pitch])
     assert asa['stats']['assists'] == asa['stats']['assists_min'] == 4
     assert asa['stats']['minutes'] == 2540
     assert asa['basic_aggregate_metric_minutes'] == {'goals': 2540, 'assists': 2000}
     assert asa['basic_metric_provenance']['assists']['source'] == 'pitchapi_partial'
     assert tournaments_build.basic_metric_evidence([asa], 'assists') == (2000, True)
+    assert tournaments_build.tournament_sources([asa]) == ['asa_mls', 'pitchapi_partial']
     missing = {'stats': {'matches': 36, 'minutes': 2540, 'goals': 2}}
     donor = dict(pitch, basic_metric_minutes={'goals': 2283, 'assists': None})
     tournaments_build.preserve_mls_basic_evidence(missing, [donor])

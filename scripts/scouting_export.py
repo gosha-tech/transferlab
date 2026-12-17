@@ -19,7 +19,7 @@ from player_competitions import archive_competition_id
 from source_health import parse_day, read_json
 from sync_pitchapi import norm
 from transfer_history import load as load_transfer_snapshot
-from tournaments_build import ADVANCED_METRICS, measured
+from tournaments_build import ADVANCED_METRICS, basic_metric_evidence, measured
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = 1
@@ -101,6 +101,29 @@ def latest_forecasts(data, as_of):
     return forecasts
 
 
+def observed_scoring_sources(row, values, source, as_observed):
+    scoring = {}
+    for metric in ('goals', 'assists'):
+        if metric not in values:
+            continue
+        override = (row.get('basic_metric_provenance') or {}).get(metric) or {}
+        provider = (override.get('source') or 'unknown') if override else source
+        minutes, lower_bound = basic_metric_evidence((row,), metric)
+        definition = METRIC_DEFINITIONS[metric]
+        if metric == 'assists' and provider == 'asa_mls':
+            definition = 'Primary assists attributed by American Soccer Analysis'
+        scoring[metric] = {
+            'source': provider,
+            'as_of': override.get('as_of') if override else as_observed,
+            'source_url': (None if override else row.get('source_url')) or SOURCES.get(provider, (None, None))[0],
+            'terms_url': SOURCE_TERMS.get(provider),
+            'definition': definition,
+            'minimum_observed': lower_bound or override.get('minimum_observed') is True,
+            'minutes_measured': minutes or None,
+        }
+    return scoring
+
+
 def observed_row(row, season, as_of):
     stat = row.get('stats') or {}
     source = row.get('source') or 'unknown'
@@ -128,9 +151,11 @@ def observed_row(row, season, as_of):
         'rights': 'noncommercial_source' if source == 'pl_catalogue' else 'verify_for_reuse',
         'terms_url': SOURCE_TERMS.get(source),
     }
-    if source=='asa_mls':
-        provenance.update({'rights':'cc_by_sa_4_0','attribution':'American Soccer Analysis',
-                           'assists_definition':'Primary assists attributed by American Soccer Analysis'})
+    scoring = observed_scoring_sources(row, values, source, as_observed)
+    if source == 'asa_mls':
+        provenance.update({'rights': 'cc_by_sa_4_0', 'attribution': 'American Soccer Analysis'})
+        if 'assists' in scoring:
+            provenance['assists_definition'] = scoring['assists']['definition']
     advanced = {}
     for key in ADVANCED_METRICS:
         if key not in values:
@@ -166,6 +191,7 @@ def observed_row(row, season, as_of):
     return {
         'competition_id': str(row['id']), 'competition': row.get('name'),
         'provenance': provenance, 'freshness': freshness, 'values': values, 'advanced': advanced,
+        'basic_metric_provenance': scoring,
         'basic_metric_match_coverage': basic_match_coverage,
         'season_total_complete': (row.get('is_complete') is True and has_aligned_basics({
             'values': values, 'reported_appearance_count_consistent': not inconsistent,
