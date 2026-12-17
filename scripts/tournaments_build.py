@@ -183,6 +183,36 @@ def basic_metric_evidence(events,metric):
     total=round(sum(denominators),3) if denominators and all(measured(n) and n>0 for n in denominators) else 0
     return total,incomplete
 
+def preserve_mls_basic_evidence(combined, existing):
+    """Preserve confirmed counts with the minutes of the same observations."""
+    stats = combined['stats']
+    minutes = {metric: basic_metric_evidence((combined,), metric)[0] or None
+               for metric in ('goals', 'assists') if measured(stats.get(metric))}
+    provenance = {}
+    for metric in ('goals', 'assists'):
+        peer = max((row for row in existing if measured((row.get('stats') or {}).get(metric))),
+                   key=lambda row: (row['stats'][metric], str(row.get('as_of') or '')), default=None)
+        if peer is None or (measured(stats.get(metric)) and stats[metric] >= peer['stats'][metric]):
+            continue
+        # The ASA sum only includes primary assists. Never add it to the
+        # other provider's total, or divide that total by ASA minutes.
+        value = peer['stats'][metric]
+        denominator, _ = basic_metric_evidence((peer,), metric)
+        stats[metric] = stats[metric + '_min'] = value
+        minutes[metric] = denominator if 0 < denominator <= stats['minutes'] else None
+        provenance[metric] = {'source': peer.get('source'), 'as_of': peer.get('as_of'),
+                              'minimum_observed': True}
+    if provenance:
+        combined['basic_aggregate_metric_minutes'] = minutes
+        combined['basic_metric_provenance'] = provenance
+
+
+def tournament_sources(rows):
+    return sorted({source for row in rows for source in (
+        row.get('source'), *(metric.get('source') for metric in (row.get('basic_metric_provenance') or {}).values())
+    ) if source})
+
+
 def merged_basic_metric_minutes(base,delta,totals):
     minutes={}
     for metric in ('goals','assists'):
@@ -813,6 +843,7 @@ def embed(html):
                             'stats':record.get('stats') or {}})
     # Keep one MLS season observation per player across provider aliases.
     asa_reconciled=0
+    asa_mixed_metrics=0
     registry_ids={str(p['id']) for p in original}
     for season,edition in (asa.get('seasons') or {}).items():
         for pid,observation in edition['players'].items():
@@ -827,6 +858,8 @@ def embed(html):
             combined={**observation,'stats':dict(stats),
                       'advanced_metric_minutes':dict(observation['advanced_metric_minutes']),
                       'advanced_metric_coverage':dict(observation['advanced_metric_coverage'])}
+            preserve_mls_basic_evidence(combined, same)
+            asa_mixed_metrics += 'basic_metric_provenance' in combined
             metric_sources={}
             lower_bound=None
             for previous in same:
@@ -857,6 +890,7 @@ def embed(html):
                          'licence':ASA_SOURCE['licence'],'licence_url':ASA_SOURCE['licence_url']})
             asa_reconciled+=1
     root['asaMlsEvidence']['player_seasons']=asa_reconciled
+    root['asaMlsEvidence']['preserved_secondary_basic_metrics']=asa_mixed_metrics
     # Additional documented season-level player totals cover source gaps such
     # as one-off super cups. Reconcile by player AND current club, and do not
     # double-count those matches if PitchAPI already has the same competition.
@@ -940,7 +974,7 @@ def embed(html):
                         continue
                 source,stamp,url='verified_multi_source_partial',max(dates).isoformat() if dates else None,None
             collected.update({'advancedPartial':any(x.get('advanced_partial_source') for x in events),
-                              'source':source,'sourceNames':sorted({x['source'] for x in events if x.get('source')}),
+                              'source':source,'sourceNames':tournament_sources(events),
                               'partial':True,'as_of':stamp,'source_url':url})
             index_stats.setdefault(season,{})[pid]=collected
     root['liveIndexStats']=index_stats
@@ -1380,12 +1414,25 @@ def embed(html):
     return ['matches','matches_min','minutes','starts','starts_min','goals','assists']
       .some(key=>Number(row.stats?.[key])>0);
   }
+  function tournamentSources(rows){
+    return [...new Set(rows.flatMap(row=>[row.source,
+      ...Object.values(row.basic_metric_provenance||{}).map(metric=>metric.source)]).filter(Boolean))];
+  }
+  function tournamentSourceName(source,ru){
+    const names={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
+      pl_catalogue_plus_pitch:'pl-catalogue + PitchAPI',
+      pl_catalogue_plus_official:ru?'pl-catalogue + официальный отчёт':'pl-catalogue + official match report',
+      pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',
+      api_football_authenticated:'API-Football',thesportsdb_sample:'TheSportsDB',
+      official_club_match_report:ru?'Официальный отчёт клуба':'Official club match report'};
+    return names[source]||source;
+  }
   function tournamentSum(rows){
     const archived=rows.length>0&&rows.every(r=>r.source==='historical_appearances');
     const community=rows.length>0&&rows.every(r=>r.source==='thesportsdb_sample');
     const premier=rows.length>0&&rows.every(r=>r.source==='pl_catalogue');
     const pitched=rows.length>0&&rows.every(r=>r.source==='pitchapi_partial');
-    const result={source:archived?'transfermarkt_historical':community?'thesportsdb_partial':premier?'pl_catalogue':pitched?'pitchapi_partial':'verified_multi_source_partial',sourceNames:[...new Set(rows.map(x=>x.source).filter(Boolean))],
+    const result={source:archived?'transfermarkt_historical':community?'thesportsdb_partial':premier?'pl_catalogue':pitched?'pitchapi_partial':'verified_multi_source_partial',sourceNames:tournamentSources(rows),
       partial:!premier,advancedPartial:rows.some(x=>x.advanced_partial_source),updated_at:archived?ROOT.historicalThrough:community?ROOT.freeSourceSyncAt:premier?ROOT.plCurrentAsOf:pitched?ROOT.pitchAPILastSync:ROOT.liveUpdatedAt};
     for(const key of tournamentMetricKeys){
       const vals=rows.map(x=>x.stats?.[key]).filter(x=>x!=null&&Number.isFinite(Number(x)));
@@ -1656,6 +1703,11 @@ def embed(html):
         const name=localizeComp(row.id,row.name,ru);
         const counts=row.basic_metric_match_coverage;
         const matches=row.stats?.matches;
+        for(const [metric,evidence] of Object.entries(row.basic_metric_provenance||{})){
+          if(!labels[metric]||!evidence.source||row.stats?.[metric]==null)continue;
+          const scope=evidence.minimum_observed?(ru?' · подтверждённый минимум':' · verified minimum'):'';
+          notes.push(labels[metric]+' ('+name+') · '+tournamentSourceName(evidence.source,ru)+scope);
+        }
         if(row.prior_club_matches_loaded>0){
           const prior=row.prior_club_evidence;
           const minutes=prior?.minutes>0?' · '+prior.minutes+(ru?' мин.':' min'):'';
@@ -1941,12 +1993,8 @@ def embed(html):
     }else if(s?.source==='api_football_partial'){
       $('statsSourceCaption').textContent='API-Football · '+(state.language==='ru'?'по загруженным турнирам (неполное покрытие)':'loaded competitions only (partial)');
     }else if(s?.source==='verified_multi_source_partial'){
-      const sources={historical_appearances:'Transfermarkt',pl_catalogue:'pl-catalogue',
-        pl_catalogue_plus_pitch:'pl-catalogue + PitchAPI',
-        pl_catalogue_plus_official:state.language==='ru'?'pl-catalogue + официальный отчёт':'pl-catalogue + official match report',
-        pitchapi_partial:'PitchAPI',asa_mls:'American Soccer Analysis',thesportsdb_sample:'TheSportsDB'};
       const caption=$('statsSourceCaption');
-      caption.textContent=(s.sourceNames||[]).map(source=>sources[source]||source).join(' + ')+
+      caption.textContent=(s.sourceNames||[]).map(source=>tournamentSourceName(source,state.language==='ru')).join(' + ')+
         (state.language==='ru'?' · неполное покрытие':' · partial coverage');
       if(s.sourceNames?.includes('asa_mls')){
         const licence=document.createElement('a');
