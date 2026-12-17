@@ -550,7 +550,7 @@ def read_roster():
     except (OSError,ValueError):
         pass
     return base
-def sync(roster=None, target_leagues=(), output=None):
+def sync(roster=None):
     key=os.getenv('PITCHAPI_KEY','').strip()
     if not key:
         if os.getenv('PITCHAPI_REQUIRED')=='1':
@@ -558,8 +558,7 @@ def sync(roster=None, target_leagues=(), output=None):
         print('PITCHAPI_KEY absent: match-player importer not activated')
         return
     try:
-        prior=read_cache(output if output and (output.is_file() or
-                         output.with_suffix('.json.gz').is_file()) else None)
+        prior=read_cache()
     except FileNotFoundError:
         prior={}
     cached=dict(prior.get('matches') or {})
@@ -643,16 +642,14 @@ def sync(roster=None, target_leagues=(), output=None):
             return None
 
     try:
-        catalogue=discover(fetch('/leagues'))
+        leagues=discover(fetch('/leagues'))
     except urllib.error.HTTPError as error:
         if error.code!=429:
             raise
         write_cache({**prior,'key_configured':True,'matches':cached,'requests_used':requests,
                      'matches_changed_by_season':{},'quota_retry_at':quota_wait(error),
-                     'last_attempt_at':cutoff.isoformat(timespec='seconds'),'errors':['catalogue: HTTP 429']},output)
+                     'last_attempt_at':cutoff.isoformat(timespec='seconds'),'errors':['catalogue: HTTP 429']})
         return
-    leagues = [(name, league_id, season) for name, league_id, season in catalogue
-               if not target_leagues or (name in target_leagues and season in current_seasons)]
     if not leagues:
         raise RuntimeError('No provider-supported target seasons found; keeping cache')
     # Leave room for actual match reports on capped plans. Rotate the indexed
@@ -819,18 +816,14 @@ def sync(roster=None, target_leagues=(), output=None):
              'pitch_id_matches':known,'player_details':details,
              'season_player_coverage':{k:len(v) for k,v in sorted(coverage.items())},
              'catalogue_seasons':[{'name':name,'season':canonical_season(season)}
-                                  for name,_,season in catalogue],
+                                  for name,_,season in leagues],
              'errors':errors,'backfill_incomplete':bool(errors) or indexed<len(leagues) or any(
                  t['cursor']<len(t['pending']) for t in tasks),
              'match_cache_limit_reached':len(cached)>=max_report_size}
     for field in ('lineup_sync_at','lineup_attempt_at','lineup_refresh_stats'):
         if field in prior:
             payload[field]=prior[field]
-    if target_leagues:
-        payload['pilot_scope'] = {'requested': list(target_leagues),
-                                  'available': sorted({name for name, _, _ in leagues})}
-        payload['league_cursor'] = initial_cursor
-    write_cache(payload,output)
+    write_cache(payload)
     print('PitchAPI: '+str(checked)+' checked match reports, '+str(fetched)+' with changed statistics; '+str(len(known))+
           ' identified players; seasons '+str(payload['season_player_coverage'])+
           '; '+str(requests)+' HTTP requests; errors '+str(len(errors)))
@@ -1007,21 +1000,9 @@ if __name__=='__main__':
     import argparse
     p=argparse.ArgumentParser();p.add_argument('--self-test',action='store_true')
     p.add_argument('--registry',type=pathlib.Path,help='Use the validated built player registry')
-    p.add_argument('--league', action='append', default=[], help='Limit a read-only pilot to current seasons')
-    p.add_argument('--output', type=pathlib.Path, help='Separate logical .json cache path; writes compressed .json.gz')
     args=p.parse_args()
-    if args.self_test:
-        test()
-    else:
-        if args.league and not args.output:
-            p.error('--league requires a separate --output cache')
-        if args.output and args.output.suffix != '.json':
-            p.error('--output must be a logical .json path')
-        if args.output and args.output.resolve() == OUT.resolve():
-            p.error('--output must be separate from the normal provider cache')
-        if args.registry:
-            from audit_coverage import load_site
-            roster=load_site(args.registry)['players']
-        else:
-            roster=None
-        sync(roster, args.league, args.output)
+    if args.self_test:test()
+    elif args.registry:
+        from audit_coverage import load_site
+        sync(load_site(args.registry)['players'])
+    else:sync()
