@@ -140,6 +140,7 @@ jobs:
           python scripts/build_cached_site.py
           mkdir -p "$RUNNER_TEMP/refresh"
           cp _site/index.html "$RUNNER_TEMP/registry-before.html"
+          python scripts/verify_current_sync.py --capture-baseline "$RUNNER_TEMP/refresh/cache-baseline.json"
           python scripts/scouting_export.py --summary "$RUNNER_TEMP/refresh/coverage-before.json"
       - name: Refresh approved API-Football data on main
         if: >-
@@ -209,8 +210,10 @@ jobs:
       - name: Verify fresh player evidence and keep the last valid publication on full failure
         id: refresh_evidence
         if: env.DAILY_REFRESH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --output "$RUNNER_TEMP/refresh/refresh_status.json"
+          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --baseline-snapshot "$RUNNER_TEMP/refresh/cache-baseline.json" --output "$RUNNER_TEMP/refresh/refresh_status.json"
           cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
       - name: Import observed five-year player market values (archived, non-live)
         run: python scripts/import_market_history.py --download

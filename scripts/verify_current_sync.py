@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,7 @@ MOSCOW = timezone(timedelta(hours=3))
 PLAYER_PROVIDERS = ('pitchapi', 'premier_league', 'api_football')
 AUXILIARY_PROVIDERS = ('fixtures', 'photos', 'contracts', 'lineups')
 FALLBACK_PROVIDERS = ('asa_mls',)
+PLAYER_SNAPSHOTS = ('pitchapi', 'pl_current', 'live', 'asa_mls')
 PROVIDER_RECEIPTS = {
     'pitchapi': 'pitch', 'premier_league': 'pl', 'api_football': 'api',
     'asa_mls': 'asa', 'fixtures': 'free', 'photos': 'photos',
@@ -170,45 +172,83 @@ def github_actions_json(path):
     return result
 
 
-def pages_published(run_id, attempt, stamp, now, lookup=github_actions_json):
+def workflow_jobs(run_id, attempt, lookup):
     if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
-        return False
+        return ()
     run_path = f'runs/{run_id}/attempts/{attempt}'
     run = lookup(run_path)
     if (run.get('id') != run_id or run.get('run_attempt') != attempt or run.get('head_branch') != 'main'
             or run.get('path') != '.github/workflows/pages.yml'):
-        return False
+        return ()
     jobs = lookup(run_path + '/jobs?per_page=100').get('jobs')
-    for job in jobs if isinstance(jobs, list) else ():
-        if job.get('name') != 'deploy' or job.get('run_id') != run_id or job.get('conclusion') != 'success':
-            continue
-        for step in job.get('steps') or ():
-            completed = instant(step.get('completed_at'))
-            if (step.get('name') == 'Publish site' and step.get('conclusion') == 'success'
-                    and completed is not None and stamp <= completed <= now + timedelta(minutes=5)
-                    and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date()):
-                return True
-    return False
+    return tuple(job for job in jobs if isinstance(job, dict) and job.get('run_id') == run_id) if isinstance(jobs, list) else ()
 
 
-def published_today(report, now, lookup=github_actions_json):
+def step_completed(job, name, earliest, latest):
+    for step in job.get('steps') or ():
+        completed = instant(step.get('completed_at'))
+        if (step.get('name') == name and step.get('conclusion') == 'success'
+                and completed is not None and earliest <= completed <= latest):
+            return completed
+    return None
+
+
+def validated_receipt_stamp(report, now):
     if not isinstance(report, dict) or report.get('status') not in ('full', 'partial'):
-        return False
+        return None
     stamp = instant(report.get('as_of'))
     if (stamp is None or stamp.astimezone(MOSCOW).date() != now.astimezone(MOSCOW).date()
             or stamp > now + timedelta(minutes=5)):
-        return False
+        return None
     updated = report.get('updated_current_sources')
     providers = report.get('providers')
     if not isinstance(updated, list) or not isinstance(providers, dict):
-        return False
-    if not any(name in updated and isinstance(providers.get(name), dict)
-               and providers[name].get('verified_current_retrieval') is True
-               and providers[name].get('validated_statistics_changed') is True
-               for name in PLAYER_PROVIDERS + FALLBACK_PROVIDERS):
+        return None
+    if any(name in updated and isinstance(providers.get(name), dict)
+           and providers[name].get('verified_current_retrieval') is True
+           and providers[name].get('validated_statistics_changed') is True
+           for name in PLAYER_PROVIDERS + FALLBACK_PROVIDERS):
+        return stamp
+    return None
+
+
+def published_today(report, now, lookup=github_actions_json):
+    stamp = validated_receipt_stamp(report, now)
+    if stamp is None:
         return False
     try:
-        return pages_published(report.get('run_id'), report.get('run_attempt'), stamp, now, lookup)
+        jobs = workflow_jobs(report.get('run_id'), report.get('run_attempt'), lookup)
+        for job in jobs:
+            if job.get('name') != 'deploy' or job.get('conclusion') != 'success':
+                continue
+            completed = step_completed(job, 'Publish site', stamp, now + timedelta(minutes=5))
+            if completed and completed.astimezone(MOSCOW).date() == now.astimezone(MOSCOW).date():
+                return True
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def snapshot_digests():
+    paths = [DATA / (name + suffix) for name in PLAYER_SNAPSHOTS for suffix in ('.json', '.json.gz')]
+    return {path.name: sha256(path.read_bytes()).hexdigest() for path in paths if path.is_file()}
+
+
+def recoverable_publication(previous, baseline_digests, start, now, lookup=github_actions_json):
+    """Reuse a validated, already persisted update if its Pages deployment failed."""
+    stamp = validated_receipt_stamp(previous, now)
+    if (stamp is None or stamp >= start or not baseline_digests
+            or previous.get('snapshot_sha256') != baseline_digests):
+        return False
+    try:
+        jobs = workflow_jobs(previous.get('run_id'), previous.get('run_attempt'), lookup)
+        if any(job.get('name') == 'deploy' and (
+                job.get('conclusion') is None
+                or step_completed(job, 'Publish site', stamp, start)) for job in jobs):
+            return False
+        return any(job.get('name') == 'build'
+                   and step_completed(job, 'Persist the complete verified data update', stamp, start)
+                   for job in jobs)
     except (OSError, ValueError, TypeError, AttributeError):
         return False
 
@@ -316,7 +356,28 @@ def selftest():
         raise OSError('GitHub unavailable')
 
     assert not published_today(receipt, now, unavailable)
-    print('Daily freshness, dated receipts, scheduled deduplication and rollback checks PASS')
+    earlier = now - timedelta(hours=2)
+    previous = dict(receipt, as_of=earlier.isoformat(), snapshot_sha256={'pitchapi.json.gz': 'snapshot-a'})
+    before = {'pitchapi.json.gz': 'snapshot-a'}
+    saved = {'name': 'build', 'run_id': 123, 'conclusion': 'success', 'steps': [{
+        'name': 'Persist the complete verified data update', 'conclusion': 'success', 'completed_at': earlier.isoformat(),
+    }]}
+    attempt['head_branch'] = 'main'
+    deployment['steps'][0]['completed_at'] = earlier.isoformat()
+
+    def recovery_lookup(path):
+        return attempt if path == 'runs/123/attempts/2' else {'jobs': [saved, deployment]}
+
+    assert not recoverable_publication(previous, before, start, now, recovery_lookup)
+    deployment['conclusion'] = 'failure'
+    deployment['steps'][0]['conclusion'] = 'failure'
+    assert recoverable_publication(previous, before, start, now, recovery_lookup)
+    assert not recoverable_publication(previous, {'pitchapi.json.gz': 'different'}, start, now, recovery_lookup)
+    assert not recoverable_publication(dict(previous, updated_current_sources=[]), before, start, now, recovery_lookup)
+    assert not recoverable_publication(previous, before, start, now, unavailable)
+    saved['steps'][0]['conclusion'] = 'failure'
+    assert not recoverable_publication(previous, before, start, now, recovery_lookup)
+    print('Dates, substantive evidence, scheduled deduplication and recovery of unpublished data PASS')
 
 
 def main():
@@ -325,12 +386,17 @@ def main():
     parser.add_argument('--check-scheduled-run', action='store_true')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--provider-reports', type=Path)
+    parser.add_argument('--capture-baseline', type=Path)
+    parser.add_argument('--baseline-snapshot', type=Path)
     args = parser.parse_args()
     if args.self_test:
         selftest()
         return
     if args.check_scheduled_run:
         check_scheduled_run()
+        return
+    if args.capture_baseline:
+        args.capture_baseline.write_text(json.dumps(snapshot_digests(), sort_keys=True) + '\n', encoding='utf-8')
         return
     start = instant(os.environ.get('REFRESH_STARTED_AT'))
     if start is None or args.output is None or args.provider_reports is None:
@@ -339,7 +405,7 @@ def main():
     snapshots = {}
     snapshot_errors = {}
     for name, filename in zip(PLAYER_PROVIDERS + FALLBACK_PROVIDERS,
-                              ('pitchapi', 'pl_current', 'live', 'asa_mls')):
+                              PLAYER_SNAPSHOTS):
         path = DATA / (filename + '.json')
         try:
             snapshots[name] = read_snapshot(path)
@@ -351,6 +417,17 @@ def main():
     now = datetime.now(timezone.utc)
     outcomes, receipts = read_receipts(args.provider_reports, start, now)
     report = classify(snapshots, outcomes, start, now)
+    if not report['updated_current_sources'] and not snapshot_errors and args.baseline_snapshot:
+        try:
+            previous = json.loads((DATA / 'refresh_status.json').read_bytes())
+            baseline = json.loads(args.baseline_snapshot.read_bytes())
+        except (OSError, ValueError):
+            previous, baseline = None, None
+        if recoverable_publication(previous, baseline, start, now):
+            report = dict(previous, publication_recovery={
+                'run_id': previous['run_id'], 'run_attempt': previous['run_attempt'],
+            })
+    report['snapshot_sha256'] = snapshot_digests()
     for variable, key in (('GITHUB_RUN_ID', 'run_id'), ('GITHUB_RUN_ATTEMPT', 'run_attempt')):
         raw = os.environ.get(variable, '')
         report[key] = int(raw) if raw.isascii() and raw.isdigit() else None
