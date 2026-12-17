@@ -319,7 +319,10 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python scripts/capture_forecasts.py
       - name: Persist the complete verified data update
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        # A metadata-only run must preserve any validated snapshot awaiting Pages.
+        if: >-
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          steps.refresh_evidence.outputs.statistics_changed != 'false'
         run: |
           latest=$(git ls-remote origin refs/heads/main | cut -f1)
           test "$latest" = "$(git rev-parse HEAD)"
