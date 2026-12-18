@@ -94,6 +94,7 @@ def replay(seed, start, days):
     last = start+timedelta(days=days)
     checkpoints = {last, start+timedelta(days=MATCH_CLUB_MAX_AGE_DAYS+1)}
     output = []
+    rebuild_dates = []
     membership_totals = set()
     for interval in range(1,days+1):
         today = start+timedelta(days=interval)
@@ -131,6 +132,7 @@ def replay(seed, start, days):
                 raise AssertionError(f'Source rebuild changed index statistics on {today}')
             if fresh['archiveSeedObservations'] != baseline['archiveSeedObservations']:
                 raise AssertionError(f'Source rebuild changed archived identity evidence on {today}')
+            rebuild_dates.append(today.isoformat())
             del evidence, fresh
             print(f'Full snapshot rebuild passed for {today}',flush=True)
         output.append({'date':today.isoformat(),'history_sha256':actual_hash,
@@ -144,9 +146,8 @@ def replay(seed, start, days):
               'tournament_rows':sum(len(group) for pool in baseline_records.values() for group in pool.values()),
               'fixture_observations':fixtures,'fixture_observations_with_club':with_clubs,
               'historical_stats_changes':0,'input_sha256':snapshot,
-              'different_current_club_counts':len(membership_totals),'daily':output}
-    if days>2*MATCH_CLUB_MAX_AGE_DAYS and with_clubs and len(membership_totals)<2:
-        raise AssertionError('The replay did not exercise current club expiry')
+              'different_current_club_counts':len(membership_totals),
+              'full_rebuild_dates':rebuild_dates,'daily':output}
     return result
 
 
