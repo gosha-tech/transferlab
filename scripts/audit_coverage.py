@@ -355,7 +355,7 @@ def summarize(root):
         str(p['id']) in previous_index and p.get('marketValueArchiveEUR') is not None and
         0<float(p['marketValueArchiveEUR'])<=15_000_000]
     result={
-      'built_at_utc':now.isoformat(timespec='seconds'),
+      'built_at_utc':root.get('siteBuiltAtUTC') or now.isoformat(timespec='seconds'),
       'source':'TransferLab built site: embedded, provider-backed player statistics',
       'players_total':len(players),
       'seasons':seasons,
