@@ -59,9 +59,20 @@ jobs:
           python scripts/prepare.py
           python scripts/catalog_expansion.py --embed _site/index.html
           python scripts/enrich_profiles.py
+          cp _site/index.html "$RUNNER_TEMP/tournament-seed.html"
           python scripts/tournaments_build.py _site/index.html
           python scripts/hidden_gems.py _site/index.html
           python scripts/account_build.py _site/index.html
+      - name: Replay 365 days of historical player statistics
+        run: |
+          python scripts/audit_history_stability.py "$RUNNER_TEMP/tournament-seed.html" \
+            --days 365 --report "$RUNNER_TEMP/history-stability.json"
+      - name: Save the historical replay evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: historical-stability
+          path: ${{ runner.temp }}/history-stability.json
+          if-no-files-found: error
       - name: Inspect model data inputs and raw role formula
         run: python scripts/audit_rating_inputs.py
       - name: Audit actual current club evidence, starts and position mappings

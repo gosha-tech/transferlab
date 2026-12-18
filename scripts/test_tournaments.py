@@ -326,10 +326,33 @@ def test_dot_snapshot(site):
         ('seed-0089','tm-TR1',(8,447,2,0)),
         ('seed-0089','tm-CL',(3,144,0,1)),
         ('tm-player-528652','tm-NL1',(1,22,0,0)),
+        ('tm-player-782935','tm-TR1',(1,90,0,0)),
+        ('tm-player-118302','pitch-l_4MPd7x',(3,247,1,0)),
+        ('tm-player-119574','pitch-l_4MPd7x',(3,211,0,0)),
     ):
         actual=retained.get(('2026/27',pid,code),{})
         assert all(actual.get(field,-1)>=minimum for field,minimum in zip(fields,expected)
                    if minimum is not None),(pid,code,actual)
+
+    # Calendar-year competitions must be recognized through their verified
+    # fixtures even when the site has no separate competition ID in its menu.
+    for pid,code,expected in (
+        ('fbref2526-lucas-beltran','pitch-l_45VZuL',(3,139,0,0)),
+        ('fbref2526-thiago-almada','pitch-l_45VZuL',(3,270,2,1)),
+        ('tm-player-192557','pitch-l_2ApGa4',(2,180,0,0)),
+        ('tm-player-266807','pitch-l_45VZuL',(3,247,4,0)),
+        ('tm-player-308133','pitch-l_2ApGa4',(3,206,1,0)),
+        ('tm-player-341110','pitch-l_45VZuL',(3,35,0,0)),
+        ('tm-player-422460','pitch-l_2ApGa4',(2,38,0,0)),
+        ('tm-player-423112','pitch-l_2ApGa4',(3,128,0,0)),
+        ('tm-player-553663','pitch-l_45VZuL',(3,145,0,0)),
+        ('tm-player-693037','pitch-l_2ApGa4',(3,172,0,0)),
+        ('tm-player-700933','pitch-l_2ApGa4',(3,157,0,0)),
+        ('tm-player-708099','pitch-l_2ApGa4',(2,99,0,0)),
+        ('tm-player-849429','pitch-l_2ApGa4',(2,180,2,0)),
+    ):
+        values=retained.get(('2026',pid,code),{})
+        assert all(values.get(field,-1)>=minimum for field,minimum in zip(fields,expected)),(pid,code,values)
 
     season=root['liveTournamentStats']['2026/27']
 

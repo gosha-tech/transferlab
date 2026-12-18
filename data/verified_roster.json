@@ -16,6 +16,12 @@
     }
   },
   "verified_match_club_changes": {
+    "tm-player-782935": {
+      "birth": "2001-07-07", "from_club": "Göztepe", "from_league": "Süper Lig",
+      "to_club": "Nantes", "to_league": "Ligue 2", "starts_on": "2026-09-01",
+      "parent_club": "Göztepe", "through_season": "2026/27",
+      "source": "https://www.fcnantes.com/articles/article2809.php?num=49522"
+    },
     "tm-player-528652": {
       "birth": "2001-06-27", "from_club": "FC Twente", "from_league": "Eredivisie",
       "to_club": "Rosenborg", "to_league": "Eliteserien", "starts_on": "2026-08-31",

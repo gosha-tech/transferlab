@@ -12,12 +12,13 @@ from math import isfinite
 from player_competitions import (ADDITIONAL_DOMESTIC, CALENDAR_LEAGUES, DOMESTIC, add_choices, archive_competition_id,
                                  choices_for, domestic_season_at, domestic_season_contains_day)
 from archive_seed_identity import reconcile_archive
-from club_identities import ClubIdentities
+from club_identities import ASSOCIATIONS, ClubIdentities
 from pitch_identity import (DOMESTIC_LEAGUES, apply_premier_league_identity, club_matches, club_move_active,
                             club_season_divisions, player_registrations, positive_appearance,
                             premier_league_appearance_days, reconcile_pitch)
 from player_identity import identity_conflict, same_birth, same_provider_id
-from sync_pitchapi import fixture_team_names, normalize_snapshot, read_cache, team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS
+from sync_pitchapi import (VERIFIED_LEAGUE_IDS, fixture_team_names, normalize_snapshot, read_cache,
+                           team_norm, LEAGUE_IDS as PITCH_COMPETITION_IDS)
 from roster_freshness import (apply_club_divisions, apply_verified, DEFAULT_CLUB_MAX_AGE_DAYS,
                               MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_MAX_AGE_DAYS,
                               LEAGUE_NAMES, MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE)
@@ -80,7 +81,7 @@ def has_pitch_appearance(stats):
                for key in ('minutes','goals','assists','shots','tackles','saves'))
 
 
-def pitch_totals(fixtures):
+def pitch_totals(fixtures, *, recorded_matches=None):
     """Aggregate one observation per appearance, with exact event denominators."""
     appearances = {}
     contradictory_starts = set()
@@ -102,6 +103,8 @@ def pitch_totals(fixtures):
     for match_id in conflicting_dates:
         appearances.pop(match_id)
         start_flags.pop(match_id,None)
+    if recorded_matches is not None:
+        recorded_matches.update(appearances)
     invalid_start_flags.difference_update(conflicting_dates)
     contradictory_starts.difference_update(conflicting_dates)
 
@@ -387,7 +390,50 @@ def load_historical_appearances(players):
     return historical
 
 
-def embed(html):
+def observation_day(*stamps):
+    """Record-date boundary for the match and aggregate evidence in this build."""
+    days=[]
+    for stamp in stamps:
+        try:
+            days.append(dt.date.fromisoformat(str(stamp or '')[:10]))
+        except ValueError:
+            continue
+    if not days:
+        raise ValueError('Tournament data has no recorded observation date')
+    return max(days)
+
+
+def confirmed_tournament_row(row):
+    stats=row.get('stats') or {}
+    return row.get('source') not in (None,'thesportsdb_sample') and any(
+        measured(stats.get(key)) and stats[key]>0
+        for key in ('matches','matches_min','minutes','goals','assists'))
+
+
+def publish_tournament_history(root,tournaments):
+    """Publish frozen results with club-dependent choices for upcoming fixtures."""
+    root['liveTournamentStats']=tournaments
+    add_choices(root)
+    for season in ('2026/27','2026'):
+        for pid,rows in tournaments.get(season,{}).items():
+            choices=root['currentCompetitionByPlayer'].setdefault(str(pid),[])
+            allowed={str(x['id']):x for x in choices}
+            for row in rows:
+                code=str(row.get('id') or '')
+                if not confirmed_tournament_row(row):
+                    continue
+                if code in allowed:
+                    allowed[code]['data_available']=True
+                else:
+                    choice={'id':code,'name':row.get('name') or code,
+                            'reason':'подтверждено выступление игрока',
+                            'source':row.get('club_spell_source') or row.get('source_url') or 'https://pitchapi.dev/',
+                            'data_available':True}
+                    choices.append(choice)
+                    allowed[code]=choice
+
+
+def embed(html, *, as_of=None, audit=None):
     m=re.search(r'(<script id="embeddedData" type="application/json">)(.*?)(</script>)',html,re.S)
     if not m:raise RuntimeError('No embedded data')
     root=json.loads(m.group(2))
@@ -455,14 +501,33 @@ def embed(html):
     config=json.loads(config_path.read_text(encoding='utf-8')) if config_path.exists() else {}
     pl_rows=apply_premier_league_identity(original,pl.get('players') or {},config.get('verified_pl_birth_corrections'))
     pl_fixture_rows=pl.get('fixtures') or {}
-    club_evidence_day=dt.date.today()
-    divisions=club_season_divisions(pitch.get('matches') or {},club_evidence_day)
+    club_evidence_day=as_of or dt.date.today()
+    confirmed_path=ROOT/'data'/'verified_competition_totals.json'
+    confirmed=json.loads(confirmed_path.read_text(encoding='utf-8')) if confirmed_path.exists() else {}
+    history_day=observation_day(pitch.get('updated_at'),pl.get('published_at'),asa.get('updated_at'),
+                                snapshot.get('updated_at'),free.get('last_success_at'),confirmed.get('as_of'),
+                                historical.get('as_of'))
+    if history_day>club_evidence_day:
+        raise ValueError('Tournament source observation is after the build date')
+    divisions=club_season_divisions(pitch.get('matches') or {},history_day)
     registrations,_=player_registrations(original,pl_rows,config,pl_fixture_rows)
     approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
-        pitch,original,pl_rows,config,club_evidence_day,pl_fixture_rows,divisions)
+        pitch,original,pl_rows,config,history_day,pl_fixture_rows,divisions)
     pitch={**pitch,'matches':approved_matches}
     corroborated_appearances=corroborated_club_appearances(approved_matches)
     root['pitchIdentityAudit']=identity_audit
+    root['tournamentEvidenceAsOf']=history_day.isoformat()
+    # Historical joins use the club and identity evidence recorded with the
+    # sources. The independently dated public profile can still age or change.
+    history_players=[dict(player) for player in original]
+    apply_verified(history_players,approved_matches,config,history_day,registrations,club_changes,divisions)
+    apply_club_divisions(history_players,divisions,history_day)
+    attach_asa_evidence(history_players,asa,history_day)
+    history_by_id={str(player['id']):player for player in history_players}
+    if audit is not None:
+        audit.update(profile_seed=[dict(player) for player in original], match_cache=approved_matches,
+                     roster=config, registrations=registrations, club_changes=club_changes, divisions=divisions,
+                     asa=asa, fixture_facts={})
     corrected=apply_verified(original,approved_matches,config,club_evidence_day,registrations,club_changes,divisions)
     for p in original:
         live=pl_rows.get(str(p['id']))
@@ -495,7 +560,7 @@ def embed(html):
     root['clubEvidenceMaxAgeDays']={
         'default':DEFAULT_CLUB_MAX_AGE_DAYS, 'bySource':{MATCH_CLUB_SOURCE:MATCH_CLUB_MAX_AGE_DAYS}
     }
-    root['asaMlsEvidence']=attach_asa_evidence(original,asa,dt.datetime.now(dt.timezone.utc).date())
+    root['asaMlsEvidence']=attach_asa_evidence(original,asa,club_evidence_day)
     apply_club_divisions(original,divisions,club_evidence_day)
     root['rosterCorrections']=corrected
     root['rosterEvidenceAsOf']=config.get('as_of')
@@ -516,7 +581,7 @@ def embed(html):
         year=str(evidence.get('contractThroughYear') or '')
         if (len(year)==4 and year.isdigit() and year.startswith('20') and
             not identity_conflict(p,evidence) and
-            int(year)>dt.date.today().year and
+            int(year)>club_evidence_day.year and
             evidence.get('team') and team_norm(evidence['team'])==team_norm(p.get('team'))):
             p['contractThroughYear']=year
             p['contractSource']=evidence.get('source')
@@ -530,27 +595,26 @@ def embed(html):
     root['officialContractReconciliation']=attach_current_contracts(original,official_contracts)
     root['newContractEvidence']=extended
     root['contractSourceLastChecked']=secondary.get('last_check')
-    current_by_id={str(p['id']):p for p in original}
     # A late export can contain earlier appearances. Use the played fixture
     # days for their club spell and the export date only for coverage overlap.
     prior_pl={}
     for pid,row in pl_rows.items():
-        if current_by_id[pid].get('league')=='Premier League' or not positive_appearance(row):
+        if history_by_id[pid].get('league')=='Premier League' or not positive_appearance(row):
             continue
         days=premier_league_appearance_days(row,pl_fixture_rows)
         fully_dated=(row.get('match_coverage')=='complete_fixture_logs' and days
                      and len(days)==len(row.get('fixture_ids') or ()))
         move=club_changes.get(pid)
         if move and move['from_league']=='Premier League' and team_norm(move['from_club'])==team_norm(row['team']):
-            if (fully_dated or club_move_active(move,club_evidence_day.isoformat())) and all(
+            if (fully_dated or club_move_active(move,history_day.isoformat())) and all(
                     day<move['starts_on'] for day in days):
                 prior_pl[pid]=move['source']
         elif fully_dated:
             prior_pl[pid]='https://github.com/oladeeayo/pl-catalogue'
-    pl_rows={pid:row for pid,row in pl_rows.items() if pid in prior_pl or current_by_id[pid].get('league')=='Premier League'}
+    pl_rows={pid:row for pid,row in pl_rows.items() if pid in prior_pl or history_by_id[pid].get('league')=='Premier League'}
     print('Current club, position and contract corrections:',corrected)
     match_by_name_club=defaultdict(list)
-    for player in original:
+    for player in history_players:
         match_by_name_club[(norm(player.get('name')),norm(player.get('team')))].append(player)
     assigned={}
     records={}
@@ -565,16 +629,17 @@ def embed(html):
             candidates=[r.get('first','')+' '+r.get('last',''),r['name']]
             for cand in candidates:
                 choices.extend(match_by_name_club.get((norm(cand),norm(r.get('team'))),[]))
-            existing=p_by_id.get('api-football-'+str(api_id))
+            existing=history_by_id.get('api-football-'+str(api_id))
             if existing:
                 choices.append({**existing,'api_football_id':api_id})
             choices={str(p['id']) for p in choices if not identity_conflict(p,r)
                      and (same_birth(p,r) or same_provider_id(p,r))}
             if len(choices)!=1:
                 continue
-            assigned[api_id]=p_by_id[choices.pop()]
-        player=assigned[api_id]
-        if identity_conflict(player,r):continue
+            assigned[api_id]=history_by_id[choices.pop()]
+        identity=assigned[api_id]
+        if identity_conflict(identity,r):continue
+        player=p_by_id[str(identity['id'])]
         if r.get('photo') and re.fullmatch(r'https://media\.api-sports\.io/football/players/\d+\.png',str(r['photo'])):
             player['apiPhoto']=r['photo']
         if r.get('birth') and not player.get('birth'):player['birth']=r['birth']
@@ -582,6 +647,7 @@ def embed(html):
         record={'id':int(cid),'name':r.get('competition') or dict(COMPETITIONS).get(int(cid),'Турнир'),
                 'source':'api_football_authenticated','as_of':snapshot.get('updated_at'),
                 'source_url':'https://www.api-football.com/documentation-v3',
+                'reported_clubs':[r['team']] if r.get('team') else [],
                 'stats':dict(r.get('games') or {})}
         # Multiple clubs from a transfer in the same tournament must be summed, not overwritten.
         key=(season,str(player['id']),int(cid))
@@ -593,6 +659,7 @@ def embed(html):
                 if value is not None:
                     totals[name]=value+(totals.get(name) or 0)
             old['basic_aggregate_metric_minutes']=merged_basic_metric_minutes(old,record,totals)
+            old['reported_clubs']=sorted(set(old['reported_clubs']+record['reported_clubs']))
             old['stats']=totals
     by_season={}
     for (season,pid,_),entry in records.items():
@@ -608,6 +675,7 @@ def embed(html):
         if not any(str(x.get('id'))=='39' for x in cur):
             cur.append({'id':39,'name':'Premier League','source':'pl_catalogue',
                         'as_of':entry.get('as_of'),'is_complete':True,
+                        'reported_clubs':[entry['team']] if entry.get('team') else [],
                         'stats':games,**({'verified_previous_club':True,'team_verified':True,
                                            'club_spell_source':prior_pl[pid]} if pid in prior_pl else {})})
     # Optional free PitchAPI per-match source. An API key is required but free;
@@ -615,13 +683,14 @@ def embed(html):
     # Full EPL data from pl-catalogue takes priority over partial match imports.
     pitch_groups=defaultdict(list)
     pitch_names={}
+    match_clubs={} if audit is not None else None
     rejected_fixture_team_rows=identity_audit['reasons'].get('club_not_in_fixture',0)
     rejected_fixture_dates=identity_audit['invalid_fixtures']
     rejected_domestic_season_dates=identity_audit['fixtures_outside_season']
     domestic_club_mismatches=defaultdict(lambda:defaultdict(set))
     prior_domestic_candidates=defaultdict(list)
     prior_competitions={}
-    verified_players={str(p.get('id')):p for p in original}
+    verified_players=history_by_id
     pl_fixtures=PremierLeagueFixtures(pl_fixture_rows)
     for match in (pitch.get('matches') or {}).values():
         if not isinstance(match,dict):continue
@@ -635,7 +704,7 @@ def embed(html):
         except ValueError:
             rejected_fixture_dates+=1
             continue
-        if match_day>club_evidence_day:
+        if match_day>history_day:
             rejected_fixture_dates+=1
             continue
         if match.get('league') in LEAGUE_NAMES and not domestic_season_contains_day(season,match_day):
@@ -658,12 +727,16 @@ def embed(html):
             if len(fixture_teams)==2 and team not in fixture_teams:
                 rejected_fixture_team_rows+=1
                 continue
+            if match_clubs is not None:
+                match_clubs[pid,mid]=team
+                if fixture_id:
+                    match_clubs[pid,'pl:'+fixture_id]=team
             registration=(team_norm(athlete.get('team')),athlete.get('league'))
             same_club=club_matches(team,match.get('league'),registration,divisions,season)
             documented_previous=dated_prior.get((pid,mid))
             historical_appearance=documented_previous or (pid in verified_appearances and not same_club)
             corroborated=not same_club and (pid,mid) in corroborated_appearances
-            if season==domestic_season_at(registration[1],club_evidence_day) and not historical_appearance:
+            if season==domestic_season_at(registration[1],history_day) and not historical_appearance:
                 if not same_club:
                     minutes=row['stats'].get('minutes')
                     if (match.get('league') in LEAGUE_NAMES and len(fixture_teams)==2
@@ -685,10 +758,15 @@ def embed(html):
                     allowed={str(x['id']) for x in choices_for(athlete)}
                     domestic_ids={str(x[0]) for x in DOMESTIC.get(athlete.get('league'),())}
                     if ident not in allowed and ident not in CUP_IDS and ident not in domestic_ids:
-                        verified_division_change=(len(fixture_teams)==2 and match.get('league')!=registration[1]
-                                                  and ident==str(PITCH_COMPETITION_IDS.get(match.get('league'))))
-                        if match.get('league') not in DOMESTIC_LEAGUES or (
-                                not verified_division_change and pid not in verified_appearances):
+                        league=match.get('league')
+                        division=divisions.get((ASSOCIATIONS.get(league),team,season),{})
+                        league_id=match.get('league_id')
+                        unmapped_league=(cid is None and league_id and (
+                            VERIFIED_LEAGUE_IDS.get(league_id)==league or division.get('league')==league))
+                        verified_domestic=(len(fixture_teams)==2 and (
+                            ident==str(PITCH_COMPETITION_IDS.get(league)) or unmapped_league))
+                        if league not in DOMESTIC_LEAGUES or (
+                                not verified_domestic and pid not in verified_appearances):
                             continue
                         historical_appearance=True
             if historical_appearance or corroborated:
@@ -706,7 +784,7 @@ def embed(html):
     recovered_rpl=Counter(profiles=0,appearances=0)
     recovered_domestic=defaultdict(lambda:defaultdict(Counter))
     rejected_starts=defaultdict(Counter)
-    official_pl=pl_fixtures.add_official(pitch_groups,pl_rows,verified_players,club_evidence_day,
+    official_pl=pl_fixtures.add_official(pitch_groups,pl_rows,verified_players,history_day,
                                         pl.get('published_at'))
     root['verifiedPremierLeagueFixtureCoverage']=official_pl
     for (season,pid,ident),data in pitch_groups.items():
@@ -727,7 +805,17 @@ def embed(html):
                 prior=prior_domestic_appearances(data,candidates)
         if prior:
             data=[*data,*prior]
-        totals,metric_coverage,metric_minute_coverage,last_game,invalid_starts,finishing=pitch_totals(data)
+        observed={} if audit is not None else None
+        totals,metric_coverage,metric_minute_coverage,last_game,invalid_starts,finishing=pitch_totals(
+            data,recorded_matches=observed)
+        if observed:
+            observations={}
+            for game,(stats,played) in observed.items():
+                club=match_clubs.get((pid,game))
+                if game=='pl:148' and pid in official_pl:
+                    club=team_norm('Liverpool')
+                observations[game]=(club,played,*(stats.get(k) for k in ('minutes','goals','assists')))
+            audit['fixture_facts'][season,pid,ident]=observations
         if invalid_starts:
             rejected_starts[season][archive_competition_id(ident)]+=invalid_starts
         if not totals:continue
@@ -884,7 +972,7 @@ def embed(html):
     for pid,profile in (free.get('players') or {}).items():
         if not isinstance(profile,dict):continue
         p=p_by_id.get(str(pid))
-        if p is None or identity_conflict(p,profile):continue
+        if p is None or identity_conflict(history_by_id[str(pid)],profile):continue
         picture=str(profile.get('photo') or '')
         if profile.get('photo_rights_checked') is True and re.fullmatch(r'https://r2\.thesportsdb\.com/images/media/player/(?:cutout|thumb)/[a-zA-Z0-9._-]+\.(?:png|jpg|webp)',picture):
             if not p.get('apiPhoto'):
@@ -977,15 +1065,12 @@ def embed(html):
     root['asaMlsEvidence']['player_seasons']=asa_reconciled
     root['asaMlsEvidence']['preserved_secondary_basic_metrics']=asa_mixed_metrics
     # Additional documented season-level player totals cover source gaps such
-    # as one-off super cups. Reconcile by player AND current club, and do not
-    # double-count those matches if PitchAPI already has the same competition.
-    confirmed_path=ROOT/'data'/'verified_competition_totals.json'
-    confirmed=json.loads(confirmed_path.read_text(encoding='utf-8')) if confirmed_path.exists() else {}
-    verified_totals=add_verified_competitions(original,by_season,confirmed)
+    # as one-off super cups. Match club membership in the recorded snapshot.
+    verified_totals=add_verified_competitions(history_players,by_season,confirmed)
     root['verifiedCompetitionImports']=verified_totals
     # Both 2026 Community Shield squads get a match record, not just Foden.
     # An unused City/Arsenal player receives an explicit verified 0/0/0.
-    root['verifiedClubFixtures']=attach_verified_fixtures(by_season,original)
+    root['verifiedClubFixtures']=attach_verified_fixtures(by_season,history_players)
     # Feed competition totals into the existing 36-month index only when actual
     # minutes are available; never supply zeroes for unknown metrics.
     index_stats={}
@@ -1090,10 +1175,9 @@ def embed(html):
         'with_archive_player_stats':len({str(pid) for season in ('2023/24','2024/25','2025/26')
                                         for pid in (historical.get('by_season') or {}).get(season,{})})}
     root['siteBuiltAtUTC']=dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
-    root['liveTournamentStats']=by_season
     root['calendarSeasonLeagues']=sorted(CALENDAR_LEAGUES)
     root['archiveSeedObservations']=reconcile_archive(
-        root.get('sampleStats25_26') or [], original, by_season.get('2025/26', {}))
+        root.get('sampleStats25_26') or [], history_players, by_season.get('2025/26', {}))
     club_registry=config.get('club_identities')
     if club_registry:
         clubs=ClubIdentities(club_registry)
@@ -1134,39 +1218,7 @@ def embed(html):
         'Belgian Pro League', 'Süper Lig', 'Saudi Pro League', 'MLS', 'Brasileirão',
         'Greek Super League', 'Danish Superliga', 'Scottish Premiership', 'Russian Premier League',
     )}
-    add_choices(root)
-    # Every *verified* official cup appearance automatically makes that cup
-    # selectable, without listing unrelated leagues. This also works for new
-    # super cups discovered by PitchAPI on a subsequent daily update.
-    for season in ('2026/27','2026'):
-        for pid,rows in by_season.get(season,{}).items():
-            choices=root['currentCompetitionByPlayer'].get(str(pid),[])
-            allowed={str(x['id']):x for x in choices}
-            for row in rows:
-                code=str(row.get('id') or '')
-                # Season totals cannot establish current club membership.
-                if code in allowed and dated_league_minutes(season,row):
-                    allowed[code]['data_available']=True
-                    continue
-                # League eligibility and a player's confirmed appearances are separate.
-                club_league={str(item[0]) for item in DOMESTIC.get(current_by_id.get(pid,{}).get('league'),())}
-                played=row.get('verified_previous_club') is True or row.get('verified_competition_appearance') is True
-                if not played and code not in CUP_IDS and (
-                        code not in (allowed.keys() | club_league) or row.get('source')!='pitchapi_partial'):
-                    continue
-                if row.get('source') not in ('pitchapi_partial',
-                   'externally_verified_competition_total', 'official_club_match_report') and not played:continue
-                if row.get('team_verified') is not True or int(row.get('stats',{}).get('matches') or 0)<1:
-                    continue
-                if code in allowed:
-                    allowed[code]['data_available']=True
-                    continue
-                root['currentCompetitionByPlayer'].setdefault(str(pid), choices).append({
-                    'id':code,'name':row.get('name') or code,
-                    'reason':'подтверждено выступление игрока',
-                    'source':row.get('club_spell_source') or row.get('source_url') or 'https://pitchapi.dev/',
-                    'data_available':True})
-                allowed[code]=choices[-1]
+    publish_tournament_history(root,by_season)
     root['leagueCatalog']=list(dict.fromkeys(root.get('leagueCatalog',[])+[p.get('league') for p in original if p.get('league')]))
     # Write embedded JSON before modifying the runtime script.
     content=json.dumps(root,ensure_ascii=False,separators=(',',':')).replace('</','<\\/')
