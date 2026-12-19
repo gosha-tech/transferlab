@@ -98,6 +98,14 @@ def parse_contract(payload,player,player_id,today):
             'source':'https://www.thesportsdb.com/api/v1/json/123/lookupcontracts.php?id='+str(player_id),
             'precision':'year_only'}
 
+def store_lookup(profiles, pid, lookup):
+    previous = profiles.get(pid) or {}
+    if previous.get('contractThroughYear') and not lookup.get('contractThroughYear'):
+        profiles[pid] = {**previous, 'checked_at': lookup['checked_at'], 'last_lookup_status': lookup.get('status')}
+    else:
+        profiles[pid] = lookup
+
+
 def process(players,cache,today,lookup,limit):
     profiles=cache.setdefault('profiles',{})
     matched=skipped=checked=0
@@ -140,23 +148,23 @@ def process(players,cache,today,lookup,limit):
                 name_data=lookup('searchplayers.php',{'p':p['name']}).get('player') or []
             profile=match_identity(name_data,p,tm)
             if not profile:
-                profiles[pid]={'checked_at':today.isoformat(),'status':'unmatched'}
+                store_lookup(profiles,pid,{'checked_at':today.isoformat(),'status':'unmatched'})
                 skipped+=1
                 continue
             external=str(profile['idPlayer'])
             contract_data=lookup('lookupcontracts.php',{'id':external})
             selected_contract=parse_contract(contract_data,p,external,today)
-            profiles[pid]=dict(selected_contract or {'status':'missing_contract'},
-                               checked_at=today.isoformat(),sportsdb_id=external)
+            store_lookup(profiles,pid,dict(selected_contract or {'status':'missing_contract'},
+                                           checked_at=today.isoformat(),sportsdb_id=external))
             if selected_contract:matched+=1
         except urllib.error.HTTPError as exc:
             if exc.code in (401,403,429):
-                profiles[pid]={'checked_at':(today-dt.timedelta(days=58)).isoformat(),
-                               'status':'rate_limited','http':exc.code}
+                store_lookup(profiles,pid,{'checked_at':(today-dt.timedelta(days=58)).isoformat(),
+                                           'status':'rate_limited','http':exc.code})
                 break
-            profiles[pid]={'checked_at':today.isoformat(),'status':'provider_error'}
+            store_lookup(profiles,pid,{'checked_at':today.isoformat(),'status':'provider_error'})
         except (OSError,ValueError,RuntimeError,KeyError,TypeError):
-            profiles[pid]={'checked_at':today.isoformat(),'status':'provider_error'}
+            store_lookup(profiles,pid,{'checked_at':today.isoformat(),'status':'provider_error'})
         time.sleep(max(.3,min(2.0,float(os.getenv('SPORTSDB_CONTRACT_PAUSE','0.9')))))
     cache['cursor']=offset+checked
     cache['last_check']=today.isoformat()

@@ -13,6 +13,7 @@ on:
       - data/**
   schedule:
     - cron: '0 4 * * *' # 07:00 Europe/Moscow
+    - cron: '37 5 * * *' # 08:37 Europe/Moscow, recovery if publication is still missing
   workflow_dispatch:
     inputs:
       providers_only:
@@ -63,8 +64,71 @@ jobs:
           path: ${{ runner.temp }}/source-access.json
           if-no-files-found: error
 
+  scheduled-receipt:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+       github.event_name == 'workflow_dispatch' && !inputs.providers_only ||
+       github.event_name == 'push' && contains(github.event.head_commit.message, '[refresh-daily]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.receipt.outputs.mode }}
+      origin_run: ${{ steps.receipt.outputs.origin_run }}
+      origin_attempt: ${{ steps.receipt.outputs.origin_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+      - name: Select recovery or fresh import
+        id: receipt
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/verify_current_sync.py --check-scheduled-run
+
+  restore:
+    needs: scheduled-receipt
+    if: needs.scheduled-receipt.outputs.mode == 'restore'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages-${{ needs.scheduled-receipt.outputs.origin_attempt }}
+          run-id: ${{ needs.scheduled-receipt.outputs.origin_run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/previous-pages
+      - name: Verify the saved Pages artifact
+        env:
+          ORIGIN_RUN: ${{ needs.scheduled-receipt.outputs.origin_run }}
+          ORIGIN_ATTEMPT: ${{ needs.scheduled-receipt.outputs.origin_attempt }}
+        run: |
+          python scripts/refresh_release.py restore --archive "$RUNNER_TEMP/previous-pages/artifact.tar" \
+            --receipt data/refresh_status.json --origin-run "$ORIGIN_RUN" --origin-attempt "$ORIGIN_ATTEMPT"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+          retention-days: 7
+
   build:
-    if: github.event_name != 'workflow_dispatch' || !inputs.providers_only
+    needs: [scheduled-receipt, restore]
+    if: >-
+      !cancelled() &&
+      needs.scheduled-receipt.outputs.mode != 'skip' &&
+      needs.restore.result != 'success' &&
+      (github.event_name != 'workflow_dispatch' || !inputs.providers_only)
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -72,6 +136,8 @@ jobs:
       contents: write
       pages: write
       id-token: write
+    outputs:
+      publish: ${{ steps.seal_release.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,6 +157,7 @@ jobs:
           python scripts/sync_contracts.py --self-test
           python scripts/roster_freshness.py
           python scripts/verify_current_sync.py --self-test
+          python scripts/test_refresh_cycle.py
           python scripts/enrich_profiles.py --self-test
           python scripts/import_historical_appearances.py --self-test
           python scripts/import_historical_starts.py --self-test
@@ -114,6 +181,7 @@ jobs:
           python scripts/build_cached_site.py
           mkdir -p "$RUNNER_TEMP/refresh"
           cp _site/index.html "$RUNNER_TEMP/registry-before.html"
+          python scripts/verify_current_sync.py --capture-baseline "$RUNNER_TEMP/refresh/cache-baseline.json"
           python scripts/scouting_export.py --summary "$RUNNER_TEMP/refresh/coverage-before.json"
       - name: Refresh approved API-Football data on main
         if: >-
@@ -180,11 +248,12 @@ jobs:
           PITCHAPI_LINEUP_BUDGET: ${{ vars.PITCHAPI_LINEUP_BUDGET || '100' }}
           PITCHAPI_PAUSE: '0.18'
         run: python scripts/refresh_guard.py --provider lineups --report "$RUNNER_TEMP/refresh/lineups.json"
-      - name: Verify fresh player evidence and keep the last valid publication on full failure
+      - name: Verify imported snapshots before building the candidate
         if: env.DAILY_REFRESH == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --output "$RUNNER_TEMP/refresh/refresh_status.json"
-          cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
+          python scripts/verify_current_sync.py --provider-reports "$RUNNER_TEMP/refresh" --baseline-snapshot "$RUNNER_TEMP/refresh/cache-baseline.json" --output "$RUNNER_TEMP/refresh/refresh-draft.json"
       - name: Import observed five-year player market values (archived, non-live)
         run: python scripts/import_market_history.py --download
       - name: Backfill archival player starts by tournament
@@ -211,9 +280,10 @@ jobs:
           cp assets/site.css assets/site.js assets/hidden_gems.css assets/hidden_gems.js assets/account.css assets/account.js assets/site_analytics.js assets/feedback.css assets/feedback.js _site/assets/
           cp assets/bughunt.html _site/bughunt.html
           cp data/live.json data/free_sources.json _site/data/
-          if [ -f data/refresh_status.json ]; then cp data/refresh_status.json _site/data/; fi
           if [ -f data/pl_current.json ]; then cp data/pl_current.json _site/data/; fi
           if [ -f data/commons_photos.json ]; then cp data/commons_photos.json _site/data/; fi
+      - name: Capture the exact candidate before validation
+        run: python scripts/refresh_release.py capture --checked "$RUNNER_TEMP/refresh/checked-candidate.json"
       - name: Verify the candidate roster and match totals
         run: |
           if [ -f "$RUNNER_TEMP/registry-before.html" ]; then
@@ -289,11 +359,34 @@ jobs:
       - name: Capture dated TransferLab forecasts for future transfers
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: python scripts/capture_forecasts.py
+      - name: Seal the validated Pages payload
+        id: seal_release
+        run: |
+          flags=()
+          if [ "$DAILY_REFRESH" = true ]; then flags+=(--require-draft); fi
+          python scripts/refresh_release.py seal "${flags[@]}" --checked "$RUNNER_TEMP/refresh/checked-candidate.json" \
+            --draft "$RUNNER_TEMP/refresh/refresh-draft.json" --baseline-site "$RUNNER_TEMP/registry-before.html" \
+            --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+      - name: Verify the sealed payload before upload
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
+        run: python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+      - name: Save the validated Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && steps.seal_release.outputs.publish == 'true'
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+          retention-days: 7
       - name: Persist the complete verified data update
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        # A metadata-only run must preserve any validated snapshot awaiting Pages.
+        if: >-
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          steps.seal_release.outputs.publish == 'true'
         run: |
           latest=$(git ls-remote origin refs/heads/main | cut -f1)
           test "$latest" = "$(git rev-parse HEAD)"
+          python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/refresh/refresh_status.json"
+          cp "$RUNNER_TEMP/refresh/refresh_status.json" data/refresh_status.json
           git add -u -- data
           if [ -f data/refresh_status.json ]; then git add -- data/refresh_status.json; fi
           if [ -f data/pitchapi.json.gz ]; then git add -- data/pitchapi.json.gz; fi
@@ -325,14 +418,12 @@ jobs:
           name: transferlab-screenshots
           path: smoke_screenshots/
           if-no-files-found: ignore
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main'
-        with:
-          path: _site
-
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: build
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (needs.restore.result == 'success' ||
+       needs.build.result == 'success' && needs.build.outputs.publish == 'true')
+    needs: [build, restore]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -342,3 +433,5 @@ jobs:
       - name: Publish site
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
