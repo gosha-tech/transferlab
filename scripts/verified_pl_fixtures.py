@@ -1,5 +1,6 @@
 """Reconcile Premier League match additions by fixture, not export calendar day."""
 from collections import defaultdict
+from math import isfinite
 from sync_pl import export_time
 from sync_pitchapi import team_norm
 
@@ -48,6 +49,24 @@ class PremierLeagueFixtures:
         # Date-only fallback for older snapshots or an unidentified fixture.
         return day > str(cutoff)[:10]
 
+    def minute_evidence(self, entries, supplements):
+        players = {}
+        for pid, row in entries.items():
+            if str(row.get('pl_code')) != pid or row.get('match_coverage') != 'complete_fixture_logs':
+                continue
+            players[pid] = {
+                'club': pl_team(row.get('team')),
+                'season': row.get('season'),
+                'exported_at': row.get('as_of'),
+                'base_minutes': (row.get('stats') or {}).get('minutes'),
+                'fixture_ids': row.get('fixture_ids') or [],
+                'fixture_minutes': row.get('fixture_minutes'),
+                'supplement_minutes': supplements.get(pid, {}),
+            }
+        fixtures = {fid: [fixture['kickoff'], pl_team(fixture['home']), pl_team(fixture['away'])]
+                    for fid, fixture in self.fixtures.items()}
+        return {'players': players, 'fixtures': fixtures}
+
     def add_official(self, groups, entries, players, today, published_at):
         fixture=self.fixtures[LIVERPOOL_LEEDS]
         day=export_time(fixture['kickoff']).date().isoformat()
@@ -76,3 +95,64 @@ class PremierLeagueFixtures:
                 existing.append((game_id,verified,day))
             added[pid]={'fixture_id':game_id,'as_of':day,'source_url':REPORT}
         return added
+
+
+def positive_minutes(value):
+    return type(value) in (int, float) and isfinite(value) and value > 0
+
+
+def fixture_minute_slice(evidence, pid, season, totals):
+    row = evidence.get('players', {}).get(pid)
+    if not row or row['season'] != season or not row['club'] or not positive_minutes(row['base_minutes']):
+        return None
+    base_ids = set(row['fixture_ids'])
+    supplements = row['supplement_minutes']
+    all_ids = base_ids | supplements.keys()
+    fixtures = evidence['fixtures']
+    if (base_ids & supplements.keys() or len(base_ids) != len(row['fixture_ids'])
+            or len(all_ids) != totals.get('matches') or not all_ids <= fixtures.keys()
+            or any(row['club'] not in fixtures[fid][1:] for fid in supplements)
+            or not all(positive_minutes(value) for value in supplements.values())
+            or row['base_minutes'] + sum(supplements.values()) != totals.get('minutes')):
+        return None
+    try:
+        export = export_time(row['exported_at'])
+        if any(export_time(fixtures[fid][0]) > export for fid in base_ids):
+            return None
+    except ValueError:
+        return None
+    minutes = row['fixture_minutes']
+    if minutes is not None and (
+            minutes.keys() != base_ids or not all(positive_minutes(value) for value in minutes.values())
+            or sum(minutes.values()) != row['base_minutes']):
+        return None
+    return row, base_ids, all_ids, export
+
+
+def verified_minute_handover(before, after, pid, season, old_totals, new_totals):
+    """Explain a minute decrease by replacement of the same verified fixtures."""
+    prior = fixture_minute_slice(before, pid, season, old_totals)
+    current = fixture_minute_slice(after, pid, season, new_totals)
+    if prior is None or current is None:
+        return {}
+    old, old_base, old_games, old_export = prior
+    new, new_base, new_games, new_export = current
+    if (new_export <= old_export or old['club'] != new['club']
+            or not old_games <= new_games or not old_base <= new_base
+            or any(new['club'] not in after['fixtures'][fid][1:] for fid in new_base-old_base)
+            or any(before['fixtures'][fid] != after['fixtures'][fid] for fid in old_games)):
+        return {}
+    minutes = new['fixture_minutes']
+    old_minutes = old['fixture_minutes']
+    if (minutes is None or sum(minutes[fid] for fid in old_base) != old['base_minutes']
+            or old_minutes is not None and any(minutes[fid] != old_minutes[fid] for fid in old_base)):
+        return {}
+    supplements = old['supplement_minutes']
+    if any(new['supplement_minutes'].get(fid) != supplements[fid] for fid in supplements.keys()-new_base):
+        return {}
+    promoted = {fid: [supplements[fid], minutes[fid]] for fid in sorted(supplements.keys() & new_base)}
+    # Permit the observed one-minute counting difference on the same fixture.
+    # Every other decrease remains subject to the published-history guard.
+    if any(previous-current not in (0, 1) for previous, current in promoted.values()):
+        return {}
+    return {fid: pair for fid, pair in promoted.items() if pair[0] != pair[1]}

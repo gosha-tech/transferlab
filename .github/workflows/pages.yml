@@ -217,7 +217,8 @@ jobs:
       - name: Verify the candidate roster and match totals
         run: |
           if [ -f "$RUNNER_TEMP/registry-before.html" ]; then
-            python scripts/refresh_guard.py --verify-site _site/index.html --baseline-site "$RUNNER_TEMP/registry-before.html"
+            python scripts/refresh_guard.py --verify-site _site/index.html --baseline-site "$RUNNER_TEMP/registry-before.html" \
+              --report "$RUNNER_TEMP/refresh/tournament-history.json"
           else
             python scripts/refresh_guard.py --verify-site _site/index.html
           fi

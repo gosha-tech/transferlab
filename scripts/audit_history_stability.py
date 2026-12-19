@@ -9,6 +9,7 @@ from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 import re
+from unittest.mock import patch
 
 from refresh_guard import historical_competition_code, verify_archived_appearances
 from roster_freshness import (MATCH_CLUB_MAX_AGE_DAYS, MATCH_CLUB_SOURCE,
@@ -96,6 +97,7 @@ def replay(seed, start, days):
     output = []
     rebuild_dates = []
     membership_totals = set()
+    metadata_replay_date = None
     for interval in range(1,days+1):
         today = start+timedelta(days=interval)
         players = [dict(p) for p in original['profile_seed']]
@@ -132,6 +134,30 @@ def replay(seed, start, days):
                 raise AssertionError(f'Source rebuild changed index statistics on {today}')
             if fresh['archiveSeedObservations'] != baseline['archiveSeedObservations']:
                 raise AssertionError(f'Source rebuild changed archived identity evidence on {today}')
+            if today == last:
+                free_source = ROOT/'data'/'free_sources.json'
+                read_original = Path.read_text
+                updated_stamp = f'{today.isoformat()}T00:00:00+00:00'
+
+                def advance_free_source_stamp(path, *args, **kwargs):
+                    raw = read_original(path,*args,**kwargs)
+                    if path != free_source:
+                        return raw
+                    payload = json.loads(raw)
+                    payload['last_success_at'] = updated_stamp
+                    return json.dumps(payload)
+
+                revised_evidence = {}
+                with patch.object(Path,'read_text',advance_free_source_stamp):
+                    revised = site_data(embed(seed,as_of=today,audit=revised_evidence))
+                if revised['freeSourceSyncAt'] != updated_stamp or fresh['freeSourceSyncAt'] == updated_stamp:
+                    raise AssertionError('The free source observation timestamp was not advanced')
+                revised_signatures = competition_club_signatures(revised_evidence['fixture_facts'])
+                if (tournament_records(revised['liveTournamentStats'],revised_signatures) != baseline_records
+                        or fixture_fingerprint(revised_evidence['fixture_facts']) != (fixture_digest,fixtures,with_clubs)):
+                    raise AssertionError('Updating only free_sources.last_success_at changed confirmed history')
+                metadata_replay_date = today.isoformat()
+                del revised, revised_evidence
             rebuild_dates.append(today.isoformat())
             del evidence, fresh
             print(f'Full snapshot rebuild passed for {today}',flush=True)
@@ -147,6 +173,7 @@ def replay(seed, start, days):
               'fixture_observations':fixtures,'fixture_observations_with_club':with_clubs,
               'historical_stats_changes':0,'input_sha256':snapshot,
               'different_current_club_counts':len(membership_totals),
+              'free_source_metadata_replay_date':metadata_replay_date,
               'full_rebuild_dates':rebuild_dates,'daily':output}
     return result
 

@@ -110,6 +110,7 @@ def reconcile_fixture_appearances(result,gw_rows):
                 starts is None or int(starts)<=appearances):
             metrics['matches']=appearances
             info['match_coverage']='complete_fixture_logs'
+            info['fixture_minutes']=fixtures
             complete+=1
         else:
             metrics['matches_min']=lower

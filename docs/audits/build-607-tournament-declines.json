@@ -1,0 +1,2510 @@
+{
+  "schema_version": 1,
+  "workflow_number": 607,
+  "run_id": 50275522594,
+  "attempt": 1,
+  "site_commit": "ec6353129e501e7ef71aab33b32b96191cc773f6",
+  "baseline_pitch_snapshot_sha256": "e92b3aa8e5e62ea8a911dd7ddbda4d4c3bd0ff0ee2a9d46f7050f81a224aa0e5",
+  "baseline_epl_cache_sha256": "d7d6ae911c65e080a46eb9e90430e0558a7936422e19e0bb13863331de027a05",
+  "epl_repository": "https://github.com/oladeeayo/pl-catalogue",
+  "before_export": {
+    "commit": "7427e6b18b800db8bca75b1ba0e2c3d2241f357e",
+    "exported_at": "2026-12-12T03:00:46",
+    "sha256": {
+      "manifest.json": "fdfe5fa752bab289135c0ebcfd5b820ce5ae37a7f8245f49933cf7ce9e905de1",
+      "players.csv": "252617e01d6c8aed9c9a30272d423fd12b8a2beaabe46c0ff88b4b2b4da58080",
+      "gws/merged_gw.csv": "f6c01fd656bc7f6580c7a1d81166d12531b6425f90d7c801e519e37d1c16db58",
+      "fixtures.csv": "3310d2d461ff35679be39a40601df35b43ad49a395ca885a825fc0408bb991f8"
+    }
+  },
+  "after_export": {
+    "commit": "c0e0d30419524951be9def0db83aff950bd7cdad",
+    "exported_at": "2026-12-16T11:39:33",
+    "sha256": {
+      "manifest.json": "20f5046bc80dc0691a493ddcbf952d0b19c18a34d5fe9356b283fb096dc68943",
+      "players.csv": "afe238c5999f2763c761d98e540cc7edd84270c6180a80a765f6685f331cfb42",
+      "gws/merged_gw.csv": "22a79033c8ea0c4baf96f2ccceae6b8ef5bf556f6287ecb330b4f5683138af31",
+      "fixtures.csv": "83562f77f056ab0382730e2ef5ec8c34cddd876c7baf205ddb04fb2322c56054"
+    }
+  },
+  "reconstruction": {
+    "castillo": "Original failed guard log and raw fixtures",
+    "epl": "Exact historical EPL exports replayed against the failing commit",
+    "candidate_provider_state": "Other providers held at the failing commit for the EPL replay"
+  },
+  "summary": {
+    "rows": 61,
+    "confirmed_identity_correction": 1,
+    "verified_source_handover": 60,
+    "unexplained_loss": 0,
+    "epl_fixture_count": 10,
+    "epl_players_by_fixture": {
+      "141": 7,
+      "142": 8,
+      "143": 7,
+      "144": 6,
+      "145": 9,
+      "146": 8,
+      "147": 4,
+      "148": 2,
+      "149": 4,
+      "150": 5
+    }
+  },
+  "declines": [
+    {
+      "season": "2025/26",
+      "player_id": "tm-player-662446",
+      "name": "Juan Diego Castillo Reyes",
+      "competition_id": "tm-RU1",
+      "classification": "confirmed_identity_correction",
+      "decreases": {
+        "matches": [
+          5.0,
+          null
+        ],
+        "minutes": [
+          284.0,
+          null
+        ],
+        "goals": [
+          0.0,
+          null
+        ],
+        "assists": [
+          0.0,
+          null
+        ]
+      },
+      "totals_before": {
+        "matches": 5.0,
+        "minutes": 284.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": null,
+      "correct_player_id": "tm-player-660000",
+      "correct_name": "Juan Camilo Castillo Andrade",
+      "archive_totals_retained": {
+        "matches": 9.0,
+        "minutes": 424.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "fixtures": [
+        {
+          "pitch_fixture_id": "m_2xqjca",
+          "played_on": "2025-07-20",
+          "teams": [
+            "Nizhny Novgorod",
+            "FC Krasnodar"
+          ],
+          "pitch_minutes": 84,
+          "independent_match_source": "https://cdn.premierliga.ru/resources/sb_pdf/protocol/RPL_2025-2026_MD01_PNN-KRA_FR_RU.pdf"
+        },
+        {
+          "pitch_fixture_id": "m_2UxUd7",
+          "played_on": "2025-07-25",
+          "teams": [
+            "Krylya Sovetov Samara",
+            "Nizhny Novgorod"
+          ],
+          "pitch_minutes": 90,
+          "independent_match_source": "https://cdn.premierliga.ru/resources/20/15/RPL_2025_2026_MD02_KRS_PNN_FR_RU.pdf"
+        },
+        {
+          "pitch_fixture_id": "m_3lQlDT",
+          "played_on": "2025-08-02",
+          "teams": [
+            "Nizhny Novgorod",
+            "Lokomotiv Moscow"
+          ],
+          "pitch_minutes": 90,
+          "independent_match_source": "https://www.championat.com/football/_russiapl/tournament/6594/players/452417/"
+        },
+        {
+          "pitch_fixture_id": "m_0jBSjB",
+          "played_on": "2026-04-11",
+          "teams": [
+            "Baltika",
+            "Nizhny Novgorod"
+          ],
+          "pitch_minutes": 5,
+          "independent_match_source": "https://www.fc-baltika.ru/news/boevaya_nichya_s_nizhegorodtsami1104/"
+        },
+        {
+          "pitch_fixture_id": "m_0Coa52",
+          "played_on": "2026-04-22",
+          "teams": [
+            "FC Orenburg",
+            "Nizhny Novgorod"
+          ],
+          "pitch_minutes": 15,
+          "independent_match_source": "https://cdn.premierliga.ru/resources/sb_pdf/preview/RPL_2025-2026_MD28_AKH-PNN_PREVIEW.pdf"
+        }
+      ],
+      "identity_proof": [
+        "https://fcnn.ru/news/37612",
+        "https://www.transfermarkt.com/juan-castillo/profil/spieler/662446"
+      ],
+      "independent_season_log": {
+        "url": "https://www.championat.com/football/_russiapl/tournament/6594/players/452417/",
+        "matches": 9,
+        "minutes": 425
+      },
+      "official_league_match_preview": {
+        "url": "https://cdn.premierliga.ru/resources/sb_pdf/preview/RPL_2025-2026_MD29_PNN-CSKA_PREVIEW.pdf#page=8",
+        "matches": 9,
+        "minutes": 469
+      }
+    },
+    {
+      "season": "2026/27",
+      "player_id": "114283",
+      "name": "Jack Grealish",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          680.0,
+          679.0
+        ]
+      },
+      "totals_before": {
+        "matches": 11.0,
+        "minutes": 680.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 11.0,
+        "minutes": 679.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Everton",
+      "old_epl_aggregate_minutes": 617,
+      "new_epl_aggregate_minutes": 679,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0,
+      "retained_previous_club_fixture": {
+        "fixture_id": "8",
+        "minutes": 8,
+        "club": "Manchester City",
+        "played_on": "2026-08-23",
+        "match_log": "https://theanalyst.com/players/4131/jack-grealish/stats",
+        "registration_source": "https://www.premierleague.com/en/news/4705814/everton-confirm-grealish-loan-return"
+      }
+    },
+    {
+      "season": "2026/27",
+      "player_id": "119090",
+      "name": "Leon Goretzka",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          305.0,
+          304.0
+        ]
+      },
+      "totals_before": {
+        "matches": 9.0,
+        "minutes": 305.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 9.0,
+        "minutes": 304.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Aston Villa",
+      "old_epl_aggregate_minutes": 298,
+      "new_epl_aggregate_minutes": 304,
+      "pitch_fixture_minutes": 7,
+      "epl_fixture_minutes": 6,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "122798",
+      "name": "Andrew Robertson",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          943.0,
+          942.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 943.0,
+        "goals": 0.0,
+        "assists": 4.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 942.0,
+        "goals": 0.0,
+        "assists": 4.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Tottenham Hotspur",
+      "old_epl_aggregate_minutes": 872,
+      "new_epl_aggregate_minutes": 942,
+      "pitch_fixture_minutes": 71,
+      "epl_fixture_minutes": 70,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "149484",
+      "name": "Tyrone Mings",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          516.0,
+          515.0
+        ]
+      },
+      "totals_before": {
+        "matches": 7.0,
+        "minutes": 516.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 7.0,
+        "minutes": 515.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Aston Villa",
+      "old_epl_aggregate_minutes": 441,
+      "new_epl_aggregate_minutes": 515,
+      "pitch_fixture_minutes": 75,
+      "epl_fixture_minutes": 74,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "153133",
+      "name": "Alex Iwobi",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1135.0,
+          1134.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1135.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1134.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 1058,
+      "new_epl_aggregate_minutes": 1134,
+      "pitch_fixture_minutes": 77,
+      "epl_fixture_minutes": 76,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "166989",
+      "name": "Youri Tielemans",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1026.0,
+          1025.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 1026.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 1025.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Manchester United",
+      "old_epl_aggregate_minutes": 963,
+      "new_epl_aggregate_minutes": 1025,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "167074",
+      "name": "Kenny Tete",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          512.0,
+          511.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 512.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 511.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 435,
+      "new_epl_aggregate_minutes": 511,
+      "pitch_fixture_minutes": 77,
+      "epl_fixture_minutes": 76,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "169432",
+      "name": "Oli McBurnie",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1205.0,
+          1204.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 1205.0,
+        "goals": 7.0,
+        "assists": 4.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 1204.0,
+        "goals": 7.0,
+        "assists": 4.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Hull City",
+      "old_epl_aggregate_minutes": 1149,
+      "new_epl_aggregate_minutes": 1204,
+      "pitch_fixture_minutes": 56,
+      "epl_fixture_minutes": 55,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "172780",
+      "name": "James Maddison",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          476.0,
+          475.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 476.0,
+        "goals": 3.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 475.0,
+        "goals": 3.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Tottenham Hotspur",
+      "old_epl_aggregate_minutes": 396,
+      "new_epl_aggregate_minutes": 475,
+      "pitch_fixture_minutes": 80,
+      "epl_fixture_minutes": 79,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "173878",
+      "name": "Jay Dasilva",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1094.0,
+          1093.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 1094.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 1093.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Coventry City",
+      "old_epl_aggregate_minutes": 1029,
+      "new_epl_aggregate_minutes": 1093,
+      "pitch_fixture_minutes": 65,
+      "epl_fixture_minutes": 64,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "180974",
+      "name": "Joelinton",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          366.0,
+          365.0
+        ]
+      },
+      "totals_before": {
+        "matches": 6.0,
+        "minutes": 366.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 6.0,
+        "minutes": 365.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "147",
+      "pitch_fixture_id": "m_3jkanD",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Ipswich Town",
+        "away": "Newcastle"
+      },
+      "pitch_club": "Newcastle United",
+      "old_epl_aggregate_minutes": 305,
+      "new_epl_aggregate_minutes": 365,
+      "pitch_fixture_minutes": 61,
+      "epl_fixture_minutes": 60,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "193278",
+      "name": "Lewie Coyle",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          983.0,
+          982.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 983.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 982.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Hull City",
+      "old_epl_aggregate_minutes": 905,
+      "new_epl_aggregate_minutes": 982,
+      "pitch_fixture_minutes": 78,
+      "epl_fixture_minutes": 77,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "201658",
+      "name": "Marcus Tavernier",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1195.0,
+          1194.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1195.0,
+        "goals": 6.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1194.0,
+        "goals": 6.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "AFC Bournemouth",
+      "old_epl_aggregate_minutes": 1123,
+      "new_epl_aggregate_minutes": 1194,
+      "pitch_fixture_minutes": 72,
+      "epl_fixture_minutes": 71,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "201666",
+      "name": "Harvey Barnes",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1322.0,
+          1321.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1322.0,
+        "goals": 6.0,
+        "assists": 3.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1321.0,
+        "goals": 6.0,
+        "assists": 3.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "147",
+      "pitch_fixture_id": "m_3jkanD",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Ipswich Town",
+        "away": "Newcastle"
+      },
+      "pitch_club": "Newcastle United",
+      "old_epl_aggregate_minutes": 1246,
+      "new_epl_aggregate_minutes": 1321,
+      "pitch_fixture_minutes": 76,
+      "epl_fixture_minutes": 75,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "204120",
+      "name": "Olivier Boscagli",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          974.0,
+          973.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 974.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 973.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Brighton & Hove Albion",
+      "old_epl_aggregate_minutes": 893,
+      "new_epl_aggregate_minutes": 973,
+      "pitch_fixture_minutes": 81,
+      "epl_fixture_minutes": 80,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "204968",
+      "name": "Ryan Yates",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          368.0,
+          367.0
+        ]
+      },
+      "totals_before": {
+        "matches": 7.0,
+        "minutes": 368.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 7.0,
+        "minutes": 367.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "150",
+      "pitch_fixture_id": "m_0KIY6O",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Sunderland",
+        "away": "Nott'm Forest"
+      },
+      "pitch_club": "Nottingham Forest",
+      "old_epl_aggregate_minutes": 306,
+      "new_epl_aggregate_minutes": 367,
+      "pitch_fixture_minutes": 62,
+      "epl_fixture_minutes": 61,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "216051",
+      "name": "Diogo Dalot",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1084.0,
+          1083.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1084.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1083.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Manchester United",
+      "old_epl_aggregate_minutes": 997,
+      "new_epl_aggregate_minutes": 1083,
+      "pitch_fixture_minutes": 87,
+      "epl_fixture_minutes": 86,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "216055",
+      "name": "Florentino",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          638.0,
+          637.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 638.0,
+        "goals": 2.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 637.0,
+        "goals": 2.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "147",
+      "pitch_fixture_id": "m_3jkanD",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Ipswich Town",
+        "away": "Newcastle"
+      },
+      "pitch_club": "Ipswich Town",
+      "old_epl_aggregate_minutes": 550,
+      "new_epl_aggregate_minutes": 637,
+      "pitch_fixture_minutes": 88,
+      "epl_fixture_minutes": 87,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "219168",
+      "name": "Alexander Isak",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1154.0,
+          1153.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 1154.0,
+        "goals": 7.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 1153.0,
+        "goals": 7.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "148",
+      "pitch_fixture_id": "m_2VR7KU",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Liverpool",
+        "away": "Leeds"
+      },
+      "pitch_club": "Liverpool",
+      "old_epl_aggregate_minutes": 1074,
+      "new_epl_aggregate_minutes": 1153,
+      "pitch_fixture_minutes": 80,
+      "epl_fixture_minutes": 79,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "219847",
+      "name": "Kai Havertz",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1058.0,
+          1057.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1058.0,
+        "goals": 5.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1057.0,
+        "goals": 5.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "Arsenal",
+      "old_epl_aggregate_minutes": 976,
+      "new_epl_aggregate_minutes": 1057,
+      "pitch_fixture_minutes": 82,
+      "epl_fixture_minutes": 81,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "222683",
+      "name": "Justin Kluivert",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          770.0,
+          769.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 770.0,
+        "goals": 3.0,
+        "assists": 3.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 769.0,
+        "goals": 3.0,
+        "assists": 3.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "AFC Bournemouth",
+      "old_epl_aggregate_minutes": 706,
+      "new_epl_aggregate_minutes": 769,
+      "pitch_fixture_minutes": 64,
+      "epl_fixture_minutes": 63,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "226965",
+      "name": "Victor Torp",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          549.0,
+          548.0
+        ]
+      },
+      "totals_before": {
+        "matches": 11.0,
+        "minutes": 549.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 11.0,
+        "minutes": 548.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Coventry City",
+      "old_epl_aggregate_minutes": 476,
+      "new_epl_aggregate_minutes": 548,
+      "pitch_fixture_minutes": 73,
+      "epl_fixture_minutes": 72,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "231416",
+      "name": "Ferdi Kadıoğlu",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          830.0,
+          829.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 830.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 829.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Brighton & Hove Albion",
+      "old_epl_aggregate_minutes": 750,
+      "new_epl_aggregate_minutes": 829,
+      "pitch_fixture_minutes": 80,
+      "epl_fixture_minutes": 79,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "232351",
+      "name": "Ryan Giles",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          935.0,
+          934.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 935.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 934.0,
+        "goals": 0.0,
+        "assists": 2.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Hull City",
+      "old_epl_aggregate_minutes": 867,
+      "new_epl_aggregate_minutes": 934,
+      "pitch_fixture_minutes": 68,
+      "epl_fixture_minutes": 67,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "232653",
+      "name": "Jacob Ramsey",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          456.0,
+          455.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 456.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 455.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "147",
+      "pitch_fixture_id": "m_3jkanD",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Ipswich Town",
+        "away": "Newcastle"
+      },
+      "pitch_club": "Newcastle United",
+      "old_epl_aggregate_minutes": 368,
+      "new_epl_aggregate_minutes": 455,
+      "pitch_fixture_minutes": 88,
+      "epl_fixture_minutes": 87,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "242313",
+      "name": "Oscar Mingueza",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          393.0,
+          392.0
+        ]
+      },
+      "totals_before": {
+        "matches": 7.0,
+        "minutes": 393.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 7.0,
+        "minutes": 392.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Crystal Palace",
+      "old_epl_aggregate_minutes": 321,
+      "new_epl_aggregate_minutes": 392,
+      "pitch_fixture_minutes": 72,
+      "epl_fixture_minutes": 71,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "243951",
+      "name": "Sorba Thomas",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          621.0,
+          620.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 621.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 620.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Hull City",
+      "old_epl_aggregate_minutes": 552,
+      "new_epl_aggregate_minutes": 620,
+      "pitch_fixture_minutes": 69,
+      "epl_fixture_minutes": 68,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "244860",
+      "name": "Hayden Hackney",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          490.0,
+          489.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 490.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 489.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Everton",
+      "old_epl_aggregate_minutes": 427,
+      "new_epl_aggregate_minutes": 489,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "246301",
+      "name": "Jorge Cuenca",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          157.0,
+          156.0
+        ]
+      },
+      "totals_before": {
+        "matches": 2.0,
+        "minutes": 157.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 2.0,
+        "minutes": 156.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 90,
+      "new_epl_aggregate_minutes": 156,
+      "pitch_fixture_minutes": 67,
+      "epl_fixture_minutes": 66,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "248857",
+      "name": "Noni Madueke",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          816.0,
+          815.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 816.0,
+        "goals": 2.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 815.0,
+        "goals": 2.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "Arsenal",
+      "old_epl_aggregate_minutes": 744,
+      "new_epl_aggregate_minutes": 815,
+      "pitch_fixture_minutes": 72,
+      "epl_fixture_minutes": 71,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "249231",
+      "name": "Keane Lewis-Potter",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1156.0,
+          1155.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1156.0,
+        "goals": 5.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1155.0,
+        "goals": 5.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Brentford",
+      "old_epl_aggregate_minutes": 1080,
+      "new_epl_aggregate_minutes": 1155,
+      "pitch_fixture_minutes": 76,
+      "epl_fixture_minutes": 75,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "439509",
+      "name": "Christos Tzolis",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          683.0,
+          682.0
+        ]
+      },
+      "totals_before": {
+        "matches": 11.0,
+        "minutes": 683.0,
+        "goals": 0.0,
+        "assists": 3.0
+      },
+      "totals_after": {
+        "matches": 11.0,
+        "minutes": 682.0,
+        "goals": 0.0,
+        "assists": 4.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "Arsenal",
+      "old_epl_aggregate_minutes": 601,
+      "new_epl_aggregate_minutes": 682,
+      "pitch_fixture_minutes": 82,
+      "epl_fixture_minutes": 81,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "440089",
+      "name": "Mikkel Damsgaard",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          772.0,
+          771.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 772.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 771.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Brentford",
+      "old_epl_aggregate_minutes": 685,
+      "new_epl_aggregate_minutes": 771,
+      "pitch_fixture_minutes": 87,
+      "epl_fixture_minutes": 86,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "456512",
+      "name": "Dan Ndoye",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          805.0,
+          804.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 805.0,
+        "goals": 3.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 804.0,
+        "goals": 3.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "150",
+      "pitch_fixture_id": "m_0KIY6O",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Sunderland",
+        "away": "Nott'm Forest"
+      },
+      "pitch_club": "Nottingham Forest",
+      "old_epl_aggregate_minutes": 735,
+      "new_epl_aggregate_minutes": 804,
+      "pitch_fixture_minutes": 70,
+      "epl_fixture_minutes": 69,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "463034",
+      "name": "Liam Delap",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          994.0,
+          993.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 994.0,
+        "goals": 4.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 993.0,
+        "goals": 4.0,
+        "assists": 2.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "150",
+      "pitch_fixture_id": "m_0KIY6O",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Sunderland",
+        "away": "Nott'm Forest"
+      },
+      "pitch_club": "Nottingham Forest",
+      "old_epl_aggregate_minutes": 910,
+      "new_epl_aggregate_minutes": 993,
+      "pitch_fixture_minutes": 84,
+      "epl_fixture_minutes": 83,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "463210",
+      "name": "Shea Charles",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1148.0,
+          1147.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1148.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1147.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 1081,
+      "new_epl_aggregate_minutes": 1147,
+      "pitch_fixture_minutes": 67,
+      "epl_fixture_minutes": 66,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "466075",
+      "name": "Riccardo Calafiori",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1033.0,
+          1032.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 1033.0,
+        "goals": 1.0,
+        "assists": 2.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 1032.0,
+        "goals": 1.0,
+        "assists": 3.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "Arsenal",
+      "old_epl_aggregate_minutes": 962,
+      "new_epl_aggregate_minutes": 1032,
+      "pitch_fixture_minutes": 71,
+      "epl_fixture_minutes": 70,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "486672",
+      "name": "Moisés Caicedo",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          807.0,
+          806.0
+        ]
+      },
+      "totals_before": {
+        "matches": 11.0,
+        "minutes": 807.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 11.0,
+        "minutes": 806.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "149",
+      "pitch_fixture_id": "m_0chCVz",
+      "fixture": {
+        "kickoff": "2026-12-12T17:30:00+00:00",
+        "home": "Man City",
+        "away": "Chelsea"
+      },
+      "pitch_club": "Chelsea",
+      "old_epl_aggregate_minutes": 731,
+      "new_epl_aggregate_minutes": 806,
+      "pitch_fixture_minutes": 76,
+      "epl_fixture_minutes": 75,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "501459",
+      "name": "Tatsuhiro Sakamoto",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          804.0,
+          803.0
+        ]
+      },
+      "totals_before": {
+        "matches": 11.0,
+        "minutes": 804.0,
+        "goals": 2.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 11.0,
+        "minutes": 803.0,
+        "goals": 2.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Coventry City",
+      "old_epl_aggregate_minutes": 731,
+      "new_epl_aggregate_minutes": 803,
+      "pitch_fixture_minutes": 73,
+      "epl_fixture_minutes": 72,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "50175",
+      "name": "Danny Welbeck",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          311.0,
+          310.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 311.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 310.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "149",
+      "pitch_fixture_id": "m_0chCVz",
+      "fixture": {
+        "kickoff": "2026-12-12T17:30:00+00:00",
+        "home": "Man City",
+        "away": "Chelsea"
+      },
+      "pitch_club": "Chelsea",
+      "old_epl_aggregate_minutes": 271,
+      "new_epl_aggregate_minutes": 310,
+      "pitch_fixture_minutes": 40,
+      "epl_fixture_minutes": 39,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "513466",
+      "name": "Merlin Röhl",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          924.0,
+          923.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 924.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 923.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Everton",
+      "old_epl_aggregate_minutes": 836,
+      "new_epl_aggregate_minutes": 923,
+      "pitch_fixture_minutes": 88,
+      "epl_fixture_minutes": 87,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "532529",
+      "name": "Jack Hinshelwood",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          343.0,
+          342.0
+        ]
+      },
+      "totals_before": {
+        "matches": 9.0,
+        "minutes": 343.0,
+        "goals": 3.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 9.0,
+        "minutes": 342.0,
+        "goals": 3.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Brighton & Hove Albion",
+      "old_epl_aggregate_minutes": 270,
+      "new_epl_aggregate_minutes": 342,
+      "pitch_fixture_minutes": 73,
+      "epl_fixture_minutes": 72,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "532605",
+      "name": "Andrey Santos",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          507.0,
+          506.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 507.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 506.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Manchester United",
+      "old_epl_aggregate_minutes": 435,
+      "new_epl_aggregate_minutes": 506,
+      "pitch_fixture_minutes": 72,
+      "epl_fixture_minutes": 71,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "533463",
+      "name": "Dango Ouattara",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          832.0,
+          831.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 832.0,
+        "goals": 2.0,
+        "assists": 4.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 831.0,
+        "goals": 2.0,
+        "assists": 5.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Brentford",
+      "old_epl_aggregate_minutes": 771,
+      "new_epl_aggregate_minutes": 831,
+      "pitch_fixture_minutes": 61,
+      "epl_fixture_minutes": 60,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "533646",
+      "name": "Darío Osorio",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          235.0,
+          234.0
+        ]
+      },
+      "totals_before": {
+        "matches": 8.0,
+        "minutes": 235.0,
+        "goals": 0.0,
+        "assists": 5.0
+      },
+      "totals_after": {
+        "matches": 8.0,
+        "minutes": 234.0,
+        "goals": 0.0,
+        "assists": 5.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Crystal Palace",
+      "old_epl_aggregate_minutes": 158,
+      "new_epl_aggregate_minutes": 234,
+      "pitch_fixture_minutes": 77,
+      "epl_fixture_minutes": 76,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "536661",
+      "name": "Nilson Angulo",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          668.0,
+          667.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 668.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 667.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "150",
+      "pitch_fixture_id": "m_0KIY6O",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Sunderland",
+        "away": "Nott'm Forest"
+      },
+      "pitch_club": "Sunderland",
+      "old_epl_aggregate_minutes": 591,
+      "new_epl_aggregate_minutes": 667,
+      "pitch_fixture_minutes": 77,
+      "epl_fixture_minutes": 76,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "54469",
+      "name": "Adam Smith",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1233.0,
+          1232.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1233.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1232.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "141",
+      "pitch_fixture_id": "m_1f2vOY",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Arsenal",
+        "away": "Bournemouth"
+      },
+      "pitch_club": "AFC Bournemouth",
+      "old_epl_aggregate_minutes": 1169,
+      "new_epl_aggregate_minutes": 1232,
+      "pitch_fixture_minutes": 64,
+      "epl_fixture_minutes": 63,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "547701",
+      "name": "Archie Gray",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          974.0,
+          973.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 974.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 973.0,
+        "goals": 1.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Tottenham Hotspur",
+      "old_epl_aggregate_minutes": 894,
+      "new_epl_aggregate_minutes": 973,
+      "pitch_fixture_minutes": 80,
+      "epl_fixture_minutes": 79,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "549912",
+      "name": "Chemsdine Talbi",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          502.0,
+          501.0
+        ]
+      },
+      "totals_before": {
+        "matches": 9.0,
+        "minutes": 502.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 9.0,
+        "minutes": 501.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "150",
+      "pitch_fixture_id": "m_0KIY6O",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Sunderland",
+        "away": "Nott'm Forest"
+      },
+      "pitch_club": "Sunderland",
+      "old_epl_aggregate_minutes": 462,
+      "new_epl_aggregate_minutes": 501,
+      "pitch_fixture_minutes": 40,
+      "epl_fixture_minutes": 39,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "551499",
+      "name": "Victor Munoz",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          719.0,
+          718.0
+        ]
+      },
+      "totals_before": {
+        "matches": 14.0,
+        "minutes": 719.0,
+        "goals": 3.0,
+        "assists": 2.0
+      },
+      "totals_after": {
+        "matches": 14.0,
+        "minutes": 718.0,
+        "goals": 3.0,
+        "assists": 2.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "148",
+      "pitch_fixture_id": "m_2VR7KU",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Liverpool",
+        "away": "Leeds"
+      },
+      "pitch_club": "Liverpool",
+      "old_epl_aggregate_minutes": 656,
+      "new_epl_aggregate_minutes": 718,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "560552",
+      "name": "Kevin",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          228.0,
+          227.0
+        ]
+      },
+      "totals_before": {
+        "matches": 7.0,
+        "minutes": 228.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 7.0,
+        "minutes": 227.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 151,
+      "new_epl_aggregate_minutes": 227,
+      "pitch_fixture_minutes": 77,
+      "epl_fixture_minutes": 76,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "571779",
+      "name": "César Palacios",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          434.0,
+          433.0
+        ]
+      },
+      "totals_before": {
+        "matches": 13.0,
+        "minutes": 434.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 13.0,
+        "minutes": 433.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "145",
+      "pitch_fixture_id": "m_4XztkO",
+      "fixture": {
+        "kickoff": "2026-12-12T15:00:00+00:00",
+        "home": "Fulham",
+        "away": "Brentford"
+      },
+      "pitch_club": "Fulham",
+      "old_epl_aggregate_minutes": 382,
+      "new_epl_aggregate_minutes": 433,
+      "pitch_fixture_minutes": 52,
+      "epl_fixture_minutes": 51,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "586309",
+      "name": "Thierno Barry",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          1243.0,
+          1242.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 1243.0,
+        "goals": 7.0,
+        "assists": 2.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 1242.0,
+        "goals": 7.0,
+        "assists": 2.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Everton",
+      "old_epl_aggregate_minutes": 1180,
+      "new_epl_aggregate_minutes": 1242,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "606745",
+      "name": "Ayden Heaven",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          341.0,
+          340.0
+        ]
+      },
+      "totals_before": {
+        "matches": 8.0,
+        "minutes": 341.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 8.0,
+        "minutes": 340.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "144",
+      "pitch_fixture_id": "m_19lbOW",
+      "fixture": {
+        "kickoff": "2026-12-13T19:00:00+00:00",
+        "home": "Crystal Palace",
+        "away": "Man Utd"
+      },
+      "pitch_club": "Manchester United",
+      "old_epl_aggregate_minutes": 278,
+      "new_epl_aggregate_minutes": 340,
+      "pitch_fixture_minutes": 63,
+      "epl_fixture_minutes": 62,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "611917",
+      "name": "Luca Williams-Barnett",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          341.0,
+          340.0
+        ]
+      },
+      "totals_before": {
+        "matches": 7.0,
+        "minutes": 341.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 7.0,
+        "minutes": 340.0,
+        "goals": 1.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "146",
+      "pitch_fixture_id": "m_1AVQBI",
+      "fixture": {
+        "kickoff": "2026-12-14T20:00:00+00:00",
+        "home": "Hull City",
+        "away": "Spurs"
+      },
+      "pitch_club": "Tottenham Hotspur",
+      "old_epl_aggregate_minutes": 269,
+      "new_epl_aggregate_minutes": 340,
+      "pitch_fixture_minutes": 72,
+      "epl_fixture_minutes": 71,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "614071",
+      "name": "Johan Manzambi",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          795.0,
+          794.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 795.0,
+        "goals": 3.0,
+        "assists": 5.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 794.0,
+        "goals": 3.0,
+        "assists": 5.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Aston Villa",
+      "old_epl_aggregate_minutes": 739,
+      "new_epl_aggregate_minutes": 794,
+      "pitch_fixture_minutes": 56,
+      "epl_fixture_minutes": 55,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "620109",
+      "name": "Marco Palestra",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          331.0,
+          330.0
+        ]
+      },
+      "totals_before": {
+        "matches": 8.0,
+        "minutes": 331.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "totals_after": {
+        "matches": 8.0,
+        "minutes": 330.0,
+        "goals": 0.0,
+        "assists": 0.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "149",
+      "pitch_fixture_id": "m_0chCVz",
+      "fixture": {
+        "kickoff": "2026-12-12T17:30:00+00:00",
+        "home": "Man City",
+        "away": "Chelsea"
+      },
+      "pitch_club": "Chelsea",
+      "old_epl_aggregate_minutes": 255,
+      "new_epl_aggregate_minutes": 330,
+      "pitch_fixture_minutes": 76,
+      "epl_fixture_minutes": 75,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "637238",
+      "name": "Ayyoub Bouaddi",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          557.0,
+          556.0
+        ]
+      },
+      "totals_before": {
+        "matches": 10.0,
+        "minutes": 557.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "totals_after": {
+        "matches": 10.0,
+        "minutes": 556.0,
+        "goals": 0.0,
+        "assists": 1.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "149",
+      "pitch_fixture_id": "m_0chCVz",
+      "fixture": {
+        "kickoff": "2026-12-12T17:30:00+00:00",
+        "home": "Man City",
+        "away": "Chelsea"
+      },
+      "pitch_club": "Manchester City",
+      "old_epl_aggregate_minutes": 475,
+      "new_epl_aggregate_minutes": 556,
+      "pitch_fixture_minutes": 82,
+      "epl_fixture_minutes": 81,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "638987",
+      "name": "Ibrahim Mbaye",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          321.0,
+          320.0
+        ]
+      },
+      "totals_before": {
+        "matches": 12.0,
+        "minutes": 321.0,
+        "goals": 1.0,
+        "assists": 2.0
+      },
+      "totals_after": {
+        "matches": 12.0,
+        "minutes": 320.0,
+        "goals": 1.0,
+        "assists": 2.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "143",
+      "pitch_fixture_id": "m_3IC4zT",
+      "fixture": {
+        "kickoff": "2026-12-13T16:30:00+00:00",
+        "home": "Coventry City",
+        "away": "Aston Villa"
+      },
+      "pitch_club": "Aston Villa",
+      "old_epl_aggregate_minutes": 246,
+      "new_epl_aggregate_minutes": 320,
+      "pitch_fixture_minutes": 75,
+      "epl_fixture_minutes": 74,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    },
+    {
+      "season": "2026/27",
+      "player_id": "647850",
+      "name": "Charalampos Kostoulas",
+      "competition_id": "tm-GB1",
+      "decreases": {
+        "minutes": [
+          916.0,
+          915.0
+        ]
+      },
+      "totals_before": {
+        "matches": 15.0,
+        "minutes": 916.0,
+        "goals": 4.0,
+        "assists": 4.0
+      },
+      "totals_after": {
+        "matches": 15.0,
+        "minutes": 915.0,
+        "goals": 4.0,
+        "assists": 4.0
+      },
+      "classification": "verified_source_handover",
+      "epl_fixture_id": "142",
+      "pitch_fixture_id": "m_3WqHta",
+      "fixture": {
+        "kickoff": "2026-12-13T14:00:00+00:00",
+        "home": "Brighton",
+        "away": "Everton"
+      },
+      "pitch_club": "Brighton & Hove Albion",
+      "old_epl_aggregate_minutes": 843,
+      "new_epl_aggregate_minutes": 915,
+      "pitch_fixture_minutes": 73,
+      "epl_fixture_minutes": 72,
+      "retained_epl_fixtures_with_changed_minutes": 0,
+      "removed_epl_fixtures": 0
+    }
+  ]
+}

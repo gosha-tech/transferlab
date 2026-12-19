@@ -304,6 +304,11 @@ def test_dot_snapshot(site):
     print('Archived source totals retained:',verify_archived_appearances(root))
     retained=index_tournament_history(root)
     fields=('matches','minutes','goals','assists')
+    assert ('2025/26','tm-player-662446','tm-RU1') not in retained
+    castillo=retained['2025/26','tm-player-660000','tm-RU1']
+    assert tuple(castillo.get(field) for field in fields)==(9,424,0,0),castillo
+    goalkeeper=retained['2025/26','tm-player-662446','tm-PO1']
+    assert tuple(goalkeeper.get(field) for field in fields)==(15,1350,0,0),goalkeeper
     for pid,code,expected in (
         ('tm-player-1317563','tm-RU1',(7,308,0,0)),
         ('tm-player-1367276','tm-PO1',(2,36,0,0)),
@@ -325,6 +330,7 @@ def test_dot_snapshot(site):
         ('fbref2526-vasilije-adzic','tm-IT1',(9,447,3,1)),
         ('seed-0089','tm-TR1',(8,447,2,0)),
         ('seed-0089','tm-CL',(3,144,0,1)),
+        ('seed-0120','tm-IT1',(5,105,1,0)),
         ('tm-player-528652','tm-NL1',(1,22,0,0)),
         ('tm-player-782935','tm-TR1',(1,90,0,0)),
         ('tm-player-118302','pitch-l_4MPd7x',(3,247,1,0)),
@@ -605,7 +611,7 @@ def main():
                 'as_of':'2026-11-10T10:00:00','stats':{'minutes':200,'starts':2,'goals':2,'assists':1}}}
         }),encoding='utf-8')
         (root/'data'/'pitchapi.json').write_text(json.dumps({
-            'key_configured':True,'updated_at':'2026-11-17T19:00:00Z',
+            'key_configured':True,'updated_at':'2026-11-22T19:00:00Z',
             'matches':{
                 'm_B9cD4e':{'id':'m_B9cD4e','date':'2026-11-15',
                   'season':'2026/27','league':'Premier League','league_id':'l_PL1',

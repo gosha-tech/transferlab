@@ -390,17 +390,11 @@ def load_historical_appearances(players):
     return historical
 
 
-def observation_day(*stamps):
-    """Record-date boundary for the match and aggregate evidence in this build."""
-    days=[]
-    for stamp in stamps:
-        try:
-            days.append(dt.date.fromisoformat(str(stamp or '')[:10]))
-        except ValueError:
-            continue
-    if not days:
-        raise ValueError('Tournament data has no recorded observation date')
-    return max(days)
+def observation_day(stamp):
+    try:
+        return dt.date.fromisoformat(str(stamp or '')[:10])
+    except ValueError:
+        return None
 
 
 def confirmed_tournament_row(row):
@@ -504,17 +498,29 @@ def embed(html, *, as_of=None, audit=None):
     club_evidence_day=as_of or dt.date.today()
     confirmed_path=ROOT/'data'/'verified_competition_totals.json'
     confirmed=json.loads(confirmed_path.read_text(encoding='utf-8')) if confirmed_path.exists() else {}
-    history_day=observation_day(pitch.get('updated_at'),pl.get('published_at'),asa.get('updated_at'),
-                                snapshot.get('updated_at'),free.get('last_success_at'),confirmed.get('as_of'),
-                                historical.get('as_of'))
-    if history_day>club_evidence_day:
+    pitch_observed=observation_day(pitch.get('updated_at'))
+    pl_observed=observation_day(pl.get('published_at'))
+    recorded_sources=(pitch_observed,pl_observed,observation_day(asa.get('updated_at')),
+                      observation_day(snapshot.get('updated_at')),observation_day(confirmed.get('as_of')),
+                      observation_day(historical.get('as_of')))
+    if any(day and day>club_evidence_day for day in recorded_sources):
         raise ValueError('Tournament source observation is after the build date')
-    divisions=club_season_divisions(pitch.get('matches') or {},history_day)
+    pitch_cutoff=pitch_observed or club_evidence_day
+    divisions=club_season_divisions(pitch.get('matches') or {},pitch_cutoff)
     registrations,_=player_registrations(original,pl_rows,config,pl_fixture_rows)
     approved_matches,club_changes,dated_prior,identity_audit,_=reconcile_pitch(
-        pitch,original,pl_rows,config,history_day,pl_fixture_rows,divisions)
+        pitch,original,pl_rows,config,pitch_cutoff,pl_fixture_rows,divisions)
     pitch={**pitch,'matches':approved_matches}
     corroborated_appearances=corroborated_club_appearances(approved_matches)
+    # Use the dates of admitted appearances for historical club eligibility.
+    # Provider poll timestamps can advance without adding any playing evidence.
+    history_day=max((dt.date.fromisoformat(match['date'][:10]) for match in approved_matches.values()
+                     if any(positive_appearance(row) for row in match['players'])),
+                    default=observation_day(historical.get('as_of')) or pitch_cutoff)
+    asa_days=(observation_day(row.get('last_match_date'))
+              for season in (asa.get('seasons') or {}).values()
+              for row in (season.get('players') or {}).values())
+    asa_history_day=max((day for day in asa_days if day and day<=club_evidence_day),default=None)
     root['pitchIdentityAudit']=identity_audit
     root['tournamentEvidenceAsOf']=history_day.isoformat()
     # Historical joins use the club and identity evidence recorded with the
@@ -522,7 +528,8 @@ def embed(html, *, as_of=None, audit=None):
     history_players=[dict(player) for player in original]
     apply_verified(history_players,approved_matches,config,history_day,registrations,club_changes,divisions)
     apply_club_divisions(history_players,divisions,history_day)
-    attach_asa_evidence(history_players,asa,history_day)
+    if asa_history_day:
+        attach_asa_evidence(history_players,asa,asa_history_day)
     history_by_id={str(player['id']):player for player in history_players}
     if audit is not None:
         audit.update(profile_seed=[dict(player) for player in original], match_cache=approved_matches,
@@ -606,7 +613,7 @@ def embed(html, *, as_of=None, audit=None):
                      and len(days)==len(row.get('fixture_ids') or ()))
         move=club_changes.get(pid)
         if move and move['from_league']=='Premier League' and team_norm(move['from_club'])==team_norm(row['team']):
-            if (fully_dated or club_move_active(move,history_day.isoformat())) and all(
+            if (fully_dated or pl_observed and club_move_active(move,pl_observed.isoformat())) and all(
                     day<move['starts_on'] for day in days):
                 prior_pl[pid]=move['source']
         elif fully_dated:
@@ -666,6 +673,7 @@ def embed(html, *, as_of=None, audit=None):
         by_season.setdefault(season,{}).setdefault(pid,[]).append(entry)
     # Current 2026/27 EPL stats. Never override the same season and competition
     # from an authenticated API. The pl-catalogue export timestamp is visible.
+    pl_aggregate_rows={}
     for pid,entry in pl_rows.items():
         if not isinstance(entry,dict):continue
         if not any(str(p.get('id'))==str(pid) for p in original):continue
@@ -673,6 +681,7 @@ def embed(html, *, as_of=None, audit=None):
         if not any(measured(games.get(key)) for key in ('minutes','goals','assists')):continue
         cur=by_season.setdefault('2026/27',{}).setdefault(str(pid),[])
         if not any(str(x.get('id'))=='39' for x in cur):
+            pl_aggregate_rows[pid]=entry
             cur.append({'id':39,'name':'Premier League','source':'pl_catalogue',
                         'as_of':entry.get('as_of'),'is_complete':True,
                         'reported_clubs':[entry['team']] if entry.get('team') else [],
@@ -704,7 +713,7 @@ def embed(html, *, as_of=None, audit=None):
         except ValueError:
             rejected_fixture_dates+=1
             continue
-        if match_day>history_day:
+        if match_day>pitch_cutoff:
             rejected_fixture_dates+=1
             continue
         if match.get('league') in LEAGUE_NAMES and not domestic_season_contains_day(season,match_day):
@@ -784,9 +793,10 @@ def embed(html, *, as_of=None, audit=None):
     recovered_rpl=Counter(profiles=0,appearances=0)
     recovered_domestic=defaultdict(lambda:defaultdict(Counter))
     rejected_starts=defaultdict(Counter)
-    official_pl=pl_fixtures.add_official(pitch_groups,pl_rows,verified_players,history_day,
+    official_pl=pl_fixtures.add_official(pitch_groups,pl_rows,verified_players,club_evidence_day,
                                         pl.get('published_at'))
     root['verifiedPremierLeagueFixtureCoverage']=official_pl
+    pl_supplements={}
     for (season,pid,ident),data in pitch_groups.items():
         cur=by_season.setdefault(season,{}).setdefault(pid,[])
         overlapping=next((row for row in cur if str(row.get('id'))==ident
@@ -805,10 +815,14 @@ def embed(html, *, as_of=None, audit=None):
                 prior=prior_domestic_appearances(data,candidates)
         if prior:
             data=[*data,*prior]
-        observed={} if audit is not None else None
+        pl_supplement=season=='2026/27' and ident=='39' and pid in pl_aggregate_rows
+        observed={} if audit is not None or pl_supplement else None
         totals,metric_coverage,metric_minute_coverage,last_game,invalid_starts,finishing=pitch_totals(
             data,recorded_matches=observed)
-        if observed:
+        if pl_supplement:
+            pl_supplements[pid]={mid.removeprefix('pl:'):stats.get('minutes')
+                                 for mid,(stats,_) in observed.items()}
+        if audit is not None and observed:
             observations={}
             for game,(stats,played) in observed.items():
                 club=match_clubs.get((pid,game))
@@ -900,6 +914,7 @@ def embed(html, *, as_of=None, audit=None):
             for mid,_,_ in prior:
                 timings.pop((pid,mid),None)
         cur.append(record)
+    root['plMinuteEvidence']=pl_fixtures.minute_evidence(pl_aggregate_rows,pl_supplements)
     root['pitchRecoveredPriorRplAppearances']=dict(recovered_rpl)
     root['pitchPriorRplCountsByProfile']=True
     root['pitchRecoveredPriorDomesticAppearances']={
