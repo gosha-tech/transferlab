@@ -5,26 +5,26 @@
   "attempt": 1,
   "site_commit": "ec6353129e501e7ef71aab33b32b96191cc773f6",
   "baseline_pitch_snapshot_sha256": "e92b3aa8e5e62ea8a911dd7ddbda4d4c3bd0ff0ee2a9d46f7050f81a224aa0e5",
-  "baseline_epl_cache_sha256": "d7d6ae911c65e080a46eb9e90430e0558a7936422e19e0bb13863331de027a05",
+  "baseline_epl_cache_sha256": "9c55fbfe9ffee9b2ad3240064f72b34de2130b10b1663eb853a45f3e94cf56eb",
   "epl_repository": "https://github.com/oladeeayo/pl-catalogue",
   "before_export": {
     "commit": "7427e6b18b800db8bca75b1ba0e2c3d2241f357e",
     "exported_at": "2026-12-12T03:00:46",
     "sha256": {
-      "manifest.json": "fdfe5fa752bab289135c0ebcfd5b820ce5ae37a7f8245f49933cf7ce9e905de1",
-      "players.csv": "252617e01d6c8aed9c9a30272d423fd12b8a2beaabe46c0ff88b4b2b4da58080",
-      "gws/merged_gw.csv": "f6c01fd656bc7f6580c7a1d81166d12531b6425f90d7c801e519e37d1c16db58",
-      "fixtures.csv": "3310d2d461ff35679be39a40601df35b43ad49a395ca885a825fc0408bb991f8"
+      "manifest.json": "12014300f727392326dddf2e6692c6778829b65a00002b3fcdd65d62552a4a4d",
+      "players.csv": "4427f1783183fc8d06edd458cdc6dd4f468f30d489b091d148813ddbbb78e315",
+      "gws/merged_gw.csv": "b9e061a7c2e1d10bf34b4a1725ede114581f1808b41a17e14c441dc37d86b595",
+      "fixtures.csv": "1c80083db1854dcbfedb0b29624e35ed8abea84a90f654e3b18a6fada967306b"
     }
   },
   "after_export": {
     "commit": "c0e0d30419524951be9def0db83aff950bd7cdad",
     "exported_at": "2026-12-16T11:39:33",
     "sha256": {
-      "manifest.json": "20f5046bc80dc0691a493ddcbf952d0b19c18a34d5fe9356b283fb096dc68943",
-      "players.csv": "afe238c5999f2763c761d98e540cc7edd84270c6180a80a765f6685f331cfb42",
-      "gws/merged_gw.csv": "22a79033c8ea0c4baf96f2ccceae6b8ef5bf556f6287ecb330b4f5683138af31",
-      "fixtures.csv": "83562f77f056ab0382730e2ef5ec8c34cddd876c7baf205ddb04fb2322c56054"
+      "manifest.json": "85e2dbea4b134a65dc9be017ec4121339e98a39382f33cee7831198a253ac3bd",
+      "players.csv": "5fc63e34dac3bad99e77a12b80b7d95c657a157bd00118906b8f8c43ee097ae1",
+      "gws/merged_gw.csv": "8a051539137d3045cbae3103bfd3d0a1d48a4f79157ffbb3c5405c4120b8f5fb",
+      "fixtures.csv": "ce9b8dd7051387159fef2a0cdc83a88e6a367dbb074131a98acb67657f82cf06"
     }
   },
   "reconstruction": {
