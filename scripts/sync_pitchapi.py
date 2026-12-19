@@ -355,6 +355,7 @@ REJECTED_PLAYER_LINKS = {
     ('p_09rYFN', 'tm-player-814306'),  # Tijuana Mexican player / Baník's Colombian Pablo Ortiz
     ('p_0IGUYL', 'tm-player-908936'),  # Rio Ave 1998 / Gil Vicente 2001 Zé Carlos
     ('p_1teYIk', 'tm-player-911985'),  # Annecy midfielder / Charleroi goalkeeper Mohamed Koné
+    ('p_44pzOW', 'tm-player-662446'),  # Pari NN's Juan Camilo Castillo / Vitória's Juan Diego Castillo
 }
 
 
@@ -930,6 +931,14 @@ def test():
     corrected=normalize_snapshot({'matches':{'m_a12345':match}})
     assert corrected['matches']['m_a12345']['players']==[good]
     assert match['players']==[good,bad]
+    wrong_castillo={'pitch_id':'p_44pzOW','player_id':'tm-player-662446',
+                    'team':'Nizhny Novgorod','stats':{'minutes':84}}
+    right_castillo={**wrong_castillo,'player_id':'tm-player-660000'}
+    castillo_fixture={'league':'Russian Premier League','season':'2025/26',
+                      'players':[wrong_castillo,right_castillo]}
+    observations={'matches':{'m_2xqjca':castillo_fixture}}
+    assert normalize_snapshot(observations)['matches']['m_2xqjca']['players']==[right_castillo]
+    assert castillo_fixture['players']==[wrong_castillo,right_castillo]
     row={'player':{'id':bad['pitch_id'],'name':miami['name']},'team_id':'t_sporting',
          'stats':[{'stats':{'minutes':{'key':'minutes_played','stat':{'value':90}}}}]}
     clubs={'t_sporting':sporting['team']}

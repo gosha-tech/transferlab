@@ -16,6 +16,31 @@
     }
   },
   "verified_match_club_changes": {
+    "seed-0120": {
+      "birth": "1997-06-21", "from_club": "Roma", "from_league": "Serie A",
+      "to_club": "Bologna", "to_league": "Serie A", "starts_on": "2026-07-30",
+      "parent_club": "Roma", "through": "2027-06-30",
+      "source": "https://www.bolognafc.it/en/artem-dovbyk-joins-bologna/"
+    },
+    "tm-player-782935": {
+      "birth": "2001-07-07", "from_club": "Göztepe", "from_league": "Süper Lig",
+      "to_club": "Nantes", "to_league": "Ligue 2", "starts_on": "2026-09-01",
+      "parent_club": "Göztepe", "through_season": "2026/27",
+      "source": "https://www.fcnantes.com/articles/article2809.php?num=49522"
+    },
+    "tm-player-528652": {
+      "birth": "2001-06-27", "from_club": "FC Twente", "from_league": "Eredivisie",
+      "to_club": "Rosenborg", "to_league": "Eliteserien", "starts_on": "2026-08-31",
+      "kind": "permanent_transfer",
+      "source": "https://www.rbk.no/nyheter/kjolo-er-rosenborg-spiller",
+      "identity_source": "https://www.rbk.no/lag/mathias-kjolo"
+    },
+    "tm-player-793873": {
+      "birth": "1999-12-21", "from_club": "Pogoń Szczecin", "from_league": "Ekstraklasa",
+      "to_club": "Häcken", "to_league": "Allsvenskan", "starts_on": "2026-08-31",
+      "parent_club": "Pogoń Szczecin", "through": "2026-12-31",
+      "source": "https://bkhacken.se/nyhet/bk-hacken-lanar-in-mads-agger-fran-polska-hogstaligan"
+    },
     "roster-0141-20261026": {
       "birth": "2004-09-29", "from_club": "Los Angeles FC", "from_league": "MLS",
       "to_club": "Hammarby IF", "to_league": "Allsvenskan", "starts_on": "2026-07-22",

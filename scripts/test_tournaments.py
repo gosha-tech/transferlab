@@ -7,7 +7,7 @@ from club_identities import ClubIdentities
 from collections import defaultdict
 from datetime import date
 from pitch_identity import apply_premier_league_identity, club_season_divisions, player_registrations, reconcile_pitch
-from roster_freshness import apply_club_divisions, apply_verified
+from roster_freshness import apply_club_divisions, apply_verified, reliable_current_membership
 from verified_pl_fixtures import PremierLeagueFixtures
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -243,9 +243,57 @@ def test_calendar_club_history():
     assert ('a','mls') in past
 
 
+def test_club_evidence_expiry():
+    # Fixtures include a cross-league move, a cup match and an appearance
+    # with a goal but no measured minutes. Neither October nor November
+    # fixtures acquire or lose evidence when the build date moves.
+    players=[
+        {'id':'a','name':'Alex Test','birth':'2004-02-03','team':'Archive','league':'Danish Superliga'},
+        {'id':'b','name':'Blake Test','team':'Archive','league':'Danish Superliga'},
+    ]
+
+    def fixture(day,league,season,club,pid='a',code=None,stats=None,**identity):
+        return {'date':day,'league':league,'season':season,'competition_id':code,
+                'home_team_name':club,'away_team_name':'Opponent',
+                'players':[{'player_id':pid,'pitch_id':{'a':'p_Test01','b':'p_Test02'}[pid],
+                            'team':club,'stats':stats or {'minutes':45},**identity}]}
+
+    fixtures={
+        'm_prev01':fixture('2026-08-04','Ekstraklasa','2026/27','Previous'),
+        'm_prev02':fixture('2026-08-17','Ekstraklasa','2026/27','Previous'),
+        'm_legacy':{**fixture('2026-10-10','Allsvenskan','2026','Swedish Club'),
+                    'home_team_name':None,'away_team_name':None},
+        'm_now001':fixture('2026-10-24','Allsvenskan','2026','Swedish Club'),
+        'm_now002':fixture('2026-11-01','Allsvenskan','2026','Swedish Club',stats={'goals':1}),
+        'm_cupold':{**fixture('2026-10-01','UEFA Europa League','2026/27','Swedish Club',
+                              code=3,stats={'assists':1}),
+                    'home_team_name':None,'away_team_name':None},
+        'm_cupbad':{**fixture('2026-09-29','UEFA Champions League','2026/27','Swedish Club',
+                              code=2,stats={'assists':9}),
+                    'home_team_name':None,'away_team_name':None},
+        'm_cup001':fixture('2026-11-05','UEFA Europa League','2026/27','Swedish Club',code=3),
+        'm_bad001':fixture('2026-09-01','Allsvenskan','2026','Unrelated',birth='1997-02-03'),
+        'm_bad002':fixture('2026-09-06','Allsvenskan','2026','Unrelated',birth='1997-02-03'),
+        'm_isol01':fixture('2026-09-18','Allsvenskan','2026','Isolated'),
+        'm_one001':fixture('2026-08-04','Ekstraklasa','2026/27','First',pid='b'),
+        'm_one002':fixture('2026-08-17','Ekstraklasa','2026/27','Second',pid='b'),
+        'm_one003':fixture('2026-08-26','Ekstraklasa','2026/27','First',pid='b'),
+    }
+    snapshot={'matches':{mid:{**match,'id':mid} for mid,match in fixtures.items()}}
+    expected={('a',mid) for mid in (
+        'm_prev01','m_prev02','m_legacy','m_now001','m_now002','m_cupold','m_cup001')}
+    for day,current in ((date(2026,12,16),True),(date(2026,12,17),False),(date(2027,1,3),False)):
+        observed,_,_,audit,_=reconcile_pitch(snapshot,players,{}, {},day)
+        assert audit['reasons']['conflicting_birth_dates']==2
+        assert ('a' in reliable_current_membership(observed,day))==current
+        historic=tournaments_build.corroborated_club_appearances(observed)
+        assert historic==expected,(day,historic)
+        assert observed['m_now002']['players'][0]['stats']=={'goals':1}
+
+
 def test_dot_snapshot(site):
-    from refresh_guard import (load_site, replay_verified_match_cache, verify_archived_appearances,
-                               verify_dated_match_history)
+    from refresh_guard import (index_tournament_history, load_site, replay_verified_match_cache,
+                               verify_archived_appearances, verify_dated_match_history)
     from sync_pitchapi import team_norm
 
     root=load_site(site)
@@ -254,6 +302,64 @@ def test_dot_snapshot(site):
     registry=('\n'.join(sorted(players))+'\n').encode()
     assert hashlib.sha256(registry).hexdigest()=='818a66a086c4267604574ccda7f4e4bdf190187109ec2174310222f33b137772'
     print('Archived source totals retained:',verify_archived_appearances(root))
+    retained=index_tournament_history(root)
+    fields=('matches','minutes','goals','assists')
+    assert ('2025/26','tm-player-662446','tm-RU1') not in retained
+    castillo=retained['2025/26','tm-player-660000','tm-RU1']
+    assert tuple(castillo.get(field) for field in fields)==(9,424,0,0),castillo
+    goalkeeper=retained['2025/26','tm-player-662446','tm-PO1']
+    assert tuple(goalkeeper.get(field) for field in fields)==(15,1350,0,0),goalkeeper
+    for pid,code,expected in (
+        ('tm-player-1317563','tm-RU1',(7,308,0,0)),
+        ('tm-player-1367276','tm-PO1',(2,36,0,0)),
+        ('tm-player-321095','tm-A1',(9,527,0,0)),
+        ('tm-player-549354','tm-SC1',(12,994,0,5)),
+        ('tm-player-568155','tm-ES2',(13,621,4,1)),
+        ('tm-player-589273','pl-league',(6,389,0,1)),
+        ('tm-player-620164','tm-EL',(3,143,0,0)),
+        ('tm-player-620164','tm-SC1',(10,473,0,1)),
+        ('tm-player-630032','mx-league',(6,213,0,0)),
+        ('tm-player-698931','tm-RU1',(3,270,None,None)),
+        ('tm-player-724966','tm-A1',(8,436,0,0)),
+        ('tm-player-744074','tm-PO1',(5,447,0,0)),
+        ('tm-player-793873','pl-league',(1,28,0,0)),
+        ('tm-player-984544','tm-ES2',(6,151,0,0)),
+        # Additional cases exposed by replay after the calendar-year boundary.
+        ('fbref2526-daley-blind','tm-NL1',(3,29,0,0)),
+        ('fbref2526-chidozie-awaziem','tm-TR1',(9,693,2,0)),
+        ('fbref2526-vasilije-adzic','tm-IT1',(9,447,3,1)),
+        ('seed-0089','tm-TR1',(8,447,2,0)),
+        ('seed-0089','tm-CL',(3,144,0,1)),
+        ('seed-0120','tm-IT1',(5,105,1,0)),
+        ('tm-player-528652','tm-NL1',(1,22,0,0)),
+        ('tm-player-782935','tm-TR1',(1,90,0,0)),
+        ('tm-player-118302','pitch-l_4MPd7x',(3,247,1,0)),
+        ('tm-player-119574','pitch-l_4MPd7x',(3,211,0,0)),
+    ):
+        actual=retained.get(('2026/27',pid,code),{})
+        assert all(actual.get(field,-1)>=minimum for field,minimum in zip(fields,expected)
+                   if minimum is not None),(pid,code,actual)
+
+    # Calendar-year competitions must be recognized through their verified
+    # fixtures even when the site has no separate competition ID in its menu.
+    for pid,code,expected in (
+        ('fbref2526-lucas-beltran','pitch-l_45VZuL',(3,139,0,0)),
+        ('fbref2526-thiago-almada','pitch-l_45VZuL',(3,270,2,1)),
+        ('tm-player-192557','pitch-l_2ApGa4',(2,180,0,0)),
+        ('tm-player-266807','pitch-l_45VZuL',(3,247,4,0)),
+        ('tm-player-308133','pitch-l_2ApGa4',(3,206,1,0)),
+        ('tm-player-341110','pitch-l_45VZuL',(3,35,0,0)),
+        ('tm-player-422460','pitch-l_2ApGa4',(2,38,0,0)),
+        ('tm-player-423112','pitch-l_2ApGa4',(3,128,0,0)),
+        ('tm-player-553663','pitch-l_45VZuL',(3,145,0,0)),
+        ('tm-player-693037','pitch-l_2ApGa4',(3,172,0,0)),
+        ('tm-player-700933','pitch-l_2ApGa4',(3,157,0,0)),
+        ('tm-player-708099','pitch-l_2ApGa4',(2,99,0,0)),
+        ('tm-player-849429','pitch-l_2ApGa4',(2,180,2,0)),
+    ):
+        values=retained.get(('2026',pid,code),{})
+        assert all(values.get(field,-1)>=minimum for field,minimum in zip(fields,expected)),(pid,code,values)
+
     season=root['liveTournamentStats']['2026/27']
 
     def competition(pid,code):
@@ -293,7 +399,6 @@ def test_dot_snapshot(site):
     hull=competition('232905','39')
     assert hull['verified_previous_club'] and (hull['stats']['matches'],hull['stats']['minutes'])==(2,50)
     boudri='roster-0141-20261026'
-    fields=('matches','minutes','goals','assists')
     for year,expected in (('2024',(22,871,2,0)),('2025',(26,2036,6,2))):
         allsvenskan=[r for r in root['liveTournamentStats'][year].get(boudri,())
                      if str(r['id'])=='se-league' or r['name']=='Allsvenskan']
@@ -408,6 +513,7 @@ def main():
     test_pitch_identity()
     test_club_season_eligibility()
     test_calendar_club_history()
+    test_club_evidence_expiry()
     test_premier_registration_evidence()
     test_goal_assist_evidence()
     test_club_identities()
@@ -505,7 +611,7 @@ def main():
                 'as_of':'2026-11-10T10:00:00','stats':{'minutes':200,'starts':2,'goals':2,'assists':1}}}
         }),encoding='utf-8')
         (root/'data'/'pitchapi.json').write_text(json.dumps({
-            'key_configured':True,'updated_at':'2026-11-17T19:00:00Z',
+            'key_configured':True,'updated_at':'2026-11-22T19:00:00Z',
             'matches':{
                 'm_B9cD4e':{'id':'m_B9cD4e','date':'2026-11-15',
                   'season':'2026/27','league':'Premier League','league_id':'l_PL1',

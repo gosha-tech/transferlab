@@ -417,6 +417,32 @@ def compare_tournament_history(before, after):
     return dict(sorted(checked.items())),losses
 
 
+def tournament_history_report(before, after):
+    from verified_pl_fixtures import verified_minute_handover
+
+    checked, losses = compare_tournament_history(before, after)
+    previous = index_tournament_history(before)
+    candidate = index_tournament_history(after)
+    changes = []
+    for (season, pid, competition), decrease in sorted(losses.items()):
+        key = season, pid, competition
+        old = previous[key]
+        new = candidate.get(key, {})
+        fixtures = {}
+        if competition == 'tm-GB1' and set(decrease) == {'minutes'}:
+            fixtures = verified_minute_handover(before.get('plMinuteEvidence') or {},
+                                               after.get('plMinuteEvidence') or {},
+                                               pid, season, old, new)
+            official = (before.get('verifiedPremierLeagueFixtureCoverage') or {}).get(pid) or {}
+            if str(official.get('fixture_id')).removeprefix('pl:') in fixtures:
+                fixtures = {}
+        changes.append({'season': season, 'player_id': pid, 'competition_id': competition,
+                        'decreases': decrease, 'before': old, 'after': new,
+                        'classification': 'verified_source_handover' if fixtures else 'unexplained_loss',
+                        'fixture_minutes_before_after': fixtures})
+    return {'checked_rows_by_season': checked, 'declines': changes}
+
+
 def verify_archived_appearances(root):
     """Check the frozen source records even in CI runs without an earlier build."""
     from tournaments_build import load_historical_appearances
@@ -491,7 +517,7 @@ def replay_verified_match_cache(as_of, include_history=False):
     return (matches,dated_prior) if include_history else matches
 
 
-def verify_build(site, baseline=None, verify_club_cache=False):
+def verify_build(site, baseline=None, verify_club_cache=False, history_report=None):
     root = load_site(site)
     ids = [str(p['id']) for p in root['players']]
     if len(ids)<10000 or len(ids)!=len(set(ids)):
@@ -501,11 +527,14 @@ def verify_build(site, baseline=None, verify_club_cache=False):
         prior=load_site(baseline)
         if set(ids)!={str(p['id']) for p in prior['players']}:
             raise RuntimeError('The refresh changed membership of the existing player registry')
-        checked_history,losses=compare_tournament_history(prior,root)
-        if losses:
-            examples=list(sorted(losses.items()))[:5]
-            raise RuntimeError(f'Tournament history declined in {len(losses)} player-season rows: {examples}')
-        print('Retained tournament history across all published seasons:',checked_history)
+        history = tournament_history_report(prior,root)
+        if history_report:
+            history_report.write_text(json.dumps(history,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        unexplained = [row for row in history['declines'] if row['classification']=='unexplained_loss']
+        if unexplained:
+            raise RuntimeError(f'Tournament history declined in {len(unexplained)} unexplained rows: {unexplained[:5]}')
+        print('Retained tournament history across all published seasons:',history['checked_rows_by_season'])
+        print('Verified Premier League minute source changes:',len(history['declines']))
     matches=None
     if verify_club_cache:
         matches,dated_prior=replay_verified_match_cache(
@@ -567,6 +596,7 @@ def selftest():
     _,losses=compare_tournament_history(prior,after)
     assert losses['2025','p','no-league']=={'assists':(0,None)}
     assert losses['2026','p','tm-MLS1']['matches']==(2,None)
+    test_epl_minute_handover()
     cards['p'].append({'id':'fr-super-cup', 'club_fixture_completed':True, 'data_available':False})
     assert verify_card_competitions(sample) == {'p'}
     cards['p'][-1]['data_available'] = True
@@ -598,6 +628,56 @@ def selftest():
     print('Valid replacements and last-good snapshot rollback PASS')
 
 
+def test_epl_minute_handover():
+    from copy import deepcopy
+    from verified_pl_fixtures import PremierLeagueFixtures
+
+    fixtures = PremierLeagueFixtures({
+        '1': {'kickoff':'2026-12-06T14:00:00+00:00','home':'Manchester City','away':'Arsenal'},
+        '2': {'kickoff':'2026-12-13T14:00:00+00:00','home':'Brighton','away':'Everton'},
+        '3': {'kickoff':'2026-12-14T14:00:00+00:00','home':'Everton','away':'Fulham'},
+    })
+    pid, season = '114283', '2026/27'
+    before = {'pl_code':pid, 'team':'Everton', 'season':season, 'match_coverage':'complete_fixture_logs',
+              'as_of':'2026-12-12T03:00:46', 'fixture_ids':['1'], 'stats':{'minutes':30,'matches':1}}
+    after = {**before, 'as_of':'2026-12-16T11:39:33','fixture_ids':['1','2'],
+             'fixture_minutes':{'1':30,'2':62}, 'stats':{'minutes':92,'matches':2}}
+
+    def snapshot(entry, totals, parts):
+        stats = {season:{pid:[{'id':39,'source':'pl_catalogue','stats':totals}]}}
+        return {'liveTournamentStats':stats,'plMinuteEvidence':fixtures.minute_evidence({pid:entry},parts)}
+
+    metrics = {'matches':2,'goals':1,'assists':1}
+    old = snapshot(before,{**metrics,'minutes':93},{pid:{'2':63}})
+    new = snapshot(after,{**metrics,'minutes':92},{})
+
+    def classification(previous, candidate):
+        changes = tournament_history_report(previous, candidate)['declines']
+        assert len(changes) == 1, changes
+        return changes[0]['classification'],changes[0]['fixture_minutes_before_after']
+
+    assert classification(old,new) == ('verified_source_handover',{'2':[63,62]})
+    prior_ledger = deepcopy(old)
+    prior_ledger['plMinuteEvidence']['players'][pid]['fixture_minutes'] = {'1':30}
+    assert classification(prior_ledger,new) == ('verified_source_handover',{'2':[63,62]})
+
+    missing_fixture = {**after,'fixture_ids':['1','3'],'fixture_minutes':{'1':30,'3':62}}
+    assert classification(old,snapshot(missing_fixture,{**metrics,'minutes':92},{}))[0]=='unexplained_loss'
+    lost_prior_minute = {**after,'fixture_minutes':{'1':29,'2':63}}
+    assert classification(old,snapshot(lost_prior_minute,{**metrics,'minutes':92},{}))[0]=='unexplained_loss'
+    inconsistent = {**after,'fixture_minutes':{'1':30,'2':61}}
+    assert classification(old,snapshot(inconsistent,{**metrics,'minutes':92},{}))[0]=='unexplained_loss'
+    retimed = deepcopy(new)
+    retimed['plMinuteEvidence']['fixtures']['2'][0]='2026-12-14T14:00:00+00:00'
+    assert classification(old,retimed)[0]=='unexplained_loss'
+    wrong_club = deepcopy(new)
+    wrong_club['plMinuteEvidence']['fixtures']['2'][2]='chelsea'
+    assert classification(old,wrong_club)[0]=='unexplained_loss'
+    assert classification(old,snapshot(after,{**metrics,'minutes':92,'assists':0},{}))[0]=='unexplained_loss'
+    old['verifiedPremierLeagueFixtureCoverage']={pid:{'fixture_id':'pl:2'}}
+    assert classification(old,new)[0]=='unexplained_loss'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--provider',choices=PROVIDERS)
@@ -612,7 +692,7 @@ def main():
     if args.self_test:
         selftest()
     elif args.verify_site:
-        verify_build(args.verify_site,args.baseline_site,args.verify_club_cache)
+        verify_build(args.verify_site,args.baseline_site,args.verify_club_cache,args.report)
     elif args.provider and args.report:
         run_provider(args.provider,args.registry,args.report)
     else:
