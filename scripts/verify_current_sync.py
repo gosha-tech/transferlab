@@ -212,9 +212,14 @@ def workflow_jobs(run_id, attempt, lookup):
 
 def step_completed(job, name, earliest, latest):
     for step in job.get('steps') or ():
+        if step.get('name') != name or step.get('conclusion') != 'success':
+            continue
         completed = instant(step.get('completed_at'))
-        if (step.get('name') == name and step.get('conclusion') == 'success'
-                and completed is not None and earliest <= completed <= latest):
+        if completed is None:
+            continue
+        # GitHub Actions can report whole seconds for a step that completed after a subsecond receipt.
+        earliest_at_step_precision = earliest if completed.microsecond else earliest.replace(microsecond=0)
+        if earliest_at_step_precision <= completed <= latest:
             return completed
     return None
 
@@ -454,7 +459,7 @@ def selftest():
 
     assert not published_today(receipt, now, unavailable, expected=receipt, manifest_digest=payload)
     earlier = now - timedelta(hours=2)
-    previous = dict(receipt, as_of=earlier.isoformat())
+    previous = dict(receipt, as_of=earlier.replace(microsecond=532257).isoformat())
     saved['steps'].append({'name': 'Persist the complete verified data update', 'conclusion': 'success',
                            'completed_at': earlier.isoformat()})
     sealed['completed_at'] = earlier.isoformat()
@@ -465,6 +470,11 @@ def selftest():
     deployment['steps'][0]['conclusion'] = 'failure'
     assert recoverable_publication(previous, now, lookup) == (123, 2)
     assert scheduled_plan(previous, None, None, now, lookup) == ('restore', (123, 2))
+    sealed['completed_at'] = (earlier - timedelta(seconds=1)).isoformat()
+    assert not recoverable_publication(previous, now, lookup)
+    sealed['completed_at'] = earlier.replace(microsecond=500000).isoformat()
+    assert not recoverable_publication(previous, now, lookup)
+    sealed['completed_at'] = earlier.isoformat()
     assert not recoverable_publication(previous, now, unavailable)
     assert not recoverable_publication(previous, now+timedelta(days=7), lookup)
     assert not recoverable_publication({**previous, 'publication': {}}, now, lookup)
