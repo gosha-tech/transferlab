@@ -6,6 +6,7 @@ import argparse
 from collections import defaultdict
 import datetime as dt
 import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 from math import isfinite
@@ -19,6 +20,7 @@ from audit_match_consistency import audit as audit_match_consistency
 from audit_match_consistency import INDEX_ADVANCED_METRICS, numeric
 from pitch_identity import apply_premier_league_identity, reconcile_pitch
 from player_competitions import archive_competition_id, domestic_season_contains_day
+from refresh_observations import ObservationLoss, compare_provider
 from roster_freshness import (LEAGUE_NAMES, MATCH_CLUB_LOOKBACK_DAYS, MATCH_CLUB_SOURCE,
                               compare_catalog_match_evidence, reliable_current_membership)
 from sync_pitchapi import (LEAGUE_IDS, VERIFIED_LEAGUE_IDS, fixture_team_names, normalize_snapshot,
@@ -45,6 +47,12 @@ def load_json(path):
     return json.loads(path.read_bytes())
 
 
+def parse_snapshot(path):
+    body = path.read_bytes()
+    parsed = json.loads(gzip.decompress(body) if path.suffix == '.gz' else body)
+    return parsed, sha256(body).hexdigest()
+
+
 def ensure_snapshot(before, after, field, expected_type, append_only=False):
     if not isinstance(after, dict) or not isinstance(after.get(field), expected_type):
         raise ValueError('provider output has an invalid schema')
@@ -53,26 +61,32 @@ def ensure_snapshot(before, after, field, expected_type, append_only=False):
     if old and not new:
         raise ValueError('provider output would erase confirmed observations')
     if append_only and old and old.keys()-new.keys():
-        raise ValueError('provider output would lose cached match IDs')
+        raise ValueError(f'provider output would lose cached {field} keys')
 
 
-def guarded_update(target, previous, command, cwd, timeout, field, field_type):
-    before = load_json(previous) if previous.is_file() else {}
+def guarded_update(target, previous, command, cwd, timeout, field, field_type, provider=None, today=None):
+    if provider is None:
+        provider = next((name for name, spec in PROVIDERS.items() if spec[1] == target.name), None)
+    before, previous_digest = parse_snapshot(previous) if previous.is_file() else ({}, None)
     with TemporaryDirectory(prefix='transferlab-snapshot-') as scratch:
         backup = Path(scratch)/'prior'
         if target.exists():
             shutil.copyfile(target, backup)
         try:
             subprocess.run(command, check=True, cwd=cwd, timeout=timeout)
-            if backup.exists() and not target.is_file():
-                raise ValueError('provider removed the previous snapshot')
-            if target.is_file():
-                after = load_json(target)
-                ensure_snapshot(before, after, field, field_type, append_only=field=='matches'
-                                and target.name=='pitchapi.json.gz')
+            if not target.is_file():
+                raise ValueError('provider did not produce a snapshot')
+            after, checked_digest = parse_snapshot(target)
+            append_only = target.name in ('pitchapi.json.gz', 'asa_mls.json')
+            ensure_snapshot(before, after, field, field_type, append_only=append_only)
+            if provider in ('pitch', 'lineups', 'asa', 'pl', 'api'):
+                changes = compare_provider(provider, before, after, today or dt.datetime.now(dt.timezone.utc).date())
+                updated = changes['changed_player_records'] > 0
             else:
-                after = before
-        except (OSError, ValueError, EOFError, subprocess.SubprocessError) as error:
+                changes = {}
+                updated = after[field] != before.get(field)
+            changes['snapshot'] = {'file': target.name, 'sha256': checked_digest, 'previous_sha256': previous_digest}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, EOFError, subprocess.SubprocessError) as error:
             if backup.exists():
                 # Restore by rename in the same repository directory.
                 restoration = target.with_suffix('.restore')
@@ -80,8 +94,9 @@ def guarded_update(target, previous, command, cwd, timeout, field, field_type):
                 restoration.replace(target)
             elif target.exists():
                 target.unlink()
-            return 'retained_after_error', type(error).__name__, before
-    return ('updated' if after!=before else 'unchanged'), None, after
+            reason = str(error) if isinstance(error, ObservationLoss) else type(error).__name__
+            return 'retained_after_error', reason, before, {}
+    return ('updated' if updated else 'unchanged'), None, after, changes
 
 
 def run_provider(provider, registry, report_path):
@@ -93,15 +108,17 @@ def run_provider(provider, registry, report_path):
         command.extend(('--registry',str(registry.resolve())))
     if provider=='asa' and registry:
         command.extend(('--site',str(registry.resolve())))
-    result, error, snapshot = guarded_update(target, previous, command, ROOT, timeout, field, field_type)
+    result, error, snapshot, changes = guarded_update(
+        target, previous, command, ROOT, timeout, field, field_type, provider)
     report = {'provider': provider, 'result': result, 'records': len(snapshot.get(field) or ()),
               'as_of': snapshot.get('lineup_sync_at') if provider=='lineups' else
                         snapshot.get('updated_at') or snapshot.get('last_success_at')
                         or snapshot.get('published_at') or snapshot.get('last_check')
                         or snapshot.get('checked_at'),
-              'attempted_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')}
+              'attempted_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
+              'snapshot': changes.pop('snapshot', None), 'validated_changes': changes}
     if error:
-        report['error'] = error
+        report['error'] = error = ' '.join(error.split())[:240]
         print(f'::warning::{provider} refresh failed ({error}). Retained the previous valid snapshot.')
     if provider=='pitch':
         report['matches_changed_by_season'] = snapshot.get('matches_changed_by_season') or {}
@@ -114,7 +131,8 @@ def run_provider(provider, registry, report_path):
                                       (snapshot.get('seasons') or {}).items()}
     report_path.parent.mkdir(exist_ok=True,parents=True)
     report_path.write_text(json.dumps(report,sort_keys=True)+'\n',encoding='utf-8')
-    print(json.dumps(report,sort_keys=True))
+    print(json.dumps({**report, 'validated_changes': {key: len(value) if isinstance(value, list) else value
+                                                    for key, value in changes.items()}}, sort_keys=True))
 
 
 def verify_match_club_evidence(root, matches=None):
@@ -619,13 +637,119 @@ def selftest():
         target = root/'source.json'
         target.write_text('{"players":{"one":42}}',encoding='utf-8')
         invalid = [sys.executable, '-c', 'from pathlib import Path; Path("source.json").write_text("{}")']
-        status, _, data = guarded_update(target, target, invalid, root, 10, 'players', dict)
+        status, _, data, _ = guarded_update(target, target, invalid, root, 10, 'players', dict)
         assert status=='retained_after_error' and data['players']=={'one':42}
         assert load_json(target)==data
         good = [sys.executable, '-c', 'from pathlib import Path; Path("source.json").write_text(\'{"players":{"one":42,"two":99}}\')']
-        status, _, data = guarded_update(target, target, good, root, 10, 'players', dict)
+        status, _, data, _ = guarded_update(target, target, good, root, 10, 'players', dict)
         assert status=='updated' and len(data['players'])==2
-    print('Valid replacements and last-good snapshot rollback PASS')
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        prior = root/'legacy.json'
+        prior.write_text('{"matches":{"one":42}}', encoding='utf-8')
+        target = root/'snapshot.json'
+        noop = [sys.executable, '-c', 'pass']
+        status, _, data, _ = guarded_update(target, prior, noop, root, 10, 'matches', dict)
+        assert status == 'retained_after_error' and data == load_json(prior) and not target.exists()
+        target = root/'asa_mls.json'
+        target.write_text('{"seasons":{"2025":{},"2026":{}}}', encoding='utf-8')
+        incomplete = [sys.executable, '-c',
+                      'from pathlib import Path; Path("asa_mls.json").write_text(\'{"seasons":{"2026":{}}}\')']
+        status, _, data, _ = guarded_update(target, target, incomplete, root, 10, 'seasons', dict)
+        assert status == 'retained_after_error' and set(data['seasons']) == {'2025', '2026'}
+        assert load_json(target) == data
+    test_observation_rollback()
+    print('Valid replacements, exact fixture IDs, retained metrics and last-good snapshot rollback PASS')
+
+
+def test_observation_rollback():
+    from copy import deepcopy
+    from refresh_observations import fixture_signature
+
+    today = dt.date(2026, 12, 17)
+    match = {'id': 'm_one', 'season': '2026/27', 'date': str(today), 'checked_at': 'old',
+             'players': [{'pitch_id': 'p1', 'player_id': '1', 'stats': {'minutes': 90, 'goals': 1, 'assists': 0}}]}
+    prior = {'matches': {'m_one': match}, 'updated_at': 'old'}
+    with TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        target = root/'pitchapi.json.gz'
+
+        def update(candidate):
+            with gzip.open(target,'wt',encoding='utf-8') as stream:
+                json.dump(prior, stream)
+            original = target.read_bytes()
+            command = [sys.executable, '-c',
+                       'import gzip; gzip.open("pitchapi.json.gz","wt",encoding="utf-8").write('+repr(json.dumps(candidate))+')']
+            outcome, why, snapshot, changes = guarded_update(
+                target, target, command, root, 10, 'matches', dict, 'pitch', today)
+            if outcome == 'retained_after_error':
+                assert target.read_bytes() == original and snapshot == prior and why
+            return outcome, changes
+
+        service_dates = {'matches': {'m_one': dict(match, checked_at='new')}, 'updated_at': 'new'}
+        assert update(service_dates)[0] == 'unchanged'
+        assert update({'matches': {'m_two': dict(match, id='m_two')}})[0] == 'retained_after_error'
+        wrong_id = {'matches': {'m_one': dict(match, id='m_other')}}
+        assert update(wrong_id)[0] == 'retained_after_error'
+        diminished = deepcopy(prior)
+        del diminished['matches']['m_one']['players'][0]['stats']['assists']
+        assert update(diminished)[0] == 'retained_after_error'
+        diminished['matches']['m_one']['players'][0]['stats'].update(goals=0, assists=0)
+        assert update(diminished)[0] == 'retained_after_error'
+        wrong_player = deepcopy(prior)
+        wrong_player['matches']['m_one']['players'][0]['player_id'] = 'another-player'
+        assert update(wrong_player)[0] == 'retained_after_error'
+        added_stats = deepcopy(prior)
+        added_stats['matches']['m_one']['players'][0]['stats']['assists'] = 1
+        outcome, changes = update(added_stats)
+        assert outcome == 'updated' and changes['changed_fixture_ids'] == ['m_one']
+        assert changes['changed_current_player_records'] == 1
+        new_game = {'matches': {**prior['matches'], 'm_two': dict(match, id='m_two', season='2025/26')}}
+        outcome, changes = update(new_game)
+        assert outcome == 'updated' and changes['new_fixture_ids'] == ['m_two']
+        assert changes['changed_current_player_records'] == 0
+
+    catalog = {'mls-old': ['2026-11-10T12:00:00Z', None]}
+    previous = {'fixtures': 1, 'fixtures_with_player_rows': 1, 'fixture_revision': fixture_signature(catalog),
+                'players': {'p': {'stats': {'matches': 1, 'assists': 0}, 'last_match_date': '2026-11-10'}}}
+    ledger = {**previous, 'fixture_catalog': catalog, 'observed_fixture_ids': list(catalog)}
+    migrate = compare_provider('asa', {'seasons': {'2026': previous}}, {'seasons': {'2026': ledger}}, today)
+    assert not migrate['new_fixture_ids'] and not migrate['changed_player_records']
+    reshuffled = {'mls-wrong': ['2026-11-10T12:00:00Z', None]}
+    wrong = {**ledger, 'fixture_catalog': reshuffled, 'observed_fixture_ids': list(reshuffled),
+             'fixture_revision': fixture_signature(reshuffled)}
+    for baseline in (previous, ledger):
+        try:
+            compare_provider('asa', {'seasons': {'2026': baseline}}, {'seasons': {'2026': wrong}}, today)
+        except ObservationLoss:
+            pass
+        else:
+            raise AssertionError('Identical ASA counts masked a different match ID')
+    upcoming = {**catalog, 'mls-new': ['2026-12-15T15:00:00Z', None]}
+    extra_game = {**ledger, 'fixture_catalog': upcoming, 'observed_fixture_ids': list(upcoming), 'fixtures': 2,
+                  'fixtures_with_player_rows': 2, 'fixture_revision': fixture_signature(upcoming),
+                  'players': {'p': {'stats': {'matches': 2, 'assists': 1}, 'last_match_date': '2026-12-15'}}}
+    changes = compare_provider('asa', {'seasons': {'2026': previous}}, {'seasons': {'2026': extra_game}}, today)
+    assert changes['changed_current_player_records'] == 1 and changes['new_fixture_ids'] == ['mls-new']
+
+    pl = {'fixtures': {'101': {}, '102': {}}, 'players': {
+        'p': {'season': '2026/27', 'stats': {'matches': 1, 'goals': 1}, 'fixture_ids': ['101']},
+    }}
+    wrong_proof = deepcopy(pl)
+    wrong_proof['players']['p']['fixture_ids'] = ['102']
+    try:
+        compare_provider('pl', pl, wrong_proof, today)
+    except ObservationLoss:
+        pass
+    else:
+        raise AssertionError('Different Premier League appearance accepted at the same count')
+
+    api = {'updated_at': 'old', 'records': [{'api_id': 1, 'competition_id': 39, 'season_year': 2026,
+                                            'team_id': 36, 'games': {'matches': 2, 'assists': 0}}]}
+    assert not compare_provider('api', api, dict(api, updated_at='new'), today)['changed_player_records']
+    api_new = deepcopy(api)
+    api_new['records'][0]['games'].update(matches=3, assists=1)
+    assert compare_provider('api', api, api_new, today)['changed_current_player_records'] == 1
 
 
 def test_epl_minute_handover():
