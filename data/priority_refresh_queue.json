@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "as_of": "2026-12-29",
+  "as_of": "2026-12-30",
   "cohort_count": 1000,
   "current_verified": 738,
   "missing_by_league": {
@@ -37,7 +37,7 @@
     "Belgian Pro League": 421,
     "Scottish Premiership": 381,
     "La Liga": 375,
-    "Premier League": 367,
+    "Premier League": 364,
     "Ligue 1": 353,
     "Danish Superliga": 307,
     "Bundesliga": 280,
