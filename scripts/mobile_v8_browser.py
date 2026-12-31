@@ -64,30 +64,81 @@ def exercise(browser, url, output, mobile, original):
     def snap(screen):
         page.evaluate('window.scrollTo(0,0)')
         page.evaluate('document.fonts.ready')
-        page.wait_for_timeout(170)
+        # V8 inserts the image node on load. A timer can sample the initials
+        # or the low-resolution placeholder before the portrait is decoded.
+        page.wait_for_function("""() => [...document.querySelectorAll('[data-portrait]')].every(p=>{
+          const box=p.getBoundingClientRect()
+          if(!box.height || box.bottom<=0 || box.top>=innerHeight) return true
+          const bundled=JSON.parse(p.dataset.urls).some(([url])=>!url.startsWith('https:'))
+          const img=p.querySelector('img')
+          return !bundled || (p.dataset.loaded && img?.complete && img.naturalWidth>0)
+        })""")
+        page.evaluate("""async () => {
+          await Promise.all([...document.images].map(img=>img.decode()))
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))
+        }""")
         layout = page.evaluate("""() => ['header','#app','#app h1','nav'].map(s=>{
             const r=document.querySelector(s)?.getBoundingClientRect()
             return r?[r.x,r.y,r.width,r.height].map(Math.round):null})""")
         if screen in ('home', 'ru', 'yamal'):
             geometry[screen] = layout
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (name, screen, layout)
-        buf = page.screenshot(path=output/f'{name}-{screen}.png', animations='disabled', caret='hide')
+        # Asynchronous raster tiles can still be replaced after decode().
+        # Compare the complete frames, without masks or a tolerance.
+        previous = None
+        for _ in range(8):
+            page.wait_for_timeout(125)
+            buf = page.screenshot(animations='disabled', caret='hide')
+            if buf == previous:
+                break
+            previous = buf
+        else:
+            raise AssertionError(f'Unstable {name} / {screen}')
+        (output/f'{name}-{screen}.png').write_bytes(buf)
         images[screen] = sha256(buf).hexdigest()
 
     def go(fragment, selector):
         page.evaluate('(v)=>location.hash=v', fragment)
         page.locator(selector).first.wait_for()
 
+    def saved_data_round_trip():
+        # Disposable context only. The test observation is never a site input.
+        page.clock.set_fixed_time('2027-01-15T10:00:00Z')
+        go('january/seed-0001', '#fee-entry')
+        page.select_option('#fee-kind', value='loan')
+        page.fill('#fee-to', 'Local QA')
+        page.fill('#fee-date', '2026-12-30')
+        page.click('#fee-entry button.primary')
+        page.wait_for_function("localStorage.getItem('tl2.deals.2027-01')?.includes('Local QA')")
+        go('saved', '.local-transfer summary')
+        page.click('.local-transfer summary')
+        with page.expect_download() as download:
+            page.click('#back-up')
+        backup = download.value.path().read_bytes()
+        page.evaluate("localStorage.clear()")
+        page.reload()
+        page.click('.local-transfer summary')
+        page.set_input_files('#local-file', {'name': 'backup.json', 'mimeType': 'application/json',
+                                              'buffer': backup})
+        page.click('#local-merge')
+        page.wait_for_function("localStorage.getItem('tl2.deals.2027-01')?.includes('Local QA')")
+        assert page.evaluate("JSON.parse(localStorage.getItem('tl2.saved'))") == ['seed-0001']
+        assert page.evaluate("JSON.parse(localStorage.getItem('tl2.compare'))") == ['seed-0001', '494595']
+
     try:
         page.goto(url, wait_until='load')
         page.locator('#app .title').wait_for()
         assert 'Yamal' in page.locator('#app').inner_text()
-        snap('home')
+        # Also retain first-paint evidence. Cold rasterisation of individual
+        # transparent thumbnails can differ across Chromium runs. Compare
+        # both languages after the same trip through the language switcher.
+        snap('cold')
         page.locator('[data-language=ru]').click()
         page.wait_for_function("document.documentElement.lang==='ru'")
         snap('ru')
         page.locator('[data-language=en]').click()
         page.wait_for_function("document.documentElement.lang==='en'")
+        snap('home')
         for term in ('Ямаль', 'Yamal'):
             page.fill('#query', term)
             page.locator('#hits a[href="#player/seed-0001"]').first.wait_for()
@@ -119,6 +170,8 @@ def exercise(browser, url, output, mobile, original):
         snap('window')
         go('players/!800k-now', '#results a.who')
         assert page.locator('#played').get_attribute('aria-pressed') == 'true'
+        if not original:
+            saved_data_round_trip()
         assert not errors, errors
         return {'images': images, 'layout': geometry}
     except Exception:
@@ -134,7 +187,8 @@ def compare(reference, candidate, output):
     chrome = os.environ.get('TRANSFERLAB_CHROMIUM') or shutil.which('google-chrome') or shutil.which('chromium')
     report = {}
     with local_pages(reference, candidate) as url, sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True, executable_path=chrome)
+        browser = pw.chromium.launch(headless=True, executable_path=chrome,
+                                     args=['--disable-gpu', '--disable-checker-imaging'])
         try:
             for mobile in (True, False):
                 mode = 'mobile' if mobile else 'desktop'
@@ -146,7 +200,8 @@ def compare(reference, candidate, output):
                 (output/'comparison.json').write_text(json.dumps(report, indent=2), encoding='utf8')
                 # Updated stats may change comparison text. The static homepage
                 # must remain identical in both languages on the same machine.
-                assert {'home','ru'} <= set(equal), mode
+                assert old['layout']['home'] == new['layout']['home']
+                assert {'home','ru'} <= set(equal), (mode, old['layout'], new['layout'])
         finally:
             browser.close()
 

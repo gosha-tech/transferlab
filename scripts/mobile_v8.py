@@ -19,6 +19,7 @@ import tarfile
 from tempfile import TemporaryDirectory
 
 from audit_coverage import load_site
+from player_competitions import ADDITIONAL_DOMESTIC, CALENDAR_LEAGUES, DOMESTIC
 from refresh_release import hash_file, portrait
 from tournaments_build import competition_totals, tournament_sources
 
@@ -30,9 +31,11 @@ WINDOW = 'c1463f3ed6aab20fd73863326867b7f6ecb2c19dd1af896bf1a86c3b7932d92e'
 OFFLINE = 'TransferLab-Android.zip'
 CORE = ('matches', 'minutes', 'goals', 'assists', 'starts')
 CLUB = ('clubId', 'team', 'league', 'clubSource', 'clubSourceAsOf', 'clubLeagueEvidence',
-        'clubMatchPreviousDate', 'clubMatchPreviousTeam', 'clubSourceUrl')
+        'clubMatchPreviousDate', 'clubMatchPreviousTeam', 'clubSourceUrl', 'clubEvidenceType',
+        'clubVerifiedAsOf', 'teamcode')
 CONTRACT = ('contractUntilCurrent', 'contractThroughYear', 'contractSource', 'contractSourceAsOf',
-            'contractPrecision', 'contractSourceUrl', 'contractClub', 'contractEvidence')
+            'contractPrecision', 'contractSourceUrl', 'contractClub', 'contractEvidence',
+            'contractTermLabel', 'contractTermSource', 'contractSourcePublishedOn')
 MODEL = ('score', 'adjustment', 'projection', 'valuation', 'estimate', 'weighted', 'gem', 'forecast')
 
 
@@ -120,6 +123,17 @@ def day(value):
         return date.min
 
 
+def registration_expired(record, today):
+    if record.get('status') != 'on_loan':
+        return False
+    if record.get('through'):
+        return today > date.fromisoformat(record['through'])
+    if record.get('through_month'):
+        return today.isoformat()[:7] > record['through_month']
+    season = str(record.get('through_season') or '')
+    return bool(re.fullmatch(r'\d{4}/\d{2}', season)) and today > date(int(season[:4]) + 1, 6, 30)
+
+
 def profile_update(d, fresh, today):
     """Only copy data attached to an existing, unambiguous legacy ID."""
     p, row = d['p'], d['item']
@@ -129,16 +143,39 @@ def profile_update(d, fresh, today):
     stamp = day(fresh.get('clubSourceAsOf'))
     original = day(p.get('clubSourceAsOf'))
     moved = (fresh.get('team'), fresh.get('league')) != (p.get('team'), p.get('league'))
-    if (fresh.get('clubSource') and fresh.get('team') and fresh.get('league')
-            and stamp != date.min and stamp <= today and (stamp > original or stamp == original and not moved)):
+    old_registration = p.get('registrationEvidence') or {}
+    registration = fresh.get('registrationEvidence') or {}
+    expired = registration_expired(old_registration, today)
+    if expired:
+        p.pop('registrationEvidence', None)
+    registration_date = day(registration.get('as_of'))
+    official = (registration.get('source') and registration.get('club') and
+                date.min < registration_date <= today and not registration_expired(registration, today))
+    # The provider pipeline resolves registrations and competing match evidence.
+    # Don't revert a documented move on an undated archive fallback.
+    verified = (fresh.get('clubSource') and date.min < stamp <= today and
+                (stamp > original or stamp == original and not moved))
+    recent_move = official and registration_date > max(original, day(old_registration.get('as_of')))
+    if fresh.get('team') and fresh.get('league') and (verified or recent_move):
         for key in CLUB:
             p.pop(key, None)
             if key in fresh:
                 p[key] = fresh[key]
         row[2:4] = [p['team'], p['league']]
         if moved:
+            p.pop('registrationEvidence', None)
             for key in CONTRACT:
                 p.pop(key, None)
+            if p['league'] in DOMESTIC:
+                code = DOMESTIC[p['league']][0][0]
+            else:
+                code = ADDITIONAL_DOMESTIC.get(p['league'], (None,))[0]
+            d['domestic'] = int(code) if str(code).isdigit() else code
+            d['season'] = '2026' if p['league'] in CALENDAR_LEAGUES else '2026/27'
+            row[8] = d['seasons'].get(d['season'], {}).get('minutes')
+    if (official and fresh.get('team') == p.get('team')
+            and registration_date >= day(old_registration.get('as_of'))):
+        p['registrationEvidence'] = registration
     if (fresh.get('team') == p.get('team') and fresh.get('contractSource')
             and (fresh.get('contractUntilCurrent') or fresh.get('contractThroughYear'))
             and day(p.get('contractSourceAsOf')) < day(fresh.get('contractSourceAsOf')) <= today):
@@ -148,7 +185,7 @@ def profile_update(d, fresh, today):
                 p[key] = fresh[key]
     if (fresh.get('position_source') and fresh.get('scoutRole') and fresh.get('pos')
             and day(p.get('positionAsOf')) < day(fresh.get('positionAsOf')) <= today):
-        for key in ('position_source', 'positionAsOf', 'scoutRole', 'displayPosition', 'pos'):
+        for key in ('position_source', 'positionAsOf', 'positionVerified', 'scoutRole', 'displayPosition', 'pos'):
             if key in fresh:
                 p[key] = fresh[key]
         row[4], row[10] = p['scoutRole'], p['pos']
@@ -158,6 +195,28 @@ def profile_update(d, fresh, today):
         if not row[12]:
             row[12] = {}
         row[12]['c'] = p['commonsPhoto']
+
+
+def merge_history(d, root, pid):
+    transfers = unique(d['transfers'], lambda t: t['event_id'])
+    for event in root.get('verifiedTransfersByPlayer', {}).get(pid, []):
+        key = str(event['event_id'])
+        if key in transfers:
+            for field in ('date', 'from_club', 'to_club'):
+                require(transfers[key].get(field) == event.get(field), f'{pid}: conflicting transfer')
+        transfers[key] = event
+    d['transfers'] = list(transfers.values())
+    history = dict(d['history'])
+    require(len(history) == len(d['history']), f'{pid}: ambiguous market history')
+    for when, value in root.get('marketHistory5Y', {}).get(pid, []):
+        require(history.get(when, value) == value, f'{pid}: conflicting market value at {when}')
+        history[when] = value
+    d['history'] = [[when, history[when]] for when in sorted(history)]
+    for season, players in root.get('curatedStats', {}).items():
+        if pid in players:
+            require(d['curated'].get(season, players[pid]) == players[pid],
+                    f'{pid}: conflicting curated season {season}')
+            d['curated'][season] = players[pid]
 
 
 def merge_cups(old, incoming, label):
@@ -306,6 +365,11 @@ def update_facts(dist, legacy, data):
                 continue
             before_profile = dict(d['p'])
             profile_update(d, players[pid], today)
+            merge_history(d, root, pid)
+            if pid == info['hero'][0]:
+                info['history'] = d['history']
+            report['registrations'] += bool(d['p'].get('registrationEvidence'))
+            report['loans'] += (d['p'].get('registrationEvidence') or {}).get('status') == 'on_loan'
             report['profiles_updated'] += before_profile != d['p']
             report['new_portraits'] += bool(d['p'].get('commonsPhoto') and not before_profile.get('commonsPhoto'))
             report['contracts_refreshed'] += before_profile.get('contractSourceAsOf') != d['p'].get('contractSourceAsOf')
@@ -355,6 +419,7 @@ def update_facts(dist, legacy, data):
         for pid, d in profiles.items():
             for twin in (d.get('peer') or {}).get('twins', []):
                 twin[0] = index[twin[0][0]]
+            report['market_observations'] += len(d['history'])
             require(d['item'] == index[pid] and model_digest(d) == pinned[pid],
                     f'Changed model snapshot for {pid}')
             require(d['item'][8] == d['seasons'].get(d['season'], {}).get('minutes'),
@@ -376,6 +441,10 @@ def update_facts(dist, legacy, data):
                             require(saved['stats'].get(k) == v, f'{pid}/{season}: dropped source stat {k}')
         write(file, profiles)
     require(report['competition_rows_out'] >= report['competitions_in'], 'Missing competition rows')
+    evidence = root['archiveSeedObservations']
+    report['archive_rows'] = len(unique(evidence['rows'], lambda record: record['observation_id']))
+    require(report['archive_rows'] == 48, 'Unexpected historical archive inventory')
+    write(dist.parent/'legacy-observations.json', evidence)
     return dict(report, index_version=info['indexVersion'], value_version=info['valueVersion'],
                 model_as_of=info['stamp'], facts_as_of=today.isoformat(), winter_sha256=WINDOW,
                 rated=info['rated'], leagues=len({r[3] for r in rows}), active=info['liveCoverage']['active'])
@@ -406,6 +475,7 @@ def prepare(candidate, work, data, browser_output=None):
         else:
             shutil.copyfile(path, dist/path.name)
     (dist/'data').mkdir(exist_ok=True)
+    shutil.copyfile(work/'legacy-observations.json', dist/'data'/'legacy-observations.json')
     write(dist/'data'/'mobile-v8.json', report)
     print(json.dumps(report, sort_keys=True))
     return dist

@@ -3,7 +3,7 @@ from copy import deepcopy
 from datetime import date
 import unittest
 
-from mobile_v8 import merge_cups, pl_log, profile_update, season_update, unique
+from mobile_v8 import merge_cups, merge_history, pl_log, profile_update, season_update, unique
 from tournaments_build import competition_totals
 
 
@@ -56,7 +56,8 @@ class MobileTests(unittest.TestCase):
         person = dict(id='a', name='Same', birth='2000-01-01', clubSource='transfer',
                       clubSourceAsOf='2026-12-15', team='A', league='League',
                       contractThroughYear=2029, contractSource='club', contractSourceAsOf='2026-12-15')
-        d = {'p': deepcopy(person), 'item': ['a', 'Same', 'A', 'League']}
+        d = {'p': deepcopy(person), 'item': ['a', 'Same', 'A', 'League'] + [None]*9,
+             'seasons': {'2026/27': {'minutes': 312}}}
         today = date(2026, 12, 31)
         profile_update(d, dict(person, team='B', clubSourceAsOf='2026-11-01'), today)
         self.assertEqual(d['p'], person)
@@ -67,7 +68,38 @@ class MobileTests(unittest.TestCase):
         profile_update(d, dict(person, team='B', clubSourceAsOf='2026-12-29',
                                contractThroughYear=None), today)
         self.assertEqual(d['item'][2], 'B')
+        self.assertEqual(d['item'][8], 312)
         self.assertNotIn('contractThroughYear', d['p'])
+
+    def test_calendar_loan_expiry_does_not_erase_matches(self):
+        old = dict(id='a', name='Test', team='Parent', league='La Liga', clubSource='club',
+                   clubSourceAsOf='2026-10-25', contractUntilCurrent='2028-06-30')
+        registration = dict(status='on_loan', source='club', as_of='2026-12-02',
+                            club='Borrower', parent_club='Parent', through='2026-12-31')
+        d = dict(p=old.copy(), item=['a', 'Test', 'Parent', 'La Liga']+[None]*9,
+                 seasons={'2026/27': {'minutes': 470}, '2026': {'minutes': 130}})
+        incoming = dict(old, team='Borrower', league='MLS', registrationEvidence=registration,
+                        clubSourceAsOf='2026-12-02', contractUntilCurrent=None)
+        profile_update(d, incoming, date(2026,12,31))
+        self.assertEqual(d['p']['registrationEvidence']['parent_club'], 'Parent')
+        self.assertEqual(d['item'][8], 130)
+        profile_update(d, dict(old, clubSourceAsOf='2027-01-01'), date(2027,1,1))
+        self.assertNotIn('registrationEvidence', d['p'])
+        self.assertEqual(d['item'][8], 470)
+        self.assertEqual(d['seasons']['2026']['minutes'], 130)
+
+    def test_legacy_history_union_is_idempotent(self):
+        d = dict(history=[['2026-10-01', 10]], transfers=[], curated={})
+        root = dict(verifiedTransfersByPlayer={'a': [dict(event_id='m', date='2025-07-01')]},
+                    marketHistory5Y={'a': [['2025-01-01', 3]]},
+                    curatedStats={'2025': {'a': {'goals': 1}}})
+        for _ in range(2):
+            merge_history(d, root, 'a')
+        self.assertEqual(len(d['transfers']), 1)
+        self.assertEqual(d['history'], [['2025-01-01', 3], ['2026-10-01', 10]])
+        self.assertEqual(d['curated']['2025']['goals'], 1)
+        with self.assertRaises(ValueError):
+            merge_history(d, {'marketHistory5Y': {'a': [['2025-01-01', 8]]}}, 'a')
 
     def test_unique_fixture_minutes_and_opponents(self):
         c = dict(event(39, 63), source='pl_catalogue',
