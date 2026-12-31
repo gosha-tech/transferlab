@@ -1,0 +1,333 @@
+{
+ "clubTiersById": {
+  "tl:club:open:0060c013-5bf6-548a-9051-668dee3694ed": "strong",
+  "tl:club:open:0074eb73-ea3d-5bda-91e6-fb720d5df40c": "strong",
+  "tl:club:open:0374ffd1-c3ab-5a30-bdec-5e3edb1a5df5": "strong",
+  "tl:club:open:04be6800-59d1-540b-a65d-6030420a9bf0": "elite",
+  "tl:club:open:0aa016e6-0ff7-570a-ab10-4b223e5f72b5": "strong",
+  "tl:club:open:0ef8a98f-f908-511f-b646-d456de00ed99": "strong",
+  "tl:club:open:0fe2e5c0-212f-5d9f-b594-21b89ef74f84": "strong",
+  "tl:club:open:1235130c-80ca-5e7f-99bd-cdbad92e691a": "strong",
+  "tl:club:open:126456cd-246e-5c13-afb8-b1f4d897c38a": "upper",
+  "tl:club:open:1afaf97f-a36a-5e21-a0fd-7cbf28eb46db": "upper",
+  "tl:club:open:22984ec8-5290-5912-85b8-14edce181307": "upper",
+  "tl:club:open:2feeeb37-d923-5f8d-8e86-6c95ba48e27b": "upper",
+  "tl:club:open:3075f6d1-b267-5fd0-b600-f27e7ad5f77c": "elite",
+  "tl:club:open:36fb04f6-2c1b-589c-8940-7c631189b5c2": "upper",
+  "tl:club:open:3b148b64-a41c-59cf-acb8-63457e34ff68": "elite",
+  "tl:club:open:3d26a8db-b229-555c-ab38-e0bc7ab560fd": "strong",
+  "tl:club:open:523a2f4b-72fa-51ff-ada4-d0ca07c9371c": "upper",
+  "tl:club:open:532dbac1-6664-5813-8ed0-b1e0ae1a3ebd": "upper",
+  "tl:club:open:55e6bd36-de8c-58b3-85f2-51c5fd248c8f": "upper",
+  "tl:club:open:5ac46c83-c1d5-5c4b-9106-422753b0671f": "strong",
+  "tl:club:open:5b36aaac-14e1-5ffd-89cc-4983c890f459": "upper",
+  "tl:club:open:6adc6e0c-0f70-5f61-a49e-6c8dbf8543f9": "strong",
+  "tl:club:open:6c37788c-09f4-58e1-aa02-a867f540301f": "elite",
+  "tl:club:open:6d19ef89-ed12-5b3f-83a8-6561f52aa78d": "strong",
+  "tl:club:open:739da2ba-bd19-564f-ad2b-17133b00d0e8": "strong",
+  "tl:club:open:7ae64c3e-abee-5147-83f1-fe8bb506cf88": "strong",
+  "tl:club:open:82e47939-2a7c-5630-8281-317ff8ee51ea": "upper",
+  "tl:club:open:862a02c0-203a-5683-8808-5274e467e1df": "upper",
+  "tl:club:open:89a0839b-eda9-5e89-b1ea-16159f4ad8ce": "upper",
+  "tl:club:open:90f351bd-5cc7-510a-9b7f-4f7e14d30316": "elite",
+  "tl:club:open:953566f1-7710-54ce-bd60-2b33e49a7680": "strong",
+  "tl:club:open:970c4a51-611d-5273-80da-0b6fd2c00123": "upper",
+  "tl:club:open:972b87cd-b220-500b-9c83-8164c08d6007": "upper",
+  "tl:club:open:9b5ec084-93b9-58c6-90f3-b36bb5a857cf": "strong",
+  "tl:club:open:a07cc940-8ebb-5a24-819b-b772bc4be350": "upper",
+  "tl:club:open:afbb33a6-756c-5676-865b-ddcdd8fbc6dc": "upper",
+  "tl:club:open:b118e5d2-734c-50a4-b8a5-5ba51461bb7f": "upper",
+  "tl:club:open:b9082698-98c9-577e-ac82-6703c55cf48c": "upper",
+  "tl:club:open:c110eac8-ce0a-58a1-aae2-2660cf3c6889": "elite",
+  "tl:club:open:c8120602-b3f8-5f3b-82d9-6595c11f602b": "upper",
+  "tl:club:open:cde77b49-a941-503d-9333-fbe25fc959ff": "upper",
+  "tl:club:open:d355a1f4-d9a8-5996-bdae-8882321de046": "strong",
+  "tl:club:open:d4ecc586-a209-5a59-828a-22052ffef65c": "elite",
+  "tl:club:open:ef4682e0-d39a-5187-b8cb-b0b77c436a44": "upper",
+  "tl:club:open:f29a27af-2c22-5d7f-a5b7-aabf2111d1b7": "elite",
+  "tl:club:open:f7274521-320e-58fd-8044-6218284f6b95": "strong",
+  "tl:club:open:f960bfdd-cc57-5f2f-bd0d-4446330a4522": "upper"
+ },
+ "contracts": {
+  "97032": {
+   "year": 2027,
+   "club": "Liverpool"
+  },
+  "141746": {
+   "year": 2027,
+   "club": "Manchester United"
+  },
+  "178301": {
+   "year": 2028,
+   "club": "Aston Villa"
+  },
+  "184029": {
+   "year": 2028,
+   "club": "Arsenal"
+  },
+  "184341": {
+   "year": 2028,
+   "club": "Manchester United"
+  },
+  "204480": {
+   "year": 2028,
+   "club": "Arsenal"
+  },
+  "209244": {
+   "year": 2030,
+   "club": "Manchester City"
+  },
+  "223094": {
+   "year": 2034,
+   "club": "Manchester City"
+  },
+  "223340": {
+   "year": 2030,
+   "club": "Arsenal"
+  },
+  "225796": {
+   "year": 2028,
+   "club": "Chelsea"
+  },
+  "226597": {
+   "year": 2029,
+   "club": "Arsenal"
+  },
+  "232413": {
+   "year": 2027,
+   "club": "Crystal Palace"
+  },
+  "243298": {
+   "year": 2028,
+   "club": "Liverpool"
+  },
+  "244851": {
+   "year": 2034,
+   "club": "Chelsea"
+  },
+  "247632": {
+   "year": 2032,
+   "club": "Chelsea"
+  },
+  "248875": {
+   "year": 2028,
+   "club": "Manchester City"
+  },
+  "440089": {
+   "year": 2030,
+   "club": "Brentford"
+  },
+  "441164": {
+   "year": 2028,
+   "club": "Tottenham Hotspur"
+  },
+  "446008": {
+   "year": 2030,
+   "club": "Manchester United"
+  },
+  "451340": {
+   "year": 2027,
+   "club": "Brighton & Hove Albion"
+  },
+  "462424": {
+   "year": 2030,
+   "club": "Arsenal"
+  },
+  "466052": {
+   "year": 2030,
+   "club": "Manchester City"
+  },
+  "475168": {
+   "year": 2034,
+   "club": "Chelsea"
+  },
+  "477424": {
+   "year": 2028,
+   "club": "Manchester City"
+  },
+  "486672": {
+   "year": 2031,
+   "club": "Chelsea"
+  },
+  "493250": {
+   "year": 2030,
+   "club": "Manchester United"
+  },
+  "502500": {
+   "year": 2029,
+   "club": "Brentford"
+  },
+  "516895": {
+   "year": 2031,
+   "club": "Manchester United"
+  },
+  "star-messi": {
+   "year": 2028,
+   "club": "Inter Miami CF"
+  },
+  "star-ronaldo": {
+   "year": 2027,
+   "club": "Al Nassr"
+  },
+  "star-son": {
+   "year": 2027,
+   "club": "Los Angeles FC"
+  },
+  "star-neymar": {
+   "year": 2026,
+   "club": "Santos"
+  },
+  "seed-0151": {
+   "year": 2027,
+   "club": "Bayern Munich"
+  },
+  "seed-0001": {
+   "year": 2031,
+   "club": "Barcelona"
+  },
+  "seed-0002": {
+   "year": 2028,
+   "club": "Barcelona"
+  },
+  "seed-0003": {
+   "year": 2030,
+   "club": "Barcelona"
+  },
+  "seed-0004": {
+   "year": 2030,
+   "club": "Barcelona"
+  },
+  "seed-0010": {
+   "year": 2029,
+   "club": "Barcelona"
+  },
+  "seed-0017": {
+   "year": 2032,
+   "club": "Real Madrid"
+  },
+  "seed-0016": {
+   "year": 2029,
+   "club": "Real Madrid"
+  },
+  "seed-0078": {
+   "year": 2029,
+   "club": "Inter"
+  },
+  "seed-0080": {
+   "year": 2029,
+   "club": "Inter"
+  },
+  "seed-0152": {
+   "year": 2030,
+   "club": "Bayern Munich"
+  },
+  "seed-0153": {
+   "year": 2029,
+   "club": "Bayern Munich"
+  },
+  "seed-0214": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0218": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0219": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0220": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0162": {
+   "year": 2029,
+   "club": "Bayern Munich"
+  },
+  "seed-0154": {
+   "year": 2029,
+   "club": "Bayern Munich"
+  },
+  "seed-0005": {
+   "year": 2029,
+   "club": "Barcelona"
+  },
+  "seed-0009": {
+   "year": 2030,
+   "club": "Barcelona"
+  },
+  "seed-0020": {
+   "year": 2028,
+   "club": "Real Madrid"
+  },
+  "seed-0019": {
+   "year": 2029,
+   "club": "Real Madrid"
+  },
+  "seed-0021": {
+   "year": 2029,
+   "club": "Real Madrid"
+  },
+  "seed-0018": {
+   "year": 2029,
+   "club": "Real Madrid"
+  },
+  "seed-0028": {
+   "year": 2029,
+   "club": "Real Madrid"
+  },
+  "seed-0155": {
+   "year": 2030,
+   "club": "Bayern Munich"
+  },
+  "seed-0157": {
+   "year": 2030,
+   "club": "Bayern Munich"
+  },
+  "seed-0008": {
+   "year": 2030,
+   "club": "Barcelona"
+  },
+  "seed-0007": {
+   "year": 2027,
+   "club": "Barcelona"
+  },
+  "seed-0216": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0215": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0083": {
+   "year": 2028,
+   "club": "Inter"
+  },
+  "seed-0031": {
+   "year": 2030,
+   "club": "Atlético Madrid"
+  },
+  "seed-0217": {
+   "year": 2028,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0089": {
+   "year": 2028,
+   "club": "Milan"
+  },
+  "seed-0222": {
+   "year": 2029,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0221": {
+   "year": 2028,
+   "club": "Paris Saint-Germain"
+  },
+  "seed-0156": {
+   "year": 2027,
+   "club": "Bayern Munich"
+  }
+ }
+}

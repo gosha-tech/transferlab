@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +45,8 @@ jobs:
           python scripts/test_tournaments.py
           python scripts/test_hidden_gems.py
           python scripts/test_account_build.py
+      - name: Capture the verified source for Mobile V8
+        run: python scripts/refresh_release.py capture --checked "$RUNNER_TEMP/mobile-input.json"
       - name: Validate generated source syntax
         run: |
           python - <<'PY'
@@ -65,6 +68,10 @@ jobs:
         run: |
           python -m pip install --quiet playwright==1.56.0
           python scripts/smoke.py
+      - name: Validate and seal Mobile V8 from the same cached data
+        run: |
+          python scripts/refresh_release.py seal --checked "$RUNNER_TEMP/mobile-input.json" --receipt "$RUNNER_TEMP/mobile-receipt.json"
+          python scripts/refresh_release.py verify --receipt "$RUNNER_TEMP/mobile-receipt.json"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
