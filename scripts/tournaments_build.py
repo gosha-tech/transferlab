@@ -230,6 +230,57 @@ def merged_basic_metric_minutes(base,delta,totals):
     return minutes
 
 
+def competition_totals(events):
+    """Same measured totals for legacy index inputs and the Mobile V8 fact layer.
+
+    The 180-minute model eligibility rule belongs to the caller, not to the
+    display of factual appearances. Unknown denominators stay unknown.
+    """
+    collected={}
+    for field in ('matches','starts','minutes','goals','assists','xg','xa','npxg',
+                  'shots','shots_on_target','key_passes','passes','tackles',
+                  'interceptions','dribbles','recoveries','clearances','blocks',
+                  'progressive_passes','progressive_carries','clean_sheets','yellow_cards','red_cards'):
+        valid=[item['stats'][field] for item in events
+               if item.get('stats',{}).get(field) is not None
+               and not (field in ('xg','xa','npxg','shots','shots_on_target',
+                                 'key_passes','passes','tackles','interceptions',
+                                 'dribbles','recoveries','clearances','blocks',
+                                 'progressive_passes','progressive_carries','clean_sheets')
+                        and item.get('advanced_partial_source'))]
+        if valid:collected[field]=sum(valid)
+    # An advanced metric covers only the minutes of matches that
+    # measured it. A finished cup with no xG must not dilute xG/90.
+    source_minutes={}
+    for metric in ('goals','assists'):
+        if metric not in collected:
+            continue
+        denominator,incomplete=basic_metric_evidence(events,metric)
+        source_minutes[metric]=denominator
+        if incomplete:
+            collected[metric+'_min']=collected[metric]
+    for metric in INDEX_ADVANCED_METRICS:
+        contributions=[item for item in events
+            if item.get('stats',{}).get(metric) is not None
+            and not item.get('advanced_partial_source')]
+        if not contributions:continue
+        measured_minutes=[(item.get('advanced_metric_minutes') or {}).get(
+            metric,item.get('stats',{}).get('minutes')) for item in contributions]
+        if all(measured(n) and n>0 for n in measured_minutes):
+            source_minutes[metric]=round(sum(measured_minutes),3)
+        elif metric in collected:
+            # Clear any older value when this row replaces the index inputs.
+            collected[metric]=None
+    if source_minutes:collected['metricMinutes']=source_minutes
+    paired=[item['paired_finishing'] for item in events if 'paired_finishing' in item]
+    if paired:
+        collected['pairedFinishing']={
+            key:round(sum(item[key] for item in paired),3)
+            for key in ('goals','xg','minutes')
+        }
+    return collected
+
+
 def club_mismatch_timing(player, match_day):
     previous=player.get('clubMatchPreviousDate')
     latest=player.get('clubSourceAsOf')
@@ -1090,49 +1141,8 @@ def embed(html, *, as_of=None, audit=None):
     index_stats={}
     for season,players_map in by_season.items():
         for pid,events in players_map.items():
-            collected={}
-            for field in ('matches','starts','minutes','goals','assists','xg','xa','npxg',
-                          'shots','shots_on_target','key_passes','passes','tackles',
-                          'interceptions','dribbles','recoveries','clearances','blocks',
-                          'progressive_passes','progressive_carries','clean_sheets','yellow_cards','red_cards'):
-                valid=[item['stats'][field] for item in events
-                       if item.get('stats',{}).get(field) is not None
-                       and not (field in ('xg','xa','npxg','shots','shots_on_target',
-                                         'key_passes','passes','tackles','interceptions',
-                                         'dribbles','recoveries','clearances','blocks',
-                                         'progressive_passes','progressive_carries','clean_sheets')
-                                and item.get('advanced_partial_source'))]
-                if valid:collected[field]=sum(valid)
-            # An advanced metric covers only the minutes of matches that
-            # measured it. A finished cup with no xG must not dilute xG/90.
-            source_minutes={}
-            for metric in ('goals','assists'):
-                if metric not in collected:
-                    continue
-                denominator,incomplete=basic_metric_evidence(events,metric)
-                source_minutes[metric]=denominator
-                if incomplete:
-                    collected[metric+'_min']=collected[metric]
-            for metric in INDEX_ADVANCED_METRICS:
-                contributions=[item for item in events
-                    if item.get('stats',{}).get(metric) is not None
-                    and not item.get('advanced_partial_source')]
-                if not contributions:continue
-                measured_minutes=[(item.get('advanced_metric_minutes') or {}).get(
-                    metric,item.get('stats',{}).get('minutes')) for item in contributions]
-                if all(measured(n) and n>0 for n in measured_minutes):
-                    source_minutes[metric]=round(sum(measured_minutes),3)
-                elif metric in collected:
-                    # Clear any older value when this row replaces the index inputs.
-                    collected[metric]=None
-            if source_minutes:collected['metricMinutes']=source_minutes
+            collected=competition_totals(events)
             if collected.get('minutes',0)<180:continue
-            paired=[item['paired_finishing'] for item in events if 'paired_finishing' in item]
-            if paired:
-                collected['pairedFinishing']={
-                    key:round(sum(item[key] for item in paired),3)
-                    for key in ('goals','xg','minutes')
-                }
             archival=all(x.get('source')=='historical_appearances' for x in events)
             community=all(x.get('source')=='thesportsdb_sample' for x in events)
             premier=all(x.get('source')=='pl_catalogue' for x in events)

@@ -44,13 +44,17 @@ def read_json(path, default=None):
     return json.loads(path.read_bytes()) if path.is_file() else default
 
 
-def candidate_fingerprint(site, data=ROOT/'data'):
+def candidate_fingerprint(site, data=ROOT/'data', *, mobile=False):
     # Freeze inputs and the site files covered by roster, content and browser
     # checks. Audits add their own data files before the release is sealed.
     core = [site/'index.html', *sorted((site/'assets').glob('*')), site/'bughunt.html']
     core.extend(site/'data'/name for name in PUBLIC_SNAPSHOTS)
-    return {'snapshot_sha256': snapshot_digests(data),
-            'tested_files': {path.relative_to(site).as_posix(): hash_file(path) for path in core if path.is_file()}}
+    result = {'snapshot_sha256': snapshot_digests(data),
+              'tested_files': {path.relative_to(site).as_posix(): hash_file(path) for path in core if path.is_file()}}
+    if mobile:
+        from mobile_v8 import source_digests
+        result['mobile_sources'] = source_digests()
+    return result
 
 
 def site_manifest(site):
@@ -102,8 +106,8 @@ def rendered_profile_changes(before, after, trusted):
     return changes
 
 
-def seal(site, checked, draft, baseline=None, data=ROOT/'data'):
-    fingerprint = candidate_fingerprint(site, data)
+def seal(site, checked, draft, baseline=None, data=ROOT/'data', *, mobile=False):
+    fingerprint = candidate_fingerprint(site, data, mobile=mobile)
     if fingerprint != checked:
         raise ValueError('Candidate bytes changed after validation started. Rerun the validation.')
     if draft and draft['snapshot_sha256'] != fingerprint['snapshot_sha256']:
@@ -126,6 +130,13 @@ def seal(site, checked, draft, baseline=None, data=ROOT/'data'):
                 report['status'] = 'partial'
     report['snapshot_sha256'] = fingerprint['snapshot_sha256']
     report['schema_version'] = 3
+    if mobile:
+        # Complete all legacy checks *before* replacing its renderer. The
+        # recovery path above never imports or rebuilds a Mobile snapshot.
+        from mobile_v8 import publish_candidate
+        def stable():
+            return candidate_fingerprint(site, data, mobile=True) == checked
+        publish_candidate(site, data, stable)
     files = site_manifest(site)
     for relative in files:
         if relative.endswith('.json'):
@@ -237,7 +248,7 @@ def main():
         verify_seal(args.site, args.receipt)
         return
     if args.operation == 'capture':
-        current = candidate_fingerprint(args.site)
+        current = candidate_fingerprint(args.site, mobile=True)
         args.checked.parent.mkdir(parents=True, exist_ok=True)
         args.checked.write_bytes(json_bytes(current))
         return
@@ -245,7 +256,7 @@ def main():
     if args.require_draft and not isinstance(draft, dict):
         parser.error('The daily candidate requires its import evidence')
     baseline = args.baseline_site if args.baseline_site and args.baseline_site.is_file() else None
-    report = seal(args.site, read_json(args.checked), draft, baseline)
+    report = seal(args.site, read_json(args.checked), draft, baseline, mobile=True)
     args.receipt.write_bytes(json_bytes(report))
     verify_seal(args.site, args.receipt)
     publish = draft is None or report['status'] in ('full', 'partial')
