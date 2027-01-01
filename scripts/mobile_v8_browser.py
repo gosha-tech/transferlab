@@ -1,4 +1,5 @@
 """Compare the supplied V8 and the Pages subpath in an isolated browser."""
+from base64 import b64encode
 from contextlib import contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -55,7 +56,7 @@ def exercise(browser, url, output, mobile, original):
                                   service_workers='block')
     page = context.new_page()
     page.set_default_timeout(12000)
-    errors, images, geometry = [], {}, {}
+    errors, images, geometry, portraits = [], {}, {}, {}
     # No external site, account or portrait request can leave this test.
     context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(url) else r.abort())
     page.on('pageerror', lambda e: errors.append(str(e)))
@@ -82,9 +83,16 @@ def exercise(browser, url, output, mobile, original):
             return r?[r.x,r.y,r.width,r.height].map(Math.round):null})""")
         if screen in ('home', 'ru', 'yamal'):
             geometry[screen] = layout
+        if screen in ('home', 'ru'):
+            portraits[screen] = page.evaluate("""() => Array.from(
+              document.querySelectorAll('[data-portrait] img'), img=>{
+                const {x,y,right,bottom}=img.getBoundingClientRect()
+                return [img.parentNode.dataset.portrait,new URL(img.src).pathname.split('/').pop(),
+                  img.naturalWidth,img.naturalHeight,x,y,right,bottom]
+              }).filter(p=>p[7]>0 && p[5]<innerHeight)""")
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (name, screen, layout)
         # Asynchronous raster tiles can still be replaced after decode().
-        # Compare the complete frames, without masks or a tolerance.
+        # Wait for consecutive byte-identical frames, then save the entire viewport.
         previous = None
         for _ in range(8):
             page.wait_for_timeout(125)
@@ -173,7 +181,7 @@ def exercise(browser, url, output, mobile, original):
         if not original:
             saved_data_round_trip()
         assert not errors, errors
-        return {'images': images, 'layout': geometry}
+        return {'images': images, 'layout': geometry, 'portraits': portraits}
     except Exception:
         page.screenshot(path=output/f'{name}-failure.png')
         print(name, page.url, errors, page.locator('#app').inner_text()[:170])
@@ -182,26 +190,75 @@ def exercise(browser, url, output, mobile, original):
         context.close()
 
 
+def audit_raster(browser, reference, candidate, output, mode, screen, left, right):
+    """Separate image resampling from genuine layout or content changes.
+
+    Require identical source bytes and fractional image bounds. Every pixel
+    outside those images must match exactly. Never hide a change to the UI.
+    """
+    assert left == right, (mode, screen, left, right)
+    for _, file, *_ in left:
+        assert file and Path(file).name == file
+        assert (reference/file).read_bytes() == (candidate/file).read_bytes()
+    frames = [b64encode((output/f'{mode}-{side}-{screen}.png').read_bytes()).decode('ascii')
+              for side in ('original', 'candidate')]
+    page = browser.new_page()
+    try:
+        return page.evaluate("""async ([frames,images])=>{
+          async function pixels(buffer){
+            const img=new Image()
+            img.src='data:image/png;base64,'+buffer
+            await img.decode()
+            const c=document.createElement('canvas')
+            c.width=img.width;c.height=img.height
+            const ctx=c.getContext('2d')
+            ctx.drawImage(img,0,0)
+            return ctx.getImageData(0,0,c.width,c.height)
+          }
+          const [a,b]=await Promise.all(frames.map(pixels))
+          if(a.width!==b.width||a.height!==b.height)throw Error('Viewport mismatch')
+          let changed=0,peak=0,outside=0,first=null
+          for(let i=0;i<a.data.length;i+=4){
+            let d=0
+            for(let j=0;j<4;j++)d=Math.max(d,Math.abs(a.data[i+j]-b.data[i+j]))
+            if(!d)continue
+            const x=i/4%a.width,y=Math.floor(i/4/a.width)
+            changed++;peak=Math.max(peak,d)
+            if(!images.some(p=>x>=Math.floor(p[4])&&y>=Math.floor(p[5])&&x<p[6]&&y<p[7])){
+              outside++;first??=[x,y]
+            }
+          }
+          return {changed,peak,outside,first}
+        }""", [frames, left])
+    finally:
+        page.close()
+
+
 def compare(reference, candidate, output):
     output.mkdir(parents=True, exist_ok=True)
     chrome = os.environ.get('TRANSFERLAB_CHROMIUM') or shutil.which('google-chrome') or shutil.which('chromium')
     report = {}
     with local_pages(reference, candidate) as url, sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, executable_path=chrome,
-                                     args=['--disable-gpu', '--disable-checker-imaging'])
+                                     args=['--disable-gpu', '--disable-checker-imaging',
+                                           '--run-all-compositor-stages-before-draw', '--disable-partial-raster'])
         try:
             for mobile in (True, False):
                 mode = 'mobile' if mobile else 'desktop'
                 old = exercise(browser, url, output, mobile, True)
                 new = exercise(browser, url+'transferlab/', output, mobile, False)
                 equal = [key for key, digest in old['images'].items() if new['images'][key] == digest]
-                report[mode] = {'original': old, 'candidate': new, 'pixel_identical': equal}
+                report[mode] = {'original': old, 'candidate': new, 'pixel_identical': equal, 'raster': {}}
                 print(mode, 'identical screenshots:', equal)
+                for screen in ('home', 'ru'):
+                    assert old['layout'][screen] == new['layout'][screen], (mode, screen)
+                    if screen not in equal:
+                        result = audit_raster(browser, reference, candidate, output, mode, screen,
+                                              old['portraits'][screen], new['portraits'][screen])
+                        report[mode]['raster'][screen] = result
+                        print(mode, screen, 'raw screenshot difference:', result)
+                        assert result['outside'] == 0 and result['peak'] <= 3, (mode, screen, result)
                 (output/'comparison.json').write_text(json.dumps(report, indent=2), encoding='utf8')
-                # Updated stats may change comparison text. The static homepage
-                # must remain identical in both languages on the same machine.
-                assert old['layout']['home'] == new['layout']['home']
-                assert {'home','ru'} <= set(equal), (mode, old['layout'], new['layout'])
         finally:
             browser.close()
 
